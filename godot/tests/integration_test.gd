@@ -152,6 +152,24 @@ func _run() -> void:
 		and desktop_paused_controls["language"],
 		"desktop pause exposes mute and language",
 	)
+	_check(game.leaderboard != null, "game creates the leaderboard facade")
+	_check(
+		not game.leaderboard.is_available(),
+		"leaderboard is unavailable without the Play Games Android plugin",
+	)
+	game.leaderboard.submit_score(100)
+	game.leaderboard.show_leaderboard()
+	_check(
+		game.hud.leaderboard_button.focus_mode == Control.FOCUS_NONE,
+		"leaderboard button cannot retain keyboard focus",
+	)
+	_check(
+		not game.hud.leaderboard_button.visible,
+		"leaderboard button stays hidden when no backend is available",
+	)
+	i18n.set_locale("en-us")
+	_check(i18n.t("btn.leaderboard") == "Leaderboard", "leaderboard label is translated")
+	i18n.set_locale(original_locale)
 	_check(
 		game.hud.restart_button.focus_mode == Control.FOCUS_NONE,
 		"restart button cannot retain keyboard focus",

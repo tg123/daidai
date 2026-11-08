@@ -22,11 +22,20 @@ config/features=PackedStringArray("4.6", "Forward Plus")
 config/icon="res://icon.png"
 boot_splash/show_image=false
 
+[daidai]
+
+play_games/app_id=""
+play_games/leaderboard_id=""
+
 [display]
 
 window/size/viewport_width=1280
 window/size/viewport_height=720
 window/stretch/mode="disabled"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/daidai_play_games/plugin.cfg")
 
 [gui]
 

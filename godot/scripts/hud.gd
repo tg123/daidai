@@ -22,6 +22,7 @@ const ICON_VOLUME := preload("res://assets/icons/volume.svg")
 const ICON_MUTED := preload("res://assets/icons/muted.svg")
 const ICON_LANGUAGE := preload("res://assets/icons/language.svg")
 const ICON_GITHUB := preload("res://assets/icons/github.svg")
+const ICON_LEADERBOARD := preload("res://assets/icons/leaderboard.svg")
 
 var game: Node
 var i18n: DaiDaiI18n
@@ -41,6 +42,7 @@ var restart_button: Button
 var pause_button: Button
 var mute_button: Button
 var language_button: Button
+var leaderboard_button: Button
 var github_button: Button
 var instructions: Label
 var language_menu: PanelContainer
@@ -70,6 +72,7 @@ func bind_game(value: Node) -> void:
 	pause_button.pressed.connect(func() -> void: game.call("toggle_pause"))
 	mute_button.pressed.connect(func() -> void: game.call("toggle_mute"))
 	language_button.pressed.connect(func() -> void: game.call("cycle_language"))
+	leaderboard_button.pressed.connect(func() -> void: game.call("show_leaderboard"))
 	github_button.pressed.connect(
 		func() -> void: OS.shell_open("https://github.com/tg123/daidai")
 	)
@@ -132,8 +135,12 @@ func update_state(state: Dictionary) -> void:
 	pause_button.visible = visibility["pause"]
 	mute_button.visible = visibility["mute"]
 	language_button.visible = visibility["language"]
+	leaderboard_button.visible = bool(state.get("leaderboard", false)) and visibility["mute"]
 	utility_container.visible = (
-		pause_button.visible or mute_button.visible or language_button.visible
+		pause_button.visible
+		or mute_button.visible
+		or language_button.visible
+		or leaderboard_button.visible
 	)
 	var pause_icon := ICON_PLAY if is_paused else ICON_PAUSE
 	_set_utility_button(pause_button, pause_icon, "A")
@@ -356,7 +363,10 @@ func _build_hud() -> void:
 	pause_button = _utility_button(ICON_PAUSE)
 	mute_button = _utility_button(ICON_VOLUME)
 	language_button = _utility_button(ICON_LANGUAGE)
-	for button in [pause_button, mute_button, language_button]:
+	leaderboard_button = _utility_button(ICON_LEADERBOARD)
+	leaderboard_button.name = "Leaderboard"
+	leaderboard_button.visible = false
+	for button in [pause_button, mute_button, language_button, leaderboard_button]:
 		utility_container.add_child(button)
 
 	language_menu = PanelContainer.new()
@@ -418,6 +428,7 @@ func _refresh_static_text() -> void:
 	)
 	mute_button.tooltip_text = translate("btn.sound")
 	language_button.tooltip_text = translate("btn.language")
+	leaderboard_button.tooltip_text = translate("btn.leaderboard")
 	instructions.text = "%s   |   🔴 %s   🔵 %s   🟢 %s   🟠 %s   🟣 %s" % [
 		pause_button.tooltip_text,
 		translate("hint.combo.red"),
@@ -674,6 +685,7 @@ func _release_control_focus() -> void:
 		focus_owner == pause_button
 		or focus_owner == mute_button
 		or focus_owner == language_button
+		or focus_owner == leaderboard_button
 		or focus_owner == restart_button
 		or language_menu.is_ancestor_of(focus_owner)
 	):

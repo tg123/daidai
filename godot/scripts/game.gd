@@ -70,6 +70,7 @@ var web_visibility_callback
 var web_window
 var web_document
 var web_e2e_enabled := false
+var leaderboard: DaiDaiLeaderboard
 
 const KONAMI: Array[String] = [
 	"arrowup", "arrowup", "arrowdown", "arrowdown",
@@ -115,6 +116,10 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_on_viewport_size_changed)
 	_compute_grid()
 	hi_score = _load_hi_score()
+	leaderboard = DaiDaiLeaderboard.new()
+	leaderboard.name = "Leaderboard"
+	add_child(leaderboard)
+	leaderboard.submit_score(hi_score)
 	bean_spawner.bean_landed.connect(_on_bean_landed)
 	effects.falling_bean_landed.connect(_on_falling_bean_landed)
 	hud.bind_game(self)
@@ -406,6 +411,12 @@ func toggle_mute() -> void:
 	_refresh_ui()
 
 
+func show_leaderboard() -> void:
+	if not paused and not game_over:
+		return
+	leaderboard.show_leaderboard()
+
+
 func cycle_language() -> void:
 	if not paused or game_over:
 		_show_effect(_t("hint.langPauseFirst"))
@@ -690,6 +701,8 @@ func _finish_game() -> void:
 	if is_new:
 		hi_score = score
 		_save_hi_score()
+	if not god_mode:
+		leaderboard.submit_score(score)
 	_show_message(
 		_t("over.new", {"score": score})
 		if is_new
@@ -896,6 +909,7 @@ func _refresh_ui() -> void:
 			"paused": paused,
 			"game_over": game_over,
 			"muted": audio.is_muted(),
+			"leaderboard": leaderboard != null and leaderboard.is_available(),
 		},
 	)
 	_sync_web_e2e_state()
