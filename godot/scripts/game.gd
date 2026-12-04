@@ -512,6 +512,12 @@ func _steer(next: Vector2) -> void:
 		set_paused(false)
 		_play_audio("start")
 	if not paused and not game_over and not DaiDaiRules.is_opposite(snake.direction, next):
+		var next_head := DaiDaiRules.wrap_position(snake.cells[0] + next.normalized(), cols, rows)
+		if snake.cells.size() > 1 and DaiDaiRules.movement_hits(
+			snake.cells[0], next_head, snake.cells[1],
+			DaiDaiSnake.HEAD_RADIUS + DaiDaiSnake.BODY_RADIUS, cols, rows,
+		):
+			return
 		snake.next_direction = next.normalized()
 
 
