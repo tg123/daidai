@@ -75,7 +75,7 @@ jobs:
       - name: Set up Godot
         uses: chickensoft-games/setup-godot@v2
         with:
-          version: 4.6.3
+          version: 4.7.2
           use-dotnet: false
           include-templates: true
 
@@ -273,7 +273,7 @@ jobs:
       - name: Set up Godot
         uses: chickensoft-games/setup-godot@v2
         with:
-          version: 4.6.3
+          version: 4.7.2
           use-dotnet: false
           include-templates: true
 
@@ -292,7 +292,7 @@ jobs:
       - name: Configure Godot Android SDK
         run: |
           mkdir -p "$HOME/.config/godot"
-          cat > "$HOME/.config/godot/editor_settings-4.6.tres" <<EOF
+          cat > "$HOME/.config/godot/editor_settings-4.7.tres" <<EOF
           [gd_resource format=3]
 
           [resource]
