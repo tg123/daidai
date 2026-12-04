@@ -25,7 +25,7 @@ func _run() -> void:
 
 	_test_locale_titles(game)
 	_test_vertical_wrap(game)
-	_test_neck_swept_collision(game)
+	_test_reverse_input_guard(game)
 	_test_forward_avoids_neck(game)
 	_test_laser_converts_shed(game)
 	_test_timer_and_pause(game)
@@ -87,21 +87,45 @@ func _test_vertical_wrap(game: DaiDaiGame) -> void:
 	_check(snake.cells[0] == target, "head wraps from the top edge to the last row")
 
 
-func _test_neck_swept_collision(game: DaiDaiGame) -> void:
-	for angle in [-120.0, 120.0]:
+func _test_reverse_input_guard(game: DaiDaiGame) -> void:
+	for angle in [-180.0, -135.0, -120.0, 120.0, 135.0, 180.0]:
 		game.reset_game(false)
 		game.set_process(false)
 		var snake := game.snake
 		snake.cells = [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)]
 		snake.direction = Vector2.RIGHT
 		snake.next_direction = Vector2.RIGHT
-		var turn := Vector2.RIGHT.rotated(deg_to_rad(angle))
-		game._steer(turn)
-		_check(snake.next_direction.is_equal_approx(turn), "a 120-degree turn is permitted")
-		game.lives = 1
+		game._steer(Vector2.RIGHT.rotated(deg_to_rad(angle)))
+		_check(
+			snake.next_direction == Vector2.RIGHT,
+			"backward input at %s degrees is ignored" % angle,
+		)
 		game._game_update()
-		_check(game.game_over, "a 120-degree turn collides with the neck along the swept path")
-		_check(snake.cells[0] == Vector2(5, 5), "a neck collision does not advance the head")
+		_check(not game.game_over, "backward input does not end the game")
+		_check(snake.cells[0] == Vector2(6, 5), "ignored backward input keeps moving forward")
+
+	for heading: Vector2 in [Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT, Vector2.UP, Vector2(0.8, 0.6)]:
+		game.reset_game(true)
+		game.set_process(false)
+		var snake := game.snake
+		snake.cells = [Vector2.ZERO, -heading, -heading * 2.0]
+		for i in range(snake.cells.size()):
+			snake.cells[i] = DaiDaiRules.wrap_position(snake.cells[i], game.cols, game.rows)
+		snake.direction = heading
+		snake.next_direction = heading
+		var turn := heading.rotated(PI / 2.0)
+		game._steer(turn)
+		game._steer(-heading.rotated(deg_to_rad(15.0)))
+		_check(
+			snake.next_direction.is_equal_approx(turn),
+			"backward input preserves a pending safe turn, including across pond edges",
+		)
+		game._game_update()
+		_check(not game.game_over, "a pending perpendicular turn remains safe")
+		_check(
+			snake.cells[0].is_equal_approx(DaiDaiRules.wrap_position(turn, game.cols, game.rows)),
+			"rapid steering follows the last safe turn",
+		)
 
 
 func _test_forward_avoids_neck(game: DaiDaiGame) -> void:
