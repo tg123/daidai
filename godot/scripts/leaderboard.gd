@@ -10,7 +10,8 @@ class_name DaiDaiLeaderboard
 ##     The local hi-score in user://settings.cfg is still the source of truth.
 ##
 ## Scores submitted before the player is signed in are kept (best only) and
-## sent once Play Games reports an authenticated player.
+## sent once Play Games reports an authenticated player. Failed submissions are
+## retried on the next sign-in, score submission, or leaderboard open.
 
 const PLAY_GAMES_SINGLETON := "GodotPlayGameServices"
 const LEADERBOARD_ID_SETTING := "daidai/play_games/leaderboard_id"
@@ -50,19 +51,20 @@ func show_leaderboard() -> void:
 	if not is_available():
 		return
 	if _authenticated:
+		_flush_pending_score()
 		_play_games.call("showLeaderboard", _leaderboard_id)
 		return
 	_show_after_sign_in = true
 	_play_games.call("signIn")
 
 
+# scoreSubmitted does not identify the score, so only one submission may be in flight.
 func _flush_pending_score() -> void:
-	if _pending_score <= 0:
+	if _pending_score <= 0 or _in_flight_score > 0:
 		return
-	var value := _pending_score
+	_in_flight_score = _pending_score
 	_pending_score = 0
-	_in_flight_score = maxi(_in_flight_score, value)
-	_play_games.call("submitScore", _leaderboard_id, value)
+	_play_games.call("submitScore", _leaderboard_id, _in_flight_score)
 
 
 func _on_user_authenticated(is_authenticated: bool) -> void:
@@ -80,4 +82,10 @@ func _on_score_submitted(is_submitted: bool, _leaderboard: String) -> void:
 	if not is_submitted:
 		push_warning("DaiDaiLeaderboard: Play Games score submission failed; will retry.")
 		_pending_score = maxi(_pending_score, _in_flight_score)
+		_in_flight_score = 0
+		return
+	if _pending_score <= _in_flight_score:
+		_pending_score = 0
 	_in_flight_score = 0
+	if _authenticated:
+		_flush_pending_score()

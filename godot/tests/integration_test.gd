@@ -12,6 +12,46 @@ func _check(condition: bool, message: String) -> void:
 		failures.append(message)
 
 
+class FakePlayGames:
+	extends RefCounted
+
+	var submitted: Array[int] = []
+	var shown := 0
+
+	func submitScore(_id: String, value: int) -> void:
+		submitted.append(value)
+
+	func showLeaderboard(_id: String) -> void:
+		shown += 1
+
+	func signIn() -> void:
+		pass
+
+
+func _check_leaderboard_retries() -> void:
+	var leaderboard := DaiDaiLeaderboard.new()
+	var backend := FakePlayGames.new()
+	leaderboard._play_games = backend
+	leaderboard._leaderboard_id = "test"
+	leaderboard._authenticated = true
+	leaderboard.submit_score(100)
+	leaderboard.submit_score(200)
+	_check(backend.submitted == [100], "only one leaderboard submission is in flight")
+	leaderboard._on_score_submitted(true, "test")
+	_check(backend.submitted == [100, 200], "queued leaderboard score is sent after success")
+	leaderboard._on_score_submitted(false, "test")
+	_check(backend.submitted == [100, 200], "failed leaderboard submission is not retried in a loop")
+	leaderboard.show_leaderboard()
+	_check(
+		backend.submitted == [100, 200, 200] and backend.shown == 1,
+		"opening the leaderboard resends a failed score",
+	)
+	leaderboard._on_score_submitted(true, "test")
+	leaderboard.show_leaderboard()
+	_check(backend.submitted.size() == 3, "accepted leaderboard score is not resent")
+	leaderboard.free()
+
+
 func _run() -> void:
 	OS.set_environment("DAIDAI_TEST", "1")
 	var i18n := DaiDaiI18n.new()
@@ -170,6 +210,7 @@ func _run() -> void:
 	i18n.set_locale("en-us")
 	_check(i18n.t("btn.leaderboard") == "Leaderboard", "leaderboard label is translated")
 	i18n.set_locale(original_locale)
+	_check_leaderboard_retries()
 	_check(
 		game.hud.restart_button.focus_mode == Control.FOCUS_NONE,
 		"restart button cannot retain keyboard focus",

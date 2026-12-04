@@ -121,7 +121,7 @@ To enable Google Play Games:
 3. Update `PRIVACY.md` and `public/privacy.html` (all locales): the policy currently states the game transmits nothing and uses no third-party SDKs.
 4. Release as usual. `addons/daidai_play_games` packages the plugin only for Gradle exports with a non-empty `app_id`, because the Play Games SDK needs its `APP_ID` manifest entry.
 
-The bundled AARs are from [godot-play-game-services](https://github.com/godot-sdk-integrations/godot-play-game-services) v3.4.0 (MIT, see `addons/daidai_play_games/LICENSE`). Players are signed in automatically if Play Games already knows them; otherwise, the first trophy tap prompts sign-in. Scores earned while signed out are kept in memory and the best one is submitted after sign-in.
+The bundled AARs are from [godot-play-game-services](https://github.com/godot-sdk-integrations/godot-play-game-services) v3.4.0 (MIT, see `addons/daidai_play_games/LICENSE`). Players are signed in automatically if Play Games already knows them; otherwise, the first trophy tap prompts sign-in. Scores earned while signed out are kept in memory and the best one is submitted after sign-in. Failed submissions are retried on the next sign-in, run, or trophy tap.
 
 ## Microsoft Store (Windows)
 
