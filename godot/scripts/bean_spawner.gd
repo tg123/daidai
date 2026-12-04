@@ -108,6 +108,14 @@ func consume_along(from: Vector2, to: Vector2) -> Array[Dictionary]:
 	return consumed
 
 
+func has_bean_along(from: Vector2, to: Vector2) -> bool:
+	for bean in beans:
+		var target := Vector2(bean["x"], bean["y"])
+		if DaiDaiRules.movement_hits(from, to, target, DaiDaiRules.PICKUP_RADIUS, cols, rows):
+			return true
+	return false
+
+
 func remove_at(index: int) -> Dictionary:
 	if index < 0 or index >= beans.size():
 		return {}

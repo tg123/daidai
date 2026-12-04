@@ -658,16 +658,17 @@ func _test_versus(game: DaiDaiGame) -> void:
 	_check(p1.alive and p2.alive and not game.game_over, "worms racing in adjacent lanes do not collide")
 	for first in [p1, p2]:
 		var second := p2 if first == p1 else p1
+		var order: Array[DaiDaiPlayer] = [first, second]
 		game.reset_game(true)
 		_clear_beans(game)
 		_place_worm(p1.snake, [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)], Vector2.RIGHT)
 		_place_worm(p2.snake, [Vector2(8, 5), Vector2(7, 5), Vector2(6, 5)], Vector2.RIGHT)
-		game._step_player(first)
-		game._step_player(second)
+		game._step_players(order)
 		_check(
 			p1.alive and p2.alive and not game.game_over,
 			"chasing the opponent's moving tail is safe regardless of step order",
 		)
+	_test_versus_timing(game)
 	game.reset_game(true)
 	game.round_wins = [0, 1]
 	game.round_number = 2
@@ -768,6 +769,88 @@ func _test_versus(game: DaiDaiGame) -> void:
 		and game.hud.mode_button.text == "1P",
 		"Tab returns to single-player",
 	)
+
+
+func _versus_crossing_after(game: DaiDaiGame, frames: Array[float]) -> Array:
+	game.reset_game(true)
+	_clear_beans(game)
+	_place_worm(
+		game.player_one.snake, [Vector2(3, 5), Vector2(2, 5), Vector2(1, 5)], Vector2.RIGHT,
+	)
+	_place_worm(
+		game.player_two.snake, [Vector2(5, 6), Vector2(5, 5), Vector2(5, 4)], Vector2.DOWN,
+	)
+	for frame in frames:
+		game._process(frame)
+	return [
+		game.player_one.alive, game.player_two.alive,
+		game.player_one.snake.cells.duplicate(), game.player_two.snake.cells.duplicate(),
+	]
+
+
+func _test_versus_timing(game: DaiDaiGame) -> void:
+	var p1 := game.player_one
+	var p2 := game.player_two
+	var long_frame := _versus_crossing_after(game, [0.31])
+	var short_frames := _versus_crossing_after(game, [0.155, 0.155])
+	_check(
+		long_frame == short_frames and long_frame[0] and long_frame[1],
+		"one long frame resolves versus ticks like equivalent short frames",
+	)
+
+	game.reset_game(true)
+	_clear_beans(game)
+	game.trigger_magic(0, p1)
+	_place_worm(p1.snake, [Vector2(4, 5), Vector2(3, 5), Vector2(2, 5)], Vector2.RIGHT)
+	_place_worm(
+		p2.snake, [Vector2(5, 8), Vector2(5, 7), Vector2(5, 6), Vector2(5, 5)], Vector2.DOWN,
+	)
+	game._process(0.105)
+	_check(
+		not p1.alive and p2.alive,
+		"a boosted worm dies on a slower opponent's stationary tail",
+	)
+
+	for grows in [false, true]:
+		game.reset_game(true)
+		_clear_beans(game)
+		_place_worm(p1.snake, [Vector2(5, 7), Vector2(5, 6), Vector2(5, 5)], Vector2.DOWN)
+		_place_worm(p2.snake, [Vector2(6, 5), Vector2(7, 5), Vector2(8, 5)], Vector2.LEFT)
+		if grows:
+			p1.growth_pending = 1
+		game._game_update()
+		_check(
+			p2.alive != grows and p1.alive,
+			(
+				"a perpendicular hit on a growing tail kills" if grows
+				else "a perpendicular hit on a tail leaving that instant is safe"
+			),
+		)
+
+	game.reset_game(true)
+	_clear_beans(game)
+	_place_worm(p1.snake, [Vector2(5, 7), Vector2(5, 6), Vector2(5, 5)], Vector2.DOWN)
+	_place_worm(p2.snake, [Vector2(6, 5), Vector2(7, 5), Vector2(8, 5)], Vector2.LEFT)
+	game.bean_spawner.add_bean(Vector2(5, 8), 0, false)
+	game._game_update()
+	_check(not p2.alive and p1.alive, "a tail held by a bean eaten that instant stays solid")
+
+	game.reset_game(true)
+	_clear_beans(game)
+	_place_worm(p1.snake, [Vector2(5, 6), Vector2(5, 5), Vector2(5, 4)], Vector2.DOWN)
+	_place_worm(p2.snake, [Vector2(6, 5), Vector2(7, 5), Vector2(8, 5)], Vector2.LEFT)
+	game._game_update()
+	_check(
+		not p2.alive and p1.alive,
+		"a perpendicular hit on the segment that becomes the new tail kills",
+	)
+
+	game.reset_game(true)
+	_clear_beans(game)
+	_place_worm(p1.snake, [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)], Vector2.RIGHT)
+	_place_worm(p2.snake, [Vector2(6, 5), Vector2(6, 4), Vector2(6, 3)], Vector2.RIGHT)
+	game._game_update()
+	_check(not p1.alive and p2.alive, "entering the cell a moving head just left hits its neck")
 
 
 func _has_visible_wrap_mirror(snake: DaiDaiSnake) -> bool:

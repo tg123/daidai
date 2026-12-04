@@ -20,6 +20,7 @@ const MOBILE_BASE_DPI := 160.0
 const MAX_MOBILE_SCALE := 3.0
 const PROJECTILE_STEP_SECONDS := 1.0 / 60.0
 const VERSUS_ROUNDS_TO_WIN := 2
+const VERSUS_TICK_EPSILON_MS := 0.001
 
 @onready var snake: DaiDaiSnake = $Snake
 @onready var bean_spawner: DaiDaiBeanSpawner = $BeanSpawner
@@ -277,14 +278,14 @@ func _process(delta: float) -> void:
 		var delta_ms := delta * 1000.0
 		for player in players:
 			player.accumulator_ms += delta_ms
-		for player in players:
-			while player.accumulator_ms >= player.speed_ms:
-				player.accumulator_ms -= player.speed_ms
-				_step_player(player)
+		if versus:
+			_run_versus_ticks()
+		else:
+			while player_one.accumulator_ms >= player_one.speed_ms:
+				player_one.accumulator_ms -= player_one.speed_ms
+				_step_player(player_one)
 				if game_over:
 					break
-			if game_over:
-				break
 		game_clock_ms += delta_ms
 		var seconds := int(floor(game_clock_ms / 1000.0))
 		if seconds != elapsed_seconds:
@@ -313,36 +314,83 @@ func _is_dead(player: DaiDaiPlayer) -> bool:
 	return not player.alive if versus else game_over
 
 
-## Advances every worm by one grid tick (tests and single-player helpers).
+## Advances every worm by one grid tick at the same instant (tests and
+## single-player helpers).
 func _game_update() -> void:
+	var movers: Array[DaiDaiPlayer] = []
 	for player in players:
-		if versus and not player.alive:
-			continue
-		_step_player(player)
-		if game_over:
+		if player.alive or not versus:
+			movers.append(player)
+	_step_players(movers)
+
+
+## Runs the versus ticks that fell due this frame in simulated-time order. The
+## bigger a worm's accumulator overshoot, the earlier its tick was due; worms
+## due at the same instant move together.
+func _run_versus_ticks() -> void:
+	while not game_over:
+		var earliest := -VERSUS_TICK_EPSILON_MS
+		for player in players:
+			if player.alive:
+				earliest = maxf(earliest, player.accumulator_ms - player.speed_ms)
+		if earliest <= -VERSUS_TICK_EPSILON_MS:
 			return
+		var movers: Array[DaiDaiPlayer] = []
+		for player in players:
+			var overshoot := player.accumulator_ms - player.speed_ms
+			if player.alive and overshoot >= earliest - VERSUS_TICK_EPSILON_MS:
+				player.accumulator_ms -= player.speed_ms
+				movers.append(player)
+		_step_players(movers)
 
 
 func _step_player(player: DaiDaiPlayer) -> void:
-	if player.boost_active and game_clock_ms >= player.boost_deadline_ms:
-		_end_boost(player)
+	_step_players([player])
 
+
+## Moves `movers` by one tick at the same instant. Collisions are judged against
+## the positions before anyone moves, so the order of `movers` does not matter.
+func _step_players(movers: Array[DaiDaiPlayer]) -> void:
+	var previous_heads: Array[Vector2] = []
+	var heads: Array[Vector2] = []
+	for player in movers:
+		if player.boost_active and game_clock_ms >= player.boost_deadline_ms:
+			_end_boost(player)
+		var worm := player.snake
+		worm.begin_step()
+		worm.direction = worm.next_direction.normalized()
+		previous_heads.append(worm.cells[0])
+		heads.append(DaiDaiRules.wrap_position(worm.cells[0] + worm.direction, cols, rows))
+
+	var victims: Array[DaiDaiPlayer] = []
+	for i in range(movers.size()):
+		var player := movers[i]
+		if not god_mode and (
+			player.snake.would_hit_body(heads[i])
+			or _find_on_path(
+				shed_skin, previous_heads[i], heads[i],
+				DaiDaiSnake.HEAD_RADIUS + DaiDaiSnake.BODY_RADIUS,
+			) >= 0
+		):
+			victims.append(player)
+			continue
+		if versus:
+			var opponent_moves := movers.has(_opponent(player))
+			for victim in _resolve_opponent_contact(
+				player, previous_heads[i], heads[i], opponent_moves,
+			):
+				if not victims.has(victim):
+					victims.append(victim)
+	if not victims.is_empty():
+		_kill_players(victims)
+		return
+
+	for i in range(movers.size()):
+		_advance_player(movers[i], previous_heads[i], heads[i])
+
+
+func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2) -> void:
 	var worm := player.snake
-	worm.begin_step()
-	worm.direction = worm.next_direction.normalized()
-	var previous_head := worm.cells[0]
-	var head := DaiDaiRules.wrap_position(worm.cells[0] + worm.direction, cols, rows)
-	if not god_mode and (
-		worm.would_hit_body(head)
-		or _find_on_path(
-			shed_skin, previous_head, head, DaiDaiSnake.HEAD_RADIUS + DaiDaiSnake.BODY_RADIUS,
-		) >= 0
-	):
-		_kill_players([player])
-		return
-	if versus and _resolve_opponent_contact(player, previous_head, head):
-		return
-
 	worm.cells.push_front(head)
 	effects.spawn_ripple(worm.cell_to_world(head))
 
@@ -383,33 +431,50 @@ func _step_player(player: DaiDaiPlayer) -> void:
 	_refresh_ui()
 
 
-## Versus contact with the other worm. Returns true when the moving worm stops
-## because the round ended.
+## Players a versus worm kills by moving from `previous_head` to `head` into the
+## other worm. `opponent_moves` says whether the opponent steps at the same
+## instant; contacts are judged against its positions before that step.
 func _resolve_opponent_contact(
-	player: DaiDaiPlayer, previous_head: Vector2, head: Vector2,
-) -> bool:
+	player: DaiDaiPlayer, previous_head: Vector2, head: Vector2, opponent_moves: bool,
+) -> Array[DaiDaiPlayer]:
 	var opponent := _opponent(player)
 	if opponent == null or not opponent.alive:
-		return false
+		return []
 	var other := opponent.snake
 	var contact_radius := DaiDaiSnake.HEAD_RADIUS + DaiDaiSnake.BODY_RADIUS
-	if DaiDaiRules.movement_hits(previous_head, head, other.cells[0], contact_radius, cols, rows):
+	# Sweeping in the opponent's frame catches heads that meet, swap or brush
+	# past each other while both move.
+	var opponent_motion := other.direction if opponent_moves else Vector2.ZERO
+	var relative_head := (
+		previous_head + DaiDaiRules.wrapped_delta(previous_head, head, cols, rows) - opponent_motion
+	)
+	if DaiDaiRules.movement_hits(
+		previous_head, relative_head, other.cells[0], contact_radius, cols, rows,
+	):
 		var own_length := player.snake.cells.size()
 		var other_length := other.cells.size()
 		if own_length > other_length:
-			_kill_players([opponent])
-		elif own_length < other_length:
-			_kill_players([player])
-		else:
-			_kill_players([player, opponent])
-		return true
-	# A tail that is about to move away is ignored so the result does not depend
-	# on which worm happens to step first within a frame.
-	var solid_end := other.cells.size() - (1 if opponent.growth_pending == 0 else 0)
-	if other.first_segment_hit(previous_head, head, 1, contact_radius, solid_end) >= 0:
-		_kill_players([player])
-		return true
-	return false
+			return [opponent]
+		if own_length < other_length:
+			return [player]
+		return [player, opponent]
+	# A moving opponent's old head becomes its neck. Only a tail it leaves at
+	# this same instant is free; a stationary or growing tail stays solid.
+	var first_solid := 0 if opponent_moves else 1
+	var solid_end := other.cells.size()
+	if opponent_moves and _tail_vacates(opponent):
+		solid_end -= 1
+	if other.first_segment_hit(previous_head, head, first_solid, contact_radius, solid_end) >= 0:
+		return [player]
+	return []
+
+
+func _tail_vacates(player: DaiDaiPlayer) -> bool:
+	if player.growth_pending > 0:
+		return false
+	var worm := player.snake
+	var head := DaiDaiRules.wrap_position(worm.cells[0] + worm.direction, cols, rows)
+	return not bean_spawner.has_bean_along(worm.cells[0], head)
 
 
 func _opponent(player: DaiDaiPlayer) -> DaiDaiPlayer:
