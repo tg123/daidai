@@ -818,7 +818,14 @@ func _steer(next: Vector2, player: DaiDaiPlayer = null) -> void:
 		and player.alive
 		and not DaiDaiRules.is_opposite(player.snake.direction, next)
 	):
-		player.snake.next_direction = next.normalized()
+		var worm := player.snake
+		var next_head := DaiDaiRules.wrap_position(worm.cells[0] + next.normalized(), cols, rows)
+		if worm.cells.size() > 1 and DaiDaiRules.movement_hits(
+			worm.cells[0], next_head, worm.cells[1],
+			DaiDaiSnake.HEAD_RADIUS + DaiDaiSnake.BODY_RADIUS, cols, rows,
+		):
+			return
+		worm.next_direction = next.normalized()
 
 
 func _capture_easter_eggs(token: String) -> void:
