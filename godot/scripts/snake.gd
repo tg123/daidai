@@ -244,9 +244,7 @@ func has_cell(cell: Vector2) -> bool:
 
 func would_hit_body(head: Vector2) -> bool:
 	for i in range(1, cells.size()):
-		# The neck touches the start of every step; only test its destination.
-		var from := head if i == 1 else cells[0]
-		if DaiDaiRules.movement_hits(from, head, cells[i], HEAD_RADIUS + BODY_RADIUS, cols, rows):
+		if DaiDaiRules.movement_hits(cells[0], head, cells[i], HEAD_RADIUS + BODY_RADIUS, cols, rows):
 			return true
 	return false
 

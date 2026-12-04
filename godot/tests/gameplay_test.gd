@@ -301,6 +301,7 @@ func _run() -> void:
 		)
 
 	_test_analog_movement(game)
+	_test_multiple_pickups(game)
 
 	main.free()
 	packed_scene = null
@@ -478,6 +479,89 @@ func _test_analog_movement(game: DaiDaiGame) -> void:
 			Vector2(bean["x"], bean["y"]).is_equal_approx(Vector2(6.25, 7.35)),
 			"recovered bean coordinates are not rounded",
 		)
+	game.reset_game(false)
+
+
+func _prepare_multiple_pickups(game: DaiDaiGame) -> void:
+	game.reset_game(false)
+	while not game.bean_spawner.beans.is_empty():
+		game.bean_spawner.remove_at(0)
+	game.snake.cells = [
+		Vector2(5.5, 4.5), Vector2(5.5, 3.5), Vector2(5.5, 2.5),
+		Vector2(5.5, 1.5), Vector2(5.5, 0.5),
+	]
+	game.snake.direction = Vector2.DOWN
+	game.snake.next_direction = Vector2.DOWN
+
+
+func _test_multiple_pickups(game: DaiDaiGame) -> void:
+	var spawner := game.bean_spawner
+	var snake := game.snake
+	_prepare_multiple_pickups(game)
+	spawner.add_bean(Vector2(5, 5), 0, false)
+	spawner.add_bean(Vector2(6, 5), 2, false)
+	spawner.add_bean(Vector2(9, 9), 4, false)
+	game.gold_beans = [
+		{"x": 5, "y": 5, "life": 300},
+		{"x": 6, "y": 5, "life": 300},
+		{"x": 9, "y": 9, "life": 300},
+	]
+	game._game_update()
+	_check(game.score == 70, "one sweep scores every regular and gold bean it crosses")
+	_check(game.beans_eaten == 2, "one sweep applies both regular pickups")
+	_check(snake.eaten_colors == [2, 0], "multiple pickups keep their existing color order")
+	_check(snake.cells.size() == 6 and game.growth_pending == 1, "each pickup queues growth")
+	_check(spawner.beans.size() == 5, "each regular and gold pickup spawns one replacement")
+	_check(spawner.index_at(Vector2(9, 9)) >= 0, "sweeps leave unrelated regular beans")
+	_check(
+		game.gold_beans.size() == 1 and int(game.gold_beans[0]["life"]) == 299,
+		"sweeps leave unrelated gold beans and age them once",
+	)
+	while not spawner.beans.is_empty():
+		spawner.remove_at(0)
+	game._game_update()
+	_check(snake.cells.size() == 7 and game.growth_pending == 0, "remaining pickup growth follows")
+
+	_prepare_multiple_pickups(game)
+	game.combo_color = 0
+	game.combo_count = DaiDaiRules.COMBO_THRESHOLD - 1
+	spawner.add_bean(Vector2(5, 5), 0, false)
+	spawner.add_bean(Vector2(6, 5), 2, false)
+	game._game_update()
+	_check(game.boost_active and game.score == 15, "combo affects later pickups in the sweep")
+	_check(game.combo_color == 2 and game.combo_count == 1, "each pickup updates the combo")
+
+	_prepare_multiple_pickups(game)
+	snake.cells.clear()
+	for i in range(23):
+		snake.cells.append(Vector2(5.5, 4.5 - i))
+	spawner.add_bean(Vector2(5, 5), 0, false)
+	spawner.add_bean(Vector2(6, 5), 2, false)
+	game._game_update()
+	_check(game.shed_skin.size() == 19, "multiple pickups preserve the shedding threshold")
+	_check(
+		snake.cells.size() == DaiDaiRules.START_LENGTH and game.growth_pending == 1,
+		"pickups after shedding still queue their own growth",
+	)
+	_check(snake.eaten_colors == [2, 0], "pickups after shedding retain their colors")
+
+	_prepare_multiple_pickups(game)
+	# Force replacements onto the swept path, even though normal occupancy prevents this.
+	spawner.cols = 1
+	spawner.rows = 1
+	spawner.occupied_check = Callable()
+	snake.cells = [Vector2(0.5, 0.25)]
+	spawner.add_bean(Vector2(0.4, 0.25), 0, false)
+	spawner.add_bean(Vector2(0.6, 0.25), 2, false)
+	game.gold_beans = [
+		{"x": 0.4, "y": 0.75, "life": 300},
+		{"x": 0.6, "y": 0.75, "life": 300},
+	]
+	game._game_update()
+	_check(
+		game.score == 70 and game.beans_eaten == 2 and spawner.beans.size() == 4,
+		"a sweep never collects freshly spawned regular or gold-pickup replacements",
+	)
 	game.reset_game(false)
 
 

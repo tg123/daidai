@@ -24,6 +24,8 @@ func _run() -> void:
 
 	_test_locale_titles(game)
 	_test_vertical_wrap(game)
+	_test_neck_swept_collision(game)
+	_test_forward_avoids_neck(game)
 	_test_laser_converts_shed(game)
 	_test_timer_and_pause(game)
 	_test_touch_start_guard(game)
@@ -81,6 +83,34 @@ func _test_vertical_wrap(game: DaiDaiGame) -> void:
 		spawner.remove_at(spawner.index_at(target))
 	game._game_update()
 	_check(snake.cells[0] == target, "head wraps from the top edge to the last row")
+
+
+func _test_neck_swept_collision(game: DaiDaiGame) -> void:
+	for angle in [-120.0, 120.0]:
+		game.reset_game(false)
+		game.set_process(false)
+		var snake := game.snake
+		snake.cells = [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)]
+		snake.direction = Vector2.RIGHT
+		snake.next_direction = Vector2.RIGHT
+		var turn := Vector2.RIGHT.rotated(deg_to_rad(angle))
+		game._steer(turn)
+		_check(snake.next_direction.is_equal_approx(turn), "a 120-degree turn is permitted")
+		game._game_update()
+		_check(game.game_over, "a 120-degree turn collides with the neck along the swept path")
+		_check(snake.cells[0] == Vector2(5, 5), "a neck collision does not advance the head")
+
+
+func _test_forward_avoids_neck(game: DaiDaiGame) -> void:
+	game.reset_game(false)
+	game.set_process(false)
+	var snake := game.snake
+	snake.cells = [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)]
+	snake.direction = Vector2.RIGHT
+	snake.next_direction = Vector2.RIGHT
+	game._game_update()
+	_check(not game.game_over, "ordinary forward movement does not collide with the neck")
+	_check(snake.cells[0] == Vector2(6, 5), "ordinary forward movement advances the head")
 
 
 func _test_laser_converts_shed(game: DaiDaiGame) -> void:

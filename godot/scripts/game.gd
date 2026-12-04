@@ -258,14 +258,19 @@ func _game_update() -> void:
 	snake.cells.push_front(head)
 	effects.spawn_ripple(snake.cell_to_world(head))
 
-	var bean := bean_spawner.consume_along(previous_head, head)
-	if not bean.is_empty():
+	var consumed_beans := bean_spawner.consume_along(previous_head, head)
+	for bean in consumed_beans:
 		snake.eaten_colors.push_front(int(bean["color"]))
 		_eat_bean(bean)
 		bean_spawner.spawn_bean()
 
-	var gold_index := _find_on_path(gold_beans, previous_head, head, DaiDaiRules.PICKUP_RADIUS)
-	if gold_index >= 0:
+	for gold_index in range(gold_beans.size() - 1, -1, -1):
+		var gold := gold_beans[gold_index]
+		if not DaiDaiRules.movement_hits(
+			previous_head, head, Vector2(gold["x"], gold["y"]),
+			DaiDaiRules.PICKUP_RADIUS, cols, rows,
+		):
+			continue
 		gold_beans.remove_at(gold_index)
 		score += 30
 		_play_audio("gold")

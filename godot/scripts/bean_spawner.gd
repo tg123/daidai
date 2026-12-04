@@ -95,16 +95,17 @@ func add_bean(cell: Vector2, color_index: int, drop_in: bool = true) -> void:
 
 
 func consume_at(cell: Vector2) -> Dictionary:
-	return consume_along(cell, cell)
+	return remove_at(index_at(cell))
 
 
-func consume_along(from: Vector2, to: Vector2) -> Dictionary:
-	for i in range(beans.size()):
+func consume_along(from: Vector2, to: Vector2) -> Array[Dictionary]:
+	var consumed: Array[Dictionary] = []
+	for i in range(beans.size() - 1, -1, -1):
 		var bean := beans[i]
 		var target := Vector2(bean["x"], bean["y"])
 		if DaiDaiRules.movement_hits(from, to, target, DaiDaiRules.PICKUP_RADIUS, cols, rows):
-			return remove_at(i)
-	return {}
+			consumed.push_front(remove_at(i))
+	return consumed
 
 
 func remove_at(index: int) -> Dictionary:
