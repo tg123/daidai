@@ -8,6 +8,7 @@ const SHED_VISUAL_LIFE := 600
 const GOLD_LIFE := 300
 const BOOST_DURATION_MS := 15000.0
 const SWIPE_THRESHOLD := 24.0
+const STICK_DEADZONE := 0.2
 const CAMERA_VIEW_DIRECTION := Vector3(0.0, 0.72, 1.0)
 const CAMERA_DEPTH_PROJECTION := 0.5843
 const MOBILE_WIDTH := 720.0
@@ -192,6 +193,8 @@ func reset_game(run_immediately: bool = false) -> void:
 	typed_buffer = ""
 	konami_buffer.clear()
 	heart_buffer.clear()
+	touch_tracking = false
+	touch_moved = false
 	_play_audio("heartbeat_stop")
 	snake.reset(cols, rows)
 	effects.reset(cols, rows)
@@ -240,22 +243,28 @@ func _game_update() -> void:
 		_end_boost()
 
 	snake.begin_step()
-	snake.direction = snake.next_direction
+	snake.direction = snake.next_direction.normalized()
+	var previous_head := snake.cells[0]
 	var head := DaiDaiRules.wrap_position(snake.cells[0] + snake.direction, cols, rows)
-	if not god_mode and (snake.has_cell(head) or _array_has_cell(shed_skin, head)):
+	if not god_mode and (
+		snake.would_hit_body(head)
+		or _find_on_path(
+			shed_skin, previous_head, head, DaiDaiSnake.HEAD_RADIUS + DaiDaiSnake.BODY_RADIUS,
+		) >= 0
+	):
 		_finish_game()
 		return
 
 	snake.cells.push_front(head)
 	effects.spawn_ripple(snake.cell_to_world(head))
 
-	var bean := bean_spawner.consume_at(head)
+	var bean := bean_spawner.consume_along(previous_head, head)
 	if not bean.is_empty():
 		snake.eaten_colors.push_front(int(bean["color"]))
 		_eat_bean(bean)
 		bean_spawner.spawn_bean()
 
-	var gold_index := _find_cell(gold_beans, head)
+	var gold_index := _find_on_path(gold_beans, previous_head, head, DaiDaiRules.PICKUP_RADIUS)
 	if gold_index >= 0:
 		gold_beans.remove_at(gold_index)
 		score += 30
@@ -286,7 +295,7 @@ func _eat_bean(bean: Dictionary) -> void:
 	growth_pending += 1
 	_play_audio("eat")
 	snake.play_eat(color_index)
-	_spawn_particles(Vector2i(int(bean["x"]), int(bean["y"])), DaiDaiRules.COLORS[color_index], 8)
+	_spawn_particles(Vector2(bean["x"], bean["y"]), DaiDaiRules.COLORS[color_index], 8)
 
 	if color_index == combo_color:
 		combo_count += 1
@@ -306,7 +315,7 @@ func _eat_bean(bean: Dictionary) -> void:
 		_play_audio("heartbeat_stop")
 		_play_audio("freeze")
 		while snake.cells.size() > DaiDaiRules.START_LENGTH:
-			var tail: Vector2i = snake.cells.pop_back()
+			var tail: Vector2 = snake.cells.pop_back()
 			shed_skin.append({"x": tail.x, "y": tail.y, "life": SHED_VISUAL_LIFE})
 		snake.trim_colors(DaiDaiRules.START_LENGTH - 1)
 		growth_pending = 1
@@ -339,7 +348,7 @@ func trigger_magic(color_index: int) -> void:
 				var skin := shed_skin[index]
 				shed_skin.remove_at(index)
 				_spawn_falling_bean(
-					Vector2i(int(skin["x"]), int(skin["y"])),
+					Vector2(skin["x"], skin["y"]),
 					rng.randi_range(0, DaiDaiRules.COLORS.size() - 1),
 				)
 			_show_effect(_t("fx.green"))
@@ -476,13 +485,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var delta := drag.position - touch_start
 		if delta.length() >= SWIPE_THRESHOLD:
 			touch_moved = true
-			if paused and not game_over and not has_started:
-				set_paused(false)
-				_play_audio("start")
-			if not paused and not game_over:
-				var next := DaiDaiRules.classify_delta(delta)
-				if next != Vector2i.ZERO and not DaiDaiRules.is_opposite(snake.direction, next):
-					snake.next_direction = next
+			_steer(DaiDaiRules.classify_delta(delta))
 			touch_start = drag.position
 
 
@@ -494,24 +497,17 @@ func _toggle_pause_from_gamepad() -> void:
 
 
 func _poll_direction() -> void:
-	var dx := 0
-	var dy := 0
-	if Input.is_action_pressed("snake_up"):
-		dy = -1
-	elif Input.is_action_pressed("snake_down"):
-		dy = 1
-	if Input.is_action_pressed("snake_left"):
-		dx = -1
-	elif Input.is_action_pressed("snake_right"):
-		dx = 1
-	var next := Vector2i(dx, dy)
-	if next == Vector2i.ZERO:
+	_steer(Input.get_vector("snake_left", "snake_right", "snake_up", "snake_down", STICK_DEADZONE))
+
+
+func _steer(next: Vector2) -> void:
+	if next.is_zero_approx():
 		return
 	if paused and not game_over and not has_started:
 		set_paused(false)
 		_play_audio("start")
 	if not paused and not game_over and not DaiDaiRules.is_opposite(snake.direction, next):
-		snake.next_direction = next
+		snake.next_direction = next.normalized()
 
 
 func _capture_easter_eggs(token: String) -> void:
@@ -614,23 +610,23 @@ func _update_projectiles() -> void:
 			node.rotation.y += 0.2
 		for j in range(bean_spawner.beans.size() - 1, -1, -1):
 			var bean := bean_spawner.beans[j]
-			if _projectile_hits(projectile, Vector2i(int(bean["x"]), int(bean["y"]))):
+			if _projectile_hits(projectile, Vector2(bean["x"], bean["y"])):
 				var hit := bean_spawner.remove_at(j)
 				gold_beans.append({"x": hit["x"], "y": hit["y"], "life": GOLD_LIFE})
 				entities_changed = true
 				bean_spawner.spawn_bean()
-				_spawn_particles(Vector2i(int(hit["x"]), int(hit["y"])), Color.GOLD, 8)
+				_spawn_particles(Vector2(hit["x"], hit["y"]), Color.GOLD, 8)
 				_play_audio("gold")
 		for j in range(shed_skin.size() - 1, -1, -1):
 			if _projectile_hits(
 				projectile,
-				Vector2i(int(shed_skin[j]["x"]), int(shed_skin[j]["y"])),
+				Vector2(shed_skin[j]["x"], shed_skin[j]["y"]),
 			):
 				var hit := shed_skin[j]
 				shed_skin.remove_at(j)
 				gold_beans.append({"x": hit["x"], "y": hit["y"], "life": GOLD_LIFE})
 				entities_changed = true
-				_spawn_particles(Vector2i(int(hit["x"]), int(hit["y"])), Color.GOLD, 10)
+				_spawn_particles(Vector2(hit["x"], hit["y"]), Color.GOLD, 10)
 				_play_audio("gold")
 		if (
 			int(projectile["life"]) <= 0
@@ -646,7 +642,7 @@ func _update_projectiles() -> void:
 		_sync_effect_entities()
 
 
-func _projectile_hits(projectile: Dictionary, cell: Vector2i) -> bool:
+func _projectile_hits(projectile: Dictionary, cell: Vector2) -> bool:
 	var dx := float(projectile["x"]) - cell.x
 	var dz := float(projectile["z"]) - cell.y
 	return dx * dx + dz * dz < 0.64
@@ -663,8 +659,8 @@ func _update_gaze() -> void:
 	var nearest := head
 	var best_distance := INF
 	for bean in bean_spawner.beans:
-		var cell := Vector2i(int(bean["x"]), int(bean["y"]))
-		var distance := Vector2(cell - head).length_squared()
+		var cell := Vector2(bean["x"], bean["y"])
+		var distance := (cell - head).length_squared()
 		if distance < best_distance:
 			best_distance = distance
 			nearest = cell
@@ -758,7 +754,7 @@ func _has_touch_controls() -> bool:
 	return DaiDaiWebQuality.has_coarse_pointer()
 
 
-func _is_occupied(cell: Vector2i) -> bool:
+func _is_occupied(cell: Vector2) -> bool:
 	return (
 		snake.has_cell(cell)
 		or bean_spawner.has_cell(cell)
@@ -767,13 +763,20 @@ func _is_occupied(cell: Vector2i) -> bool:
 	)
 
 
-func _array_has_cell(items: Array[Dictionary], cell: Vector2i) -> bool:
+func _array_has_cell(items: Array[Dictionary], cell: Vector2) -> bool:
 	return _find_cell(items, cell) >= 0
 
 
-func _find_cell(items: Array[Dictionary], cell: Vector2i) -> int:
+func _find_cell(items: Array[Dictionary], cell: Vector2) -> int:
+	return _find_on_path(items, cell, cell, DaiDaiRules.PICKUP_RADIUS)
+
+
+func _find_on_path(
+	items: Array[Dictionary], from: Vector2, to: Vector2, radius: float,
+) -> int:
 	for i in range(items.size()):
-		if int(items[i]["x"]) == cell.x and int(items[i]["y"]) == cell.y:
+		var target := Vector2(items[i]["x"], items[i]["y"])
+		if DaiDaiRules.movement_hits(from, to, target, radius, cols, rows):
 			return i
 	return -1
 
@@ -786,11 +789,11 @@ func _find_free_cell(max_attempts: int) -> Vector2i:
 	return Vector2i(-1, -1)
 
 
-func _spawn_particles(cell: Vector2i, color: Color, count: int) -> void:
+func _spawn_particles(cell: Vector2, color: Color, count: int) -> void:
 	effects.spawn_particles(snake.cell_to_world(cell), color, count)
 
 
-func _spawn_falling_bean(cell: Vector2i, color_index: int) -> void:
+func _spawn_falling_bean(cell: Vector2, color_index: int) -> void:
 	effects.spawn_falling_bean(cell, color_index)
 
 
@@ -803,14 +806,14 @@ func _spawn_delayed_falling_bean(delay: float) -> void:
 	_spawn_falling_bean(cell, rng.randi_range(0, DaiDaiRules.COLORS.size() - 1))
 
 
-func _on_falling_bean_landed(cell: Vector2i, color_index: int) -> void:
+func _on_falling_bean_landed(cell: Vector2, color_index: int) -> void:
 	if _is_occupied(cell):
 		bean_spawner.spawn_bean()
 	else:
 		bean_spawner.add_bean(cell, color_index, false)
 
 
-func _on_bean_landed(cell: Vector2i) -> void:
+func _on_bean_landed(cell: Vector2) -> void:
 	_play_audio("plop")
 	effects.spawn_ripple(snake.cell_to_world(cell))
 

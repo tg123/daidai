@@ -72,11 +72,11 @@ func _test_vertical_wrap(game: DaiDaiGame) -> void:
 	game.set_process(false)
 	var snake := game.snake
 	var spawner := game.bean_spawner
-	snake.cells = [Vector2i(5, 0), Vector2i(5, 1), Vector2i(5, 2)]
+	snake.cells = [Vector2(5, 0), Vector2(5, 1), Vector2(5, 2)]
 	snake.previous_cells = snake.cells.duplicate()
-	snake.direction = Vector2i.UP
-	snake.next_direction = Vector2i.UP
-	var target := Vector2i(5, game.rows - 1)
+	snake.direction = Vector2.UP
+	snake.next_direction = Vector2.UP
+	var target := Vector2(5, game.rows - 1)
 	while spawner.has_cell(target):
 		spawner.remove_at(spawner.index_at(target))
 	game._game_update()
@@ -87,9 +87,9 @@ func _test_laser_converts_shed(game: DaiDaiGame) -> void:
 	game.reset_game(false)
 	game.set_process(false)
 	var snake := game.snake
-	var target := snake.cells[0] + Vector2i(2, 0)
-	snake.direction = Vector2i.RIGHT
-	snake.next_direction = Vector2i.RIGHT
+	var target := snake.cells[0] + Vector2(2, 0)
+	snake.direction = Vector2.RIGHT
+	snake.next_direction = Vector2.RIGHT
 	game.shed_skin = [{"x": target.x, "y": target.y, "life": 1}]
 	game.trigger_magic(3)
 	for _i in range(8):

@@ -6,11 +6,11 @@ const HEAD_COLOR := Color(0.93, 0.93, 0.88)
 const BODY_RADIUS := 0.35
 const HEAD_RADIUS := 0.53
 
-var cells: Array[Vector2i] = []
-var previous_cells: Array[Vector2i] = []
+var cells: Array[Vector2] = []
+var previous_cells: Array[Vector2] = []
 var eaten_colors: Array[int] = []
-var direction := Vector2i(1, 0)
-var next_direction := Vector2i(1, 0)
+var direction := Vector2.RIGHT
+var next_direction := Vector2.RIGHT
 var cols := 40
 var rows := 30
 var boost_active := false
@@ -83,7 +83,7 @@ func reset(new_cols: int, new_rows: int) -> void:
 	rows = new_rows
 	cells.clear()
 	eaten_colors.clear()
-	direction = Vector2i(1, 0)
+	direction = Vector2.RIGHT
 	next_direction = direction
 	boost_active = false
 	god_mode = false
@@ -97,9 +97,9 @@ func reset(new_cols: int, new_rows: int) -> void:
 			mirror.free()
 	body_wrap_mirrors.clear()
 
-	var start := Vector2i(cols / 2, rows / 2)
+	var start := Vector2(floorf(cols / 2.0), floorf(rows / 2.0))
 	for i in range(DaiDaiRules.START_LENGTH):
-		cells.append(start - Vector2i(i, 0))
+		cells.append(start - Vector2(i, 0))
 	previous_cells = cells.duplicate()
 	sync_visuals()
 	interpolate_visuals(1.0)
@@ -133,15 +133,15 @@ func interpolate_visuals(alpha: float) -> void:
 		var previous := previous_cells[i] if i < previous_cells.size() else target
 		var delta_x := target.x - previous.x
 		var delta_z := target.y - previous.y
-		var wraps_x: bool = absi(delta_x) > cols / 2
-		var wraps_z: bool = absi(delta_z) > rows / 2
-		if delta_x > cols / 2:
+		var wraps_x: bool = absf(delta_x) > cols / 2.0
+		var wraps_z: bool = absf(delta_z) > rows / 2.0
+		if delta_x > cols / 2.0:
 			delta_x -= cols
-		elif delta_x < -cols / 2:
+		elif delta_x < -cols / 2.0:
 			delta_x += cols
-		if delta_z > rows / 2:
+		if delta_z > rows / 2.0:
 			delta_z -= rows
-		elif delta_z < -rows / 2:
+		elif delta_z < -rows / 2.0:
 			delta_z += rows
 		var position := Vector3(
 			fposmod(previous.x + delta_x * clamped_alpha, float(cols)),
@@ -219,7 +219,7 @@ func play_eat(color_index: int) -> void:
 	toss_bean.visible = true
 
 
-func look_at_cell(cell: Vector2i) -> void:
+func look_at_cell(cell: Vector2) -> void:
 	if head_node == null or pupil_nodes.is_empty():
 		return
 	var world_direction := cell_to_world(cell) - head_node.position
@@ -231,12 +231,24 @@ func look_at_cell(cell: Vector2i) -> void:
 		pupil.position = Vector3(local_direction.x * 0.14, 0.15, local_direction.z * 0.14)
 
 
-func cell_to_world(cell: Vector2i) -> Vector3:
+func cell_to_world(cell: Vector2) -> Vector3:
 	return Vector3(cell.x * DaiDaiRules.CELL, 0.4, cell.y * DaiDaiRules.CELL)
 
 
-func has_cell(cell: Vector2i) -> bool:
-	return cells.has(cell)
+func has_cell(cell: Vector2) -> bool:
+	for segment in cells:
+		if DaiDaiRules.movement_hits(cell, cell, segment, HEAD_RADIUS + BODY_RADIUS, cols, rows):
+			return true
+	return false
+
+
+func would_hit_body(head: Vector2) -> bool:
+	for i in range(1, cells.size()):
+		# The neck touches the start of every step; only test its destination.
+		var from := head if i == 1 else cells[0]
+		if DaiDaiRules.movement_hits(from, head, cells[i], HEAD_RADIUS + BODY_RADIUS, cols, rows):
+			return true
+	return false
 
 
 func trim_colors(max_count: int) -> void:
