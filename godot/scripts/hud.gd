@@ -556,7 +556,7 @@ func _refresh_static_text() -> void:
 		translate("hint.combo.purple"),
 	]
 	if OS.is_debug_build() or OS.has_feature("preview"):
-		instructions.text += "\n🧪 1–5: FX   ·   6: +1   ·   7: 🌈"
+		instructions.text += "\n🧪 1–5: FX   ·   6: +1   ·   7: 🌈   ·   8: 🔴🔵   ·   9: 🔴🟣"
 
 
 func _build_screen_filters() -> void:

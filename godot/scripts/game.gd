@@ -700,6 +700,10 @@ func _try_debug_cheat(keycode: Key) -> bool:
 			_show_effect(_t("fx.lenPlus"))
 		KEY_7:
 			trigger_sequence_combo({"kind": "rainbow", "colors": []}, 0, false)
+		KEY_8:
+			trigger_sequence_combo({"kind": "duet", "colors": [0, 1]}, 0, false)
+		KEY_9:
+			trigger_sequence_combo({"kind": "mix", "colors": [0, 4]}, 0, false)
 		_:
 			return false
 	return true
