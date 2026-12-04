@@ -278,6 +278,23 @@ func _test_turtle_waits_for_worm(game: DaiDaiGame) -> void:
 	_advance(creatures, 2.0)
 	_check((turtle["pos"] as Vector2).x > position.x + 1.0, "the turtle resumes once the lane clears")
 
+	creatures = _fresh(game)
+	creatures.spawn_turtle(2, 7.0)
+	turtle = creatures.find_first(DaiDaiPondCreatures.Kind.TURTLE)
+	_advance(creatures, DaiDaiPondCreatures.TURTLE_WARNING_TIME + STEP)
+	turtle["pos"] = Vector2(7, 28.5)
+	_set_worm(
+		game,
+		[Vector2(6, 30), Vector2(5, 30), Vector2(4, 30), Vector2(3, 30), Vector2(2, 30)],
+		Vector2.RIGHT,
+	)
+	_advance(creatures, 1.5)
+	_check(
+		not creatures.blocks_movement(Vector2(6, 30), Vector2(7, 30)),
+		"a turtle never crawls into the worm head's next step",
+	)
+	_check(bool(turtle["waiting"]), "a turtle waits in front of an approaching worm head")
+
 
 func _test_paused_creatures_freeze(game: DaiDaiGame) -> void:
 	var creatures := _fresh(game)

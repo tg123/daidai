@@ -696,7 +696,10 @@ func _update_turtle(creature: Dictionary, delta: float) -> bool:
 		_pulse_marker(creature, t, fade)
 	var position := creature["pos"] as Vector2
 	var step := heading * TURTLE_SPEED * delta
-	var waiting := _worm_distance(position + step) < TURTLE_WAIT_RADIUS
+	var waiting := (
+		_worm_distance(position + step) < TURTLE_WAIT_RADIUS
+		or _in_head_path(position + step, TURTLE_HIT_RADIUS + 0.15)
+	)
 	creature["waiting"] = waiting
 	if not waiting:
 		position += step
@@ -878,6 +881,15 @@ func _worm_distance(cell: Vector2) -> float:
 	for segment in snake.cells:
 		best = minf(best, DaiDaiRules.wrapped_delta(cell, segment, cols, rows).length())
 	return best
+
+
+## True when cell lies on the step the worm head has already committed to next tick.
+func _in_head_path(cell: Vector2, radius: float) -> bool:
+	if snake == null or snake.cells.is_empty():
+		return false
+	var head := snake.cells[0]
+	var next := DaiDaiRules.wrap_position(head + snake.next_direction.normalized(), cols, rows)
+	return DaiDaiRules.movement_hits(head, next, cell, radius, cols, rows)
 
 
 func _turtle_near(cell: Vector2, radius: float) -> bool:
