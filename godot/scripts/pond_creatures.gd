@@ -409,6 +409,8 @@ func _update_fish(creature: Dictionary, delta: float) -> bool:
 	if spawner != null and int(creature["bumps"]) < FISH_MAX_BUMPS:
 		var bumped := creature["bumped"] as Dictionary
 		for bean in spawner.beans:
+			if int(creature["bumps"]) >= FISH_MAX_BUMPS:
+				break
 			var id := (bean["node"] as Node).get_instance_id()
 			if bumped.has(id) or not _is_landed(bean) or _is_sliding(bean):
 				continue
@@ -800,6 +802,17 @@ func _push_bean(bean: Dictionary, direction: Vector2, distance: float) -> bool:
 		if effects != null:
 			effects.spawn_ripple(Vector3(from.x, 0.0, from.y), 1.4, 0.55, 0.7)
 		return true
+	return false
+
+
+## True when a bean is sliding toward cell, so nothing else may claim it until the slide ends.
+func reserves_cell(cell: Vector2) -> bool:
+	for slide in slides:
+		if not _bean_alive(slide["bean"] as Dictionary):
+			continue
+		var to := slide["to"] as Vector2
+		if DaiDaiRules.movement_hits(cell, cell, to, DaiDaiRules.PICKUP_RADIUS, cols, rows):
+			return true
 	return false
 
 

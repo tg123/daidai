@@ -780,6 +780,7 @@ func _is_occupied(cell: Vector2) -> bool:
 		or bean_spawner.has_cell(cell)
 		or _array_has_cell(shed_skin, cell)
 		or _array_has_cell(gold_beans, cell)
+		or creatures.reserves_cell(cell)
 	)
 
 

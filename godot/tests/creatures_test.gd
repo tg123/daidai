@@ -28,6 +28,7 @@ func _run() -> void:
 
 	_test_schedule(game)
 	_test_fish_bumps_bean(game)
+	_test_slide_reserves_destination(game)
 	_test_dragonfly_bonus(game)
 	_test_frog_snatches_bean(game)
 	_test_frog_scared_by_worm(game)
@@ -126,6 +127,47 @@ func _test_fish_bumps_bean(game: DaiDaiGame) -> void:
 		"bumped beans stay inside the pond",
 	)
 	_check(creatures.count(DaiDaiPondCreatures.Kind.FISH) == 0, "the fish swims away")
+
+	creatures = _fresh(game)
+	for y in [19.5, 20.0, 20.5]:
+		_add_bean(game, Vector2(8, y))
+	var bump_count := [0]
+	var count_bump := func(_cell: Vector2) -> void: bump_count[0] += 1
+	creatures.fish_bumped_bean.connect(count_bump)
+	creatures.spawn_fish(Vector2(-2.5, 20), Vector2.RIGHT)
+	creatures.find_first(DaiDaiPondCreatures.Kind.FISH)["bumps"] = (
+		DaiDaiPondCreatures.FISH_MAX_BUMPS - 1
+	)
+	_advance(creatures, 10.0)
+	creatures.fish_bumped_bean.disconnect(count_bump)
+	_check(bump_count[0] == 1, "a fish stops bumping beans at its limit, even within one frame")
+
+
+func _test_slide_reserves_destination(game: DaiDaiGame) -> void:
+	var creatures := _fresh(game)
+	var bean := _add_bean(game, Vector2(10, 10))
+	_check(creatures._push_bean(bean, Vector2.RIGHT, 3.0), "a bean can be pushed")
+	var to := creatures.slides[0]["to"] as Vector2
+	_check(
+		creatures.reserves_cell(to) and game._is_occupied(to),
+		"a sliding bean's destination counts as occupied",
+	)
+	var other := _add_bean(game, to + Vector2(0, 2.5))
+	if creatures._push_bean(other, Vector2.UP, 2.5):
+		_check(
+			(creatures.slides[1]["to"] as Vector2).distance_to(to) > DaiDaiRules.PICKUP_RADIUS,
+			"a second push cannot target a reserved destination",
+		)
+	_advance(creatures, DaiDaiPondCreatures.BEAN_SLIDE_TIME + STEP)
+	_check(creatures.slides.is_empty(), "slides finish")
+	_check(not creatures.reserves_cell(to), "a finished slide releases its destination")
+
+	creatures = _fresh(game)
+	bean = _add_bean(game, Vector2(10, 10))
+	creatures._push_bean(bean, Vector2.RIGHT, 3.0)
+	to = creatures.slides[0]["to"] as Vector2
+	game.bean_spawner.remove_at(0)
+	_check(not creatures.reserves_cell(to), "an eaten sliding bean releases its destination")
 
 
 func _test_dragonfly_bonus(game: DaiDaiGame) -> void:
