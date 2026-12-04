@@ -64,7 +64,7 @@ Controls are consistent across targets:
 - Touch: tap or swipe starts; swipes steer freely through 360°; on-screen buttons pause, mute, and change language
 - Gamepad: left stick steers freely through 360°, D-pad supports eight directions; A/Cross or Start pauses; B/Circle or Back restarts; X/Square mutes; Y/Triangle opens languages
 
-All headings use the same movement speed. Releasing direction input keeps the current heading, and direct reversals remain blocked. Movement, body following, pickups, and collisions use floating-point positions with wraparound at the pond edges.
+All headings use the same movement speed. Releasing direction input keeps the current heading. Direct reversals and backward turns into the segment immediately behind the head are ignored, preserving the last valid heading or pending turn. Other body and shed-skin collisions still end the game. Movement, body following, pickups, and collisions use floating-point positions with wraparound at the pond edges.
 
 Debug builds also expose direct effect testing: `1`–`5` trigger the five color powers and `6` adds one growth unit. Release exports disable these shortcuts.
 

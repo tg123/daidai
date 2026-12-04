@@ -31,6 +31,7 @@ func _run() -> void:
 	_check(game.progress.path.is_empty(), "headless tests never write real progress")
 	_test_menu(game)
 	_test_daily_game(game)
+	_test_daily_with_modes(game)
 	_test_achievement_hooks(game)
 	await _test_daily_sky_streams(game)
 	_test_achievement_flush_and_secret(game)
@@ -196,8 +197,15 @@ func _test_menu(game: DaiDaiGame) -> void:
 
 func _test_daily_game(game: DaiDaiGame) -> void:
 	var spawner := game.bean_spawner
+	var full_size: Vector2 = game.hud.ui_root.size
+	_resize_ui(game, Vector2(1280.0, 720.0))
 	game.set_daily_mode(true, _day_with("duo"))
 	_check(game.meta_ui.daily_banner.visible, "daily mode shows the daily banner")
+	_check(
+		game.lives == DaiDaiGame.DAILY_LIVES and not game.hud.mode_button.visible,
+		"daily runs use fixed lives and hide the mode picker",
+	)
+	_resize_ui(game, full_size)
 	var layout := _bean_layout(spawner)
 	var first_drop := game.next_sky_drop_ms
 	for bean in spawner.beans:
@@ -329,19 +337,25 @@ func _test_meta_layout_and_shortcuts(game: DaiDaiGame) -> void:
 	game.set_daily_mode(true, 20261204)
 	game.set_paused(false)
 	game._finish_game()
-	var full_size := meta.size
-	for screen in [Vector2(844.0, 390.0), Vector2(360.0, 640.0)]:
-		meta.size = screen
-		meta._layout()
+	var full_size: Vector2 = game.hud.ui_root.size
+	for screen in [Vector2(844.0, 390.0), Vector2(360.0, 640.0), Vector2(1280.0, 720.0)]:
+		_resize_ui(game, screen)
 		var row := Rect2(meta.menu_row.position, Vector2(meta.menu_row.size.x, meta._flow_height(meta.menu_row.size.x)))
+		var bottom_limit: float = (
+			meta.daily_banner.position.y if meta.daily_banner.visible else game.hud.instructions.position.y
+		)
+		var overlaps_hud := false
+		for button in [game.hud.restart_button, game.hud.mode_button]:
+			if (button as Control).visible and (button as Control).get_rect().intersects(row):
+				overlaps_hud = true
 		_check(
 			row.position.y >= 0.0
-			and row.end.y <= meta.daily_banner.position.y
+			and row.end.y <= bottom_limit
+			and not overlaps_hud
 			and meta.share_label.position.y + meta.share_label.size.y <= row.position.y,
 			"game-over menu stays on a %s screen: %s" % [screen, row],
 		)
-	meta.size = full_size
-	meta._layout()
+	_resize_ui(game, full_size)
 
 	_press_key(game, KEY_C)
 	_check(meta.copy_button.text.ends_with(game.hud.translate("menu.copied")), "C copies the share text")
@@ -352,6 +366,35 @@ func _test_meta_layout_and_shortcuts(game: DaiDaiGame) -> void:
 	_press_key(game, KEY_Q)
 	_check(game.daily == null, "Q switches the game-over menu back to classic")
 	game.reset_game(false)
+
+
+func _test_daily_with_modes(game: DaiDaiGame) -> void:
+	game.mode = DaiDaiGame.MODE_DAIDAI
+	game.set_daily_mode(true, 20261204)
+	_check(not game.has_unlimited_lives(), "daily runs can end even in Daidai mode")
+	var mode_before := game.mode
+	game.cycle_mode()
+	_check(game.mode == mode_before and game.daily != null, "mode cannot change during a daily")
+	game.hi_score = 0
+	game.set_paused(false)
+	game.score = 999
+	game.set_paused(true)
+	_check(game.hi_score == 0, "pausing a daily run does not record the mode high score")
+	game.set_daily_mode(false)
+	_check(game.hi_score == 0, "leaving a daily run does not record the mode high score")
+	game.reset_game(false)
+	_check(game.achievements.unlimited_lives, "Daidai mode skips score and survival goals")
+	game.achievements.record_state(5000, 50, 600)
+	_check(not game.achievements.is_unlocked("score_2000"), "Daidai mode cannot farm score achievements")
+	game.mode = DaiDaiGame.MODE_NORMAL
+	game.reset_game(false)
+
+
+func _resize_ui(game: DaiDaiGame, screen: Vector2) -> void:
+	game.hud.ui_root.size = screen
+	game.meta_ui.size = screen
+	game.hud._apply_responsive_layout()
+	game._refresh_ui()
 
 
 func _bean_layout(spawner: DaiDaiBeanSpawner) -> Array:

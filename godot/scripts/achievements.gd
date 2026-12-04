@@ -34,6 +34,8 @@ const DEFINITIONS: Array[Dictionary] = [
 var store: DaiDaiProgressStore
 ## Achievements are suspended while the god-mode cheat is active.
 var suspended := false
+## Daidai mode never dies, so score/length/survival goals do not count there.
+var unlimited_lives := false
 var run_magics: Array[int] = []
 var _unlocked: Dictionary = {}
 var _progress: Dictionary = {}
@@ -141,7 +143,7 @@ func record_laser_hits(count: int) -> void:
 
 
 func record_state(score: int, length: int, elapsed_seconds: int) -> void:
-	if suspended:
+	if suspended or unlimited_lives:
 		return
 	_advance("score_500", score)
 	_advance("score_2000", score)

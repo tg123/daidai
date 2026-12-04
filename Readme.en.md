@@ -43,7 +43,7 @@ Eating 5 beans of the same color in a row triggers a magic effect:
 
 ### 📅 Daily Challenge
 
-Press **📅 Daily Challenge** (keyboard Q / gamepad LB) on the start or game-over screen. The run is seeded with your local date (e.g. `20261204`), so everyone gets the same starting bean layout and sky-drop timings that day, plus one rule modifier picked from the date:
+Press **📅 Daily Challenge** (keyboard Q / gamepad L3) on the start or game-over screen. The run is seeded with your local date (e.g. `20261204`), so everyone gets the same starting bean layout and sky-drop timings that day, plus one rule modifier picked from the date. To keep scores comparable, daily runs always have 1 life and no 1UP mushrooms, whatever mode is selected:
 
 | Modifier | Effect |
 | -------- | ------ |
@@ -57,7 +57,7 @@ Your best score per day and your consecutive-day streak are tracked locally (no 
 
 ### 🏆 Achievements
 
-20 local achievements cover onboarding (first molt, first magic), skill (stack red to ×8, convert 10+ objects with one laser, turn 5 skins back into beans with one green magic, halve with purple while your heart is racing, eat a sky-dropped bean within 1s of landing, score 200 without any magic, …) and collection (trigger all five magics, eat 1000 beans in total, a 7-day daily streak), plus one secret. A toast pops up on unlock, and **🏆 Achievements** (keyboard E / gamepad RB) on the start/pause/game-over screen opens the achievements wall with progress. IDs are stable strings so they can later map onto Google Play Games / Xbox / Microsoft Store achievements. Achievements are suspended while the god-mode cheat is active.
+20 local achievements cover onboarding (first molt, first magic), skill (stack red to ×8, convert 10+ objects with one laser, turn 5 skins back into beans with one green magic, halve with purple while your heart is racing, eat a sky-dropped bean within 1s of landing, score 200 without any magic, …) and collection (trigger all five magics, eat 1000 beans in total, a 7-day daily streak), plus one secret. A toast pops up on unlock, and **🏆 Achievements** (keyboard E / gamepad RB) on the start/pause/game-over screen opens the achievements wall with progress. IDs are stable strings so they can later map onto Google Play Games / Xbox / Microsoft Store achievements. Achievements are suspended while the god-mode cheat is active, and score/length/survival goals do not count in Daidai Mode (unlimited lives).
 
 Daily records and achievement progress are stored next to the high score in `user://settings.cfg`.
 

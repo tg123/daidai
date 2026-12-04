@@ -262,7 +262,7 @@ func _build() -> void:
 func _refresh_text() -> void:
 	_locale = hud.i18n.get_locale()
 	_touch = DaiDaiWebQuality.has_coarse_pointer()
-	daily_button.text = _glyph("LB", "Q") + hud.translate(
+	daily_button.text = _glyph("L3", "Q") + hud.translate(
 		"menu.classic" if bool(_state.get("daily_active", false)) else "menu.daily"
 	)
 	achievements_button.text = _glyph("RB", "E") + hud.translate("menu.achievements")
@@ -381,34 +381,52 @@ func _layout() -> void:
 		return
 	var width := size.x
 	var center_y := size.y / 2.0
-	var game_over := bool(_state.get("game_over", false))
 	# Bottom of the screen, just above the HUD's controls legend, stays free during play.
 	var mobile := width <= 720.0 or DaiDaiWebQuality.has_coarse_pointer()
 	var legend_top := size.y - (64.0 + 12.0 if mobile else 42.0 + 16.0)
+	if hud.instructions != null and hud.instructions.visible:
+		legend_top = minf(legend_top, hud.instructions.position.y)
 	daily_banner.add_theme_font_size_override("font_size", 13 if mobile else 15)
 	daily_banner.size = Vector2(maxf(0.0, width - 24.0), 0.0)
 	var banner_height := daily_banner.get_combined_minimum_size().y
 	daily_banner.position = Vector2(12.0, legend_top - banner_height - 6.0)
-	# Short screens: the HUD's restart button reaches down here, and the share text
-	# already carries the daily result.
-	daily_banner.visible = (
-		not daily_banner.text.is_empty()
-		and not (game_over and daily_banner.position.y < center_y + 90.0 + 58.0)
-	)
+	# Anchor the share text and menu to the HUD's own restart/mode buttons.
+	var buttons_top := center_y + 90.0
+	var buttons_bottom := buttons_top
+	var found_button := false
+	for button in [hud.restart_button, hud.mode_button]:
+		var control := button as Control
+		if control == null or not control.visible:
+			continue
+		if not found_button:
+			buttons_top = control.position.y
+			buttons_bottom = control.position.y + control.size.y
+			found_button = true
+		else:
+			buttons_top = minf(buttons_top, control.position.y)
+			buttons_bottom = maxf(buttons_bottom, control.position.y + control.size.y)
 	var row_width := maxf(0.0, width - 24.0)
-	var row_height := _flow_height(row_width)
+	var row_height := _flow_height(row_width) if menu_row.visible else 0.0
 	var share_height := 0.0
 	if share_label.visible:
 		share_height = maxf(30.0, share_label.get_combined_minimum_size().y) + 6.0
 	var block_height := share_height + row_height
-	# Keep the share text and menu above the legend/banner; on short screens move
-	# them above the restart button instead of letting them fall off-screen.
-	var bottom_limit := legend_top - 8.0
-	if daily_banner.visible:
-		bottom_limit = minf(bottom_limit, daily_banner.position.y - 6.0)
-	var top := minf(center_y + (160.0 if game_over else 100.0), bottom_limit - block_height)
-	if game_over and top < center_y + 90.0 + 58.0 + 8.0:
-		top = minf(top, center_y + 90.0 - 8.0 - block_height)
+	var preferred_top := buttons_bottom + 8.0
+	var banner_limit := daily_banner.position.y - 6.0
+	var legend_limit := legend_top - 8.0
+	var has_banner := not daily_banner.text.is_empty()
+	# On short screens the banner gives way to the menu; the share text and top bar
+	# already show the daily result.
+	daily_banner.visible = (
+		has_banner
+		and (block_height <= 0.0 or preferred_top + block_height <= banner_limit)
+		and daily_banner.position.y >= buttons_bottom
+	)
+	var bottom_limit := banner_limit if daily_banner.visible else legend_limit
+	var top := preferred_top
+	if top + block_height > bottom_limit:
+		# Not enough room below the buttons: sit above them instead of off-screen.
+		top = buttons_top - 8.0 - block_height
 	top = maxf(top, 48.0)
 	if share_label.visible:
 		share_label.position = Vector2(12.0, top)
