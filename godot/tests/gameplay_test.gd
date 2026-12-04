@@ -233,6 +233,9 @@ func _run() -> void:
 	_check(not game.game_over, "a hit with spare lives does not end the game")
 	_check(game.lives == DaiDaiGame.START_LIVES - 1, "a hit costs one life")
 	_check(game.is_invincible(), "a hit grants temporary invincibility")
+	game.game_clock_ms = DaiDaiGame.HIT_BLINK_MS
+	game._process(0.0)
+	_check(game.paused and snake.visible, "the snake stays visible while paused mid-blink")
 	var lives_after_hit := game.lives
 	snake.cells = [
 		snake.cells[0],
@@ -329,8 +332,9 @@ func _run() -> void:
 	_check(not game.game_over, "daidai mode never runs out of lives")
 	game.cycle_mode()
 	_check(game.mode == DaiDaiGame.MODE_DAIDAI, "mode is locked while playing")
-	game.score = 0
+	game.score = game.hi_score + 50
 	game.set_paused(true)
+	_check(game.hi_score == game.score, "pausing records a new daidai high score")
 	game.cycle_mode()
 	_check(game.mode == DaiDaiGame.MODE_NORMAL, "pausing allows switching mode mid-run")
 	_check(not game.has_started and game.paused, "switching mid-run returns to the start screen")

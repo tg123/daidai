@@ -22,6 +22,10 @@ const ICON_VOLUME := preload("res://assets/icons/volume.svg")
 const ICON_MUTED := preload("res://assets/icons/muted.svg")
 const ICON_LANGUAGE := preload("res://assets/icons/language.svg")
 const ICON_GITHUB := preload("res://assets/icons/github.svg")
+const RESTART_SIZE := Vector2(220.0, 58.0)
+const MODE_SIZE := Vector2(300.0, 44.0)
+const OVERLAY_GAP := 12.0
+const TOP_BAR_HEIGHT := 42.0
 
 var game: Node
 var i18n: DaiDaiI18n
@@ -133,8 +137,8 @@ func update_state(state: Dictionary) -> void:
 		var mode_text := translate("mode." + str(state.get("mode", "normal")))
 		var shortcut := _gamepad_glyph("LB") if _has_gamepad() else "M"
 		mode_button.text = "%s ⇄  %s" % [shortcut, mode_text]
-		_position_mode_button()
 	instructions.visible = is_paused or is_game_over
+	_layout_center_overlay()
 	var visibility := _utility_visibility(
 		is_paused,
 		is_game_over,
@@ -321,7 +325,7 @@ func _build_hud() -> void:
 	restart_button.name = "Restart"
 	restart_button.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	restart_button.position = Vector2.ZERO
-	restart_button.size = Vector2(220.0, 58.0)
+	restart_button.size = RESTART_SIZE
 	restart_button.focus_mode = Control.FOCUS_NONE
 	restart_button.add_theme_font_size_override("font_size", 20)
 	var restart_style := StyleBoxFlat.new()
@@ -350,7 +354,7 @@ func _build_hud() -> void:
 	mode_button = Button.new()
 	mode_button.name = "ModeToggle"
 	mode_button.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	mode_button.size = Vector2(300.0, 44.0)
+	mode_button.size = MODE_SIZE
 	mode_button.focus_mode = Control.FOCUS_NONE
 	mode_button.add_theme_font_size_override("font_size", 16)
 	mode_button.add_theme_stylebox_override(
@@ -640,21 +644,12 @@ func _apply_responsive_layout() -> void:
 	if message_label != null:
 		message_label.add_theme_font_size_override("font_size", 20 if mobile else 28)
 		var message_width := minf(500.0, width - 24.0)
-		message_label.position = Vector2(
-			(width - message_width) / 2.0,
-			viewport_size.y / 2.0 - 90.0,
-		)
-		message_label.size = Vector2(message_width, 180.0)
+		message_label.position.x = (width - message_width) / 2.0
+		message_label.size.x = message_width
 	if effect_label != null:
 		var effect_width := minf(600.0, width - 24.0)
 		effect_label.position = Vector2((width - effect_width) / 2.0, 76.0)
 		effect_label.size = Vector2(effect_width, 48.0)
-	if restart_button != null:
-		restart_button.position = Vector2(
-			(width - restart_button.size.x) / 2.0,
-			viewport_size.y / 2.0 + 90.0,
-		)
-	_position_mode_button()
 	if instructions != null:
 		instructions.add_theme_font_size_override("font_size", 10 if mobile else 12)
 		var legend_width := minf(820.0, width - 16.0)
@@ -666,6 +661,7 @@ func _apply_responsive_layout() -> void:
 			viewport_size.y - legend_height - bottom_margin,
 		)
 		instructions.size = Vector2(legend_width, legend_height)
+	_layout_center_overlay()
 
 
 func _on_viewport_size_changed() -> void:
@@ -673,14 +669,62 @@ func _on_viewport_size_changed() -> void:
 	_apply_responsive_layout()
 
 
-func _position_mode_button() -> void:
-	if mode_button == null or ui_root == null:
+# Lays out the message, restart and mode buttons in the band between the top bar and
+# the bottom instructions; on short screens the buttons share one row and move up.
+func _layout_center_overlay() -> void:
+	if (
+		ui_root == null or message_label == null or restart_button == null
+		or mode_button == null or instructions == null
+	):
 		return
-	var offset := 160.0 if restart_button != null and restart_button.visible else 90.0
-	mode_button.position = Vector2(
-		(ui_root.size.x - mode_button.size.x) / 2.0,
-		ui_root.size.y / 2.0 + offset,
+	var width := ui_root.size.x
+	var preferred_top := ui_root.size.y / 2.0 + 90.0
+	var bottom_limit := instructions.position.y - 8.0
+	var show_restart := restart_button.visible
+	var show_mode := mode_button.visible
+	var restart_size := RESTART_SIZE
+	var mode_size := MODE_SIZE
+	var side_by_side := false
+	var buttons_height := 0.0
+	if show_restart and show_mode:
+		buttons_height = RESTART_SIZE.y + OVERLAY_GAP + MODE_SIZE.y
+		side_by_side = preferred_top + buttons_height > bottom_limit
+		if side_by_side:
+			var row_scale := minf(
+				1.0,
+				(width - 24.0 - OVERLAY_GAP) / (RESTART_SIZE.x + MODE_SIZE.x),
+			)
+			restart_size.x *= row_scale
+			mode_size.x *= row_scale
+			buttons_height = RESTART_SIZE.y
+	elif show_restart:
+		buttons_height = RESTART_SIZE.y
+	elif show_mode:
+		buttons_height = MODE_SIZE.y
+	var buttons_top := maxf(
+		TOP_BAR_HEIGHT + 4.0,
+		minf(preferred_top, bottom_limit - buttons_height),
 	)
+	restart_button.size = restart_size
+	mode_button.size = mode_size
+	if side_by_side:
+		var row_width := restart_button.size.x + OVERLAY_GAP + mode_button.size.x
+		var row_left := (width - row_width) / 2.0
+		restart_button.position = Vector2(row_left, buttons_top)
+		mode_button.position = Vector2(
+			row_left + restart_button.size.x + OVERLAY_GAP,
+			buttons_top + (restart_button.size.y - mode_button.size.y) / 2.0,
+		)
+	else:
+		restart_button.position = Vector2((width - restart_button.size.x) / 2.0, buttons_top)
+		var mode_top := buttons_top
+		if show_restart:
+			mode_top += restart_button.size.y + OVERLAY_GAP
+		mode_button.position = Vector2((width - mode_button.size.x) / 2.0, mode_top)
+	var message_bottom := minf(preferred_top, buttons_top)
+	var message_top := maxf(TOP_BAR_HEIGHT + 4.0, message_bottom - 180.0)
+	message_label.position.y = message_top
+	message_label.size.y = message_bottom - message_top
 
 
 func _resize_ui_root() -> void:

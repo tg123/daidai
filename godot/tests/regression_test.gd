@@ -32,6 +32,7 @@ func _run() -> void:
 	_test_touch_start_guard(game)
 	_test_game_over_pause_guard(game)
 	_test_tribute_sequence(game)
+	_test_short_screen_overlay(game)
 	_test_web_distribution_contract()
 
 	game.free()
@@ -215,6 +216,45 @@ func _test_tribute_sequence(game: DaiDaiGame) -> void:
 		game.hud.ui_root.get_child_count() == children_before,
 		"tribute triggers only once per process",
 	)
+
+
+func _test_short_screen_overlay(game: DaiDaiGame) -> void:
+	var hud := game.hud
+	for screen in [Vector2(568, 320), Vector2(640, 360), Vector2(844, 390), Vector2(1280, 720)]:
+		hud.ui_root.size = screen
+		for show_restart in [true, false]:
+			hud.restart_button.visible = show_restart
+			hud.mode_button.visible = true
+			hud.instructions.visible = true
+			hud._apply_responsive_layout()
+			var bounds := Rect2(Vector2.ZERO, screen)
+			var restart_rect := hud.restart_button.get_rect()
+			var mode_rect := hud.mode_button.get_rect()
+			var legend_rect := hud.instructions.get_rect()
+			var label := "%dx%d restart=%s" % [screen.x, screen.y, show_restart]
+			_check(bounds.encloses(mode_rect), "%s: mode selector stays on screen" % label)
+			_check(
+				not mode_rect.intersects(legend_rect),
+				"%s: mode selector clears the instructions" % label,
+			)
+			if show_restart:
+				_check(bounds.encloses(restart_rect), "%s: restart stays on screen" % label)
+				_check(
+					not restart_rect.intersects(mode_rect),
+					"%s: restart and mode selector do not overlap" % label,
+				)
+				_check(
+					not restart_rect.intersects(legend_rect),
+					"%s: restart clears the instructions" % label,
+				)
+			if screen == Vector2(1280, 720) and show_restart:
+				_check(
+					restart_rect.position == Vector2(530, 450)
+					and mode_rect.position == Vector2(490, 520),
+					"normal screens keep the stacked restart and mode layout",
+				)
+	hud._on_viewport_size_changed()
+	game._refresh_ui()
 
 
 func _test_web_distribution_contract() -> void:

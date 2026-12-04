@@ -42,6 +42,7 @@ var cols := 40
 var rows := 30
 var score := 0
 var hi_score := 0
+var run_start_hi_score := 0
 var beans_eaten := 0
 var paused := true
 var game_over := false
@@ -180,10 +181,12 @@ func _on_web_visibility_changed(_args: Array) -> void:
 
 
 func reset_game(run_immediately: bool = false) -> void:
+	_record_hi_score()
 	resize_generation += 1
 	_compute_grid()
 	score = 0
 	hi_score = _load_hi_score()
+	run_start_hi_score = hi_score
 	beans_eaten = 0
 	game_over = false
 	paused = not run_immediately
@@ -259,6 +262,7 @@ func _process(delta: float) -> void:
 	snake.set_visual_state(boost_active, god_mode, game_over)
 	snake.visible = (
 		game_over
+		or paused
 		or not is_invincible()
 		or int(game_clock_ms / HIT_BLINK_MS) % 2 == 0
 	)
@@ -458,6 +462,7 @@ func set_paused(value: bool) -> void:
 	paused = value
 	if paused:
 		snake.hide_wrap_mirrors()
+		_record_hi_score()
 	_show_message(_t("paused") if paused else "")
 	_refresh_ui()
 
@@ -759,15 +764,13 @@ func cycle_mode() -> void:
 	if not can_change_mode():
 		_show_effect(_t("hint.modeLocked"))
 		return
-	if has_started and not game_over and score > hi_score:
-		hi_score = score
-		_save_hi_score()
 	set_mode(MODES[(MODES.find(mode) + 1) % MODES.size()])
 
 
 func set_mode(value: String) -> void:
 	if not MODES.has(value):
 		return
+	_record_hi_score()
 	mode = value
 	_save_setting("mode", mode)
 	reset_game(false)
@@ -805,10 +808,9 @@ func _finish_game() -> void:
 	snake.set_visual_state(boost_active, god_mode, true)
 	_play_audio("heartbeat_stop")
 	_play_audio("die")
-	var is_new := score > hi_score
-	if is_new:
-		hi_score = score
-		_save_hi_score()
+	# hi_score may already hold this run's score if it was recorded on pause.
+	var is_new := score > run_start_hi_score and score >= hi_score
+	_record_hi_score()
 	_show_message(
 		_t("over.new", {"score": score})
 		if is_new
@@ -1070,6 +1072,12 @@ func _save_hi_score() -> void:
 	_save_setting(_hi_score_key(), hi_score)
 
 
+func _record_hi_score() -> void:
+	if score > hi_score:
+		hi_score = score
+		_save_hi_score()
+
+
 func _load_mode() -> String:
 	var config := ConfigFile.new()
 	if config.load("user://settings.cfg") != OK:
@@ -1079,7 +1087,7 @@ func _load_mode() -> String:
 
 
 func _save_setting(key: String, value: Variant) -> void:
-	if OS.get_environment("DAIDAI_TEST") == "1" and key == "mode":
+	if OS.get_environment("DAIDAI_TEST") == "1":
 		return
 	var config := ConfigFile.new()
 	config.load("user://settings.cfg")
@@ -1092,6 +1100,8 @@ func _notification(what: int) -> void:
 		_set_application_focus(false)
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		_set_application_focus(true)
+	elif what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_record_hi_score()
 
 
 func _set_application_focus(active: bool) -> void:
