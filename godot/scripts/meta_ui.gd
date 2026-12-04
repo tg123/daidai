@@ -29,6 +29,7 @@ var toast_showing := false
 var _state := {"paused": true, "game_over": false, "has_started": false, "daily_active": false}
 var _locale := ""
 var _gamepad := false
+var _touch := false
 var _copy_generation := 0
 
 signal daily_pressed
@@ -75,7 +76,7 @@ func set_share_text(text: String) -> void:
 	share_text = text
 	share_label.text = text
 	_copy_generation += 1
-	copy_button.text = hud.translate("menu.copy")
+	copy_button.text = _copy_text("menu.copy")
 
 
 func show_toast(text: String) -> void:
@@ -117,18 +118,21 @@ func copy_share_text() -> void:
 	DisplayServer.clipboard_set(share_text)
 	_copy_generation += 1
 	var generation := _copy_generation
-	copy_button.text = hud.translate("menu.copied")
+	copy_button.text = _copy_text("menu.copied")
 	await get_tree().create_timer(1.5).timeout
 	if generation == _copy_generation:
-		copy_button.text = hud.translate("menu.copy")
+		copy_button.text = _copy_text("menu.copy")
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_wall_open():
+		# Menu buttons skip focus (arrows/WASD steer), so Q/E/C and R3 drive them.
+		if _handle_menu_shortcut(event):
+			get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed:
 		match (event as InputEventKey).keycode:
-			KEY_ESCAPE, KEY_ENTER, KEY_SPACE, KEY_BACKSPACE:
+			KEY_ESCAPE, KEY_ENTER, KEY_SPACE, KEY_BACKSPACE, KEY_E:
 				close_wall()
 			KEY_UP, KEY_W:
 				wall_scroll.scroll_vertical -= 60
@@ -257,17 +261,50 @@ func _build() -> void:
 
 func _refresh_text() -> void:
 	_locale = hud.i18n.get_locale()
-	daily_button.text = _glyph("LB") + hud.translate(
+	_touch = DaiDaiWebQuality.has_coarse_pointer()
+	daily_button.text = _glyph("LB", "Q") + hud.translate(
 		"menu.classic" if bool(_state.get("daily_active", false)) else "menu.daily"
 	)
-	achievements_button.text = _glyph("RB") + hud.translate("menu.achievements")
-	copy_button.text = hud.translate("menu.copy")
+	achievements_button.text = _glyph("RB", "E") + hud.translate("menu.achievements")
+	copy_button.text = _copy_text("menu.copy")
 	if is_wall_open():
 		_rebuild_wall()
 
 
-func _glyph(button: String) -> String:
-	return "%s  " % button if _gamepad else ""
+func _glyph(pad_button: String, key: String) -> String:
+	if _gamepad:
+		return "%s  " % pad_button
+	if _touch:
+		return ""
+	return "[%s]  " % key
+
+
+func _copy_text(key: String) -> String:
+	return _glyph("R3", "C") + hud.translate(key)
+
+
+func _handle_menu_shortcut(event: InputEvent) -> bool:
+	if not menu_row.visible:
+		return false
+	if event is InputEventKey and event.pressed and not event.echo:
+		match (event as InputEventKey).keycode:
+			KEY_Q:
+				return _press(daily_button)
+			KEY_E:
+				return _press(achievements_button)
+			KEY_C:
+				return _press(copy_button)
+	elif event is InputEventJoypadButton and event.pressed:
+		if (event as InputEventJoypadButton).button_index in [JOY_BUTTON_RIGHT_STICK, JOY_BUTTON_MISC1]:
+			return _press(copy_button)
+	return false
+
+
+func _press(button: Button) -> bool:
+	if not button.visible:
+		return false
+	button.pressed.emit()
+	return true
 
 
 func _rebuild_wall() -> void:
@@ -352,16 +389,32 @@ func _layout() -> void:
 	daily_banner.size = Vector2(maxf(0.0, width - 24.0), 0.0)
 	var banner_height := daily_banner.get_combined_minimum_size().y
 	daily_banner.position = Vector2(12.0, legend_top - banner_height - 6.0)
-	var row_y := center_y + 100.0
-	if game_over:
-		row_y = center_y + 160.0
-		if share_label.visible:
-			share_label.position = Vector2(12.0, row_y)
-			share_label.size = Vector2(maxf(0.0, width - 24.0), 30.0)
-			row_y += 36.0
+	# Short screens: the HUD's restart button reaches down here, and the share text
+	# already carries the daily result.
+	daily_banner.visible = (
+		not daily_banner.text.is_empty()
+		and not (game_over and daily_banner.position.y < center_y + 90.0 + 58.0)
+	)
 	var row_width := maxf(0.0, width - 24.0)
-	menu_row.size = Vector2(row_width, menu_row.get_combined_minimum_size().y)
-	menu_row.position = Vector2(12.0, row_y)
+	var row_height := _flow_height(row_width)
+	var share_height := 0.0
+	if share_label.visible:
+		share_height = maxf(30.0, share_label.get_combined_minimum_size().y) + 6.0
+	var block_height := share_height + row_height
+	# Keep the share text and menu above the legend/banner; on short screens move
+	# them above the restart button instead of letting them fall off-screen.
+	var bottom_limit := legend_top - 8.0
+	if daily_banner.visible:
+		bottom_limit = minf(bottom_limit, daily_banner.position.y - 6.0)
+	var top := minf(center_y + (160.0 if game_over else 100.0), bottom_limit - block_height)
+	if game_over and top < center_y + 90.0 + 58.0 + 8.0:
+		top = minf(top, center_y + 90.0 - 8.0 - block_height)
+	top = maxf(top, 48.0)
+	if share_label.visible:
+		share_label.position = Vector2(12.0, top)
+		share_label.size = Vector2(row_width, share_height - 6.0)
+	menu_row.size = Vector2(row_width, row_height)
+	menu_row.position = Vector2(12.0, top + share_height)
 	var toast_size := toast_panel.get_combined_minimum_size()
 	toast_panel.size = toast_size
 	# Below the effect text so it never covers the menus.
@@ -371,6 +424,26 @@ func _layout() -> void:
 	var panel_size := Vector2(minf(560.0, width - 24.0), minf(560.0, size.y - 72.0))
 	wall_panel.position = (size - panel_size) / 2.0
 	wall_panel.size = panel_size
+
+
+func _flow_height(row_width: float) -> float:
+	var separation := float(menu_row.get_theme_constant("h_separation"))
+	var line_gap := float(menu_row.get_theme_constant("v_separation"))
+	var height := 0.0
+	var line_width := 0.0
+	var line_height := 0.0
+	for child in menu_row.get_children():
+		var button := child as Control
+		if not button.visible:
+			continue
+		var button_size := button.get_combined_minimum_size()
+		if line_width > 0.0 and line_width + separation + button_size.x > row_width:
+			height += line_height + line_gap
+			line_width = 0.0
+			line_height = 0.0
+		line_width += (separation if line_width > 0.0 else 0.0) + button_size.x
+		line_height = maxf(line_height, button_size.y)
+	return height + line_height
 
 
 func _menu_button(node_name: String, color: Color) -> Button:

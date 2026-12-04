@@ -159,6 +159,8 @@ func record_daily_finished(streak: int) -> void:
 
 
 func record_secret(id: String) -> void:
+	if suspended:
+		return
 	_advance(id, goal(id))
 
 

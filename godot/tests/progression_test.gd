@@ -32,6 +32,9 @@ func _run() -> void:
 	_test_menu(game)
 	_test_daily_game(game)
 	_test_achievement_hooks(game)
+	await _test_daily_sky_streams(game)
+	_test_achievement_flush_and_secret(game)
+	_test_meta_layout_and_shortcuts(game)
 
 	# Let the heartbeat loop's fade-out finish so its playback is released.
 	await create_timer(0.3).timeout
@@ -299,8 +302,102 @@ func _test_achievement_hooks(game: DaiDaiGame) -> void:
 	game.reset_game(false)
 
 
+func _test_achievement_flush_and_secret(game: DaiDaiGame) -> void:
+	var tracker := game.achievements
+	game.reset_game(false)
+	tracker.record_bean(false)
+	_check(tracker._dirty, "eating a bean leaves lifetime progress pending")
+	game._set_application_focus(false)
+	_check(not tracker._dirty, "losing focus flushes pending achievement progress")
+	game.set_paused(false)
+
+	game.activate_god_mode()
+	tracker.record_secret("secret_meteor")
+	_check(not tracker.is_unlocked("secret_meteor"), "god mode suspends secret achievements")
+	game.reset_game(false)
+
+
+func _press_key(game: DaiDaiGame, keycode: Key) -> void:
+	var key := InputEventKey.new()
+	key.pressed = true
+	key.keycode = keycode
+	game.get_viewport().push_input(key)
+
+
+func _test_meta_layout_and_shortcuts(game: DaiDaiGame) -> void:
+	var meta := game.meta_ui
+	game.set_daily_mode(true, 20261204)
+	game.set_paused(false)
+	game._finish_game()
+	var full_size := meta.size
+	for screen in [Vector2(844.0, 390.0), Vector2(360.0, 640.0)]:
+		meta.size = screen
+		meta._layout()
+		var row := Rect2(meta.menu_row.position, Vector2(meta.menu_row.size.x, meta._flow_height(meta.menu_row.size.x)))
+		_check(
+			row.position.y >= 0.0
+			and row.end.y <= meta.daily_banner.position.y
+			and meta.share_label.position.y + meta.share_label.size.y <= row.position.y,
+			"game-over menu stays on a %s screen: %s" % [screen, row],
+		)
+	meta.size = full_size
+	meta._layout()
+
+	_press_key(game, KEY_C)
+	_check(meta.copy_button.text.ends_with(game.hud.translate("menu.copied")), "C copies the share text")
+	_press_key(game, KEY_E)
+	_check(meta.is_wall_open(), "E opens the achievements wall")
+	_press_key(game, KEY_E)
+	_check(not meta.is_wall_open(), "E closes the achievements wall")
+	_press_key(game, KEY_Q)
+	_check(game.daily == null, "Q switches the game-over menu back to classic")
+	game.reset_game(false)
+
+
 func _bean_layout(spawner: DaiDaiBeanSpawner) -> Array:
 	var layout := []
 	for bean in spawner.beans:
 		layout.append([bean["x"], bean["y"], bean["color"]])
 	return layout
+
+
+func _sky_drop_schedule(game: DaiDaiGame, fill_board: bool) -> Array:
+	game.reset_game(false)
+	if fill_board:
+		for x in range(game.cols):
+			for y in range(game.rows):
+				game.shed_skin.append({"x": x, "y": y, "life": DaiDaiGame.SHED_VISUAL_LIFE})
+	var schedule := []
+	for _i in range(4):
+		game.game_clock_ms = game.next_sky_drop_ms
+		game._update_sky_drop()
+		schedule.append(game.next_sky_drop_ms)
+	schedule.append(game.sky_rng.state)
+	game.shed_skin.clear()
+	return schedule
+
+
+func _test_daily_sky_streams(game: DaiDaiGame) -> void:
+	game.set_daily_mode(true, 20261204)
+	_check(
+		_sky_drop_schedule(game, false) == _sky_drop_schedule(game, true),
+		"daily sky-drop schedule ignores board occupancy",
+	)
+	var effects := game.effects
+	game.reset_game(false)
+	var effects_state := effects.rng.state
+	game._spawn_falling_bean(Vector2(1, 1), 0)
+	var first: Dictionary = effects.falling_beans.back()
+	var first_fall := [(first["node"] as Node3D).position.y, first["gravity"]]
+	_check(effects.rng.state == effects_state, "daily falling beans leave the cosmetic RNG alone")
+	game.reset_game(false)
+	game._spawn_falling_bean(Vector2(1, 1), 0)
+	var second: Dictionary = effects.falling_beans.back()
+	_check(
+		first_fall == [(second["node"] as Node3D).position.y, second["gravity"]],
+		"daily falling beans fall the same way every run",
+	)
+	game.set_daily_mode(false)
+	game.reset_game(false)
+	# Let the cancelled delayed sky drops resume and exit before teardown.
+	await create_timer(0.6).timeout

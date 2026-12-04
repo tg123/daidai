@@ -79,6 +79,7 @@ var daily_follows_today := true
 var daily_best := 0
 var seeded_run := false
 var sky_rng := RandomNumberGenerator.new()
+var fall_rng := RandomNumberGenerator.new()
 var start_length := DaiDaiRules.START_LENGTH
 var shed_length := SHED_LENGTH
 var endless_rain := false
@@ -138,6 +139,8 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	if achievements != null:
+		achievements.flush()
 	if web_blur_callback == null:
 		return
 	web_window.removeEventListener("blur", web_blur_callback)
@@ -841,12 +844,9 @@ func _find_on_path(
 	return -1
 
 
-func _find_free_cell(
-	max_attempts: int, source: RandomNumberGenerator = null,
-) -> Vector2i:
-	var picker := source if source != null else rng
+func _find_free_cell(max_attempts: int) -> Vector2i:
 	for _i in range(max_attempts):
-		var cell := Vector2i(picker.randi_range(0, cols - 1), picker.randi_range(0, rows - 1))
+		var cell := Vector2i(rng.randi_range(0, cols - 1), rng.randi_range(0, rows - 1))
 		if not _is_occupied(cell):
 			return cell
 	return Vector2i(-1, -1)
@@ -857,7 +857,9 @@ func _spawn_particles(cell: Vector2, color: Color, count: int) -> void:
 
 
 func _spawn_falling_bean(cell: Vector2, color_index: int) -> void:
-	effects.spawn_falling_bean(cell, bean_spawner.allowed_color(color_index))
+	effects.spawn_falling_bean(
+		cell, bean_spawner.allowed_color(color_index), fall_rng if seeded_run else null,
+	)
 
 
 func _spawn_delayed_falling_bean(delay: float) -> void:
@@ -893,14 +895,14 @@ func _update_sky_drop() -> void:
 	if now < next_sky_drop_ms:
 		return
 	next_sky_drop_ms = now + drop_rng.randf_range(60000.0, 90000.0)
-	for i in range(drop_rng.randi_range(0, 3)):
-		var cell := _find_free_cell(30, drop_rng)
+	# Draw every slot's color up front so occupancy never shifts the schedule stream.
+	var colors: Array[int] = []
+	for _i in range(drop_rng.randi_range(0, 3)):
+		colors.append(drop_rng.randi_range(0, DaiDaiRules.COLORS.size() - 1))
+	for i in range(colors.size()):
+		var cell := _find_free_cell(30)
 		if cell.x >= 0:
-			_spawn_delayed_specific_bean(
-				cell,
-				drop_rng.randi_range(0, DaiDaiRules.COLORS.size() - 1),
-				i * 0.18,
-			)
+			_spawn_delayed_specific_bean(cell, colors[i], i * 0.18)
 
 
 func _spawn_delayed_specific_bean(cell: Vector2i, color_index: int, delay: float) -> void:
@@ -1079,6 +1081,7 @@ func _apply_run_rules() -> void:
 	rng.seed = daily.seed_for("game")
 	bean_spawner.rng.seed = daily.seed_for("beans")
 	sky_rng.seed = daily.seed_for("sky")
+	fall_rng.seed = daily.seed_for("fall")
 	next_sky_drop_ms = sky_rng.randf_range(60000.0, 120000.0)
 	_update_daily_banner()
 
@@ -1143,9 +1146,14 @@ func _notification(what: int) -> void:
 		_set_application_focus(false)
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		_set_application_focus(true)
+	elif what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
+		if achievements != null:
+			achievements.flush()
 
 
 func _set_application_focus(active: bool) -> void:
+	if not active and achievements != null:
+		achievements.flush()
 	audio.set_application_active(active)
 	if not active and not paused and not game_over:
 		set_paused(true)

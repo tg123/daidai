@@ -364,13 +364,17 @@ func start_heavy_rain() -> void:
 		_delayed_rain_wave(1.6)
 
 
-func spawn_falling_bean(cell: Vector2, color_index: int) -> void:
+func spawn_falling_bean(
+	cell: Vector2, color_index: int, fall_rng: RandomNumberGenerator = null,
+) -> void:
+	# Seeded runs pass their own stream so landing times do not depend on cosmetics.
+	var fall_source := fall_rng if fall_rng != null else rng
 	var bean := MeshInstance3D.new()
 	bean.mesh = falling_bean_meshes[color_index]
 	bean.material_override = falling_bean_materials[color_index]
 	bean.scale = Vector3.ONE * DaiDaiBeanVisuals.VISUAL_SCALE
 	bean.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	bean.position = Vector3(cell.x, rng.randf_range(12.0, 17.0), cell.y)
+	bean.position = Vector3(cell.x, fall_source.randf_range(12.0, 17.0), cell.y)
 	ephemeral_node.add_child(bean)
 	falling_beans.append(
 		{
@@ -378,7 +382,7 @@ func spawn_falling_bean(cell: Vector2, color_index: int) -> void:
 			"cell": cell,
 			"color": color_index,
 			"velocity": 0.0,
-			"gravity": rng.randf_range(0.008, 0.012) * 3600.0,
+			"gravity": fall_source.randf_range(0.008, 0.012) * 3600.0,
 		},
 	)
 
