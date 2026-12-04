@@ -22,6 +22,7 @@ func _run() -> void:
 	var game := main as DaiDaiGame
 	game.set_process(false)
 	(game.audio as DaiDaiAudio).set_muted(true)
+	game.set_mode(DaiDaiGame.MODE_NORMAL)
 	var snake := game.snake
 	var spawner := game.bean_spawner
 
@@ -212,8 +213,134 @@ func _run() -> void:
 	]
 	snake.direction = Vector2.RIGHT
 	snake.next_direction = snake.direction
+	game.lives = 1
 	game._game_update()
 	_check(game.game_over, "moving into the body ends the game")
+
+	game.reset_game(false)
+	game.set_process(false)
+	_check(game.lives == DaiDaiGame.START_LIVES, "reset restores starting lives")
+	snake.cells = [
+		Vector2(5, 5),
+		Vector2(6, 5),
+		Vector2(6, 6),
+		Vector2(5, 6),
+		Vector2(4, 6),
+	]
+	snake.direction = Vector2.RIGHT
+	snake.next_direction = snake.direction
+	game._game_update()
+	_check(not game.game_over, "a hit with spare lives does not end the game")
+	_check(game.lives == DaiDaiGame.START_LIVES - 1, "a hit costs one life")
+	_check(game.is_invincible(), "a hit grants temporary invincibility")
+	game.game_clock_ms = DaiDaiGame.HIT_BLINK_MS
+	game._process(0.0)
+	_check(game.paused and snake.visible, "the snake stays visible while paused mid-blink")
+	var lives_after_hit := game.lives
+	snake.cells = [
+		snake.cells[0],
+		snake.cells[0] + Vector2.RIGHT,
+		snake.cells[0] + Vector2(1, 1),
+		snake.cells[0] + Vector2(0, 1),
+		snake.cells[0] + Vector2(-1, 1),
+	]
+	snake.direction = Vector2.RIGHT
+	snake.next_direction = snake.direction
+	game._game_update()
+	_check(game.lives == lives_after_hit, "invincibility passes through the body for free")
+	game.game_clock_ms = game.invincible_until_ms
+	_check(not game.is_invincible(), "invincibility expires")
+	snake.cells = [
+		snake.cells[0],
+		snake.cells[0] + Vector2.RIGHT,
+		snake.cells[0] + Vector2(1, 1),
+		snake.cells[0] + Vector2(0, 1),
+		snake.cells[0] + Vector2(-1, 1),
+	]
+	snake.direction = Vector2.RIGHT
+	snake.next_direction = snake.direction
+	game._game_update()
+	_check(game.lives == lives_after_hit - 1, "hits after invincibility cost a life again")
+
+	game.reset_game(false)
+	game.set_process(false)
+	while not spawner.beans.is_empty():
+		spawner.remove_at(0)
+	game.lives = 1
+	_check(game.spawn_mushroom(), "a 1UP mushroom spawns on a free cell")
+	_check(not game.spawn_mushroom(), "only one mushroom is on the board at a time")
+	game.mushrooms[0]["x"] = snake.cells[0].x + snake.direction.x
+	game.mushrooms[0]["y"] = snake.cells[0].y + snake.direction.y
+	game._game_update()
+	_check(game.mushrooms.is_empty(), "eating the mushroom removes it")
+	_check(game.lives == 2, "the mushroom grants an extra life")
+	game.lives = DaiDaiGame.MAX_LIVES
+	var score_before_full := game.score
+	game.spawn_mushroom()
+	game.mushrooms[0]["x"] = snake.cells[0].x + snake.direction.x
+	game.mushrooms[0]["y"] = snake.cells[0].y + snake.direction.y
+	game._game_update()
+	_check(game.lives == DaiDaiGame.MAX_LIVES, "lives are capped")
+	_check(
+		game.score == score_before_full + DaiDaiGame.MUSHROOM_FULL_LIVES_SCORE,
+		"a mushroom at full lives awards bonus score",
+	)
+	game.spawn_mushroom()
+	game.mushrooms[0]["life"] = 1
+	game.mushrooms[0]["x"] = snake.cells[0].x - snake.direction.x * 3.0
+	game.mushrooms[0]["y"] = snake.cells[0].y + 5.0
+	game._game_update()
+	_check(game.mushrooms.is_empty(), "uncollected mushrooms expire")
+	game.reset_game(false)
+	game.set_process(false)
+	game.beans_eaten = DaiDaiGame.MUSHROOM_EVERY_BEANS - 1
+	game._eat_bean({"x": 0.0, "y": 0.0, "color": 0})
+	_check(game.mushrooms.size() == 1, "eating enough beans spawns a 1UP mushroom")
+
+	game.set_mode(DaiDaiGame.MODE_HARD)
+	game.set_process(false)
+	_check(game.lives == 1, "hard mode starts with one life")
+	_check(not game.spawn_mushroom(), "hard mode never spawns 1UP mushrooms")
+	snake.cells = [
+		Vector2(5, 5),
+		Vector2(6, 5),
+		Vector2(6, 6),
+		Vector2(5, 6),
+		Vector2(4, 6),
+	]
+	snake.direction = Vector2.RIGHT
+	snake.next_direction = snake.direction
+	game._game_update()
+	_check(game.game_over, "hard mode ends on the first hit")
+	game.cycle_mode()
+	_check(game.mode == DaiDaiGame.MODE_DAIDAI, "mode can be cycled after game over")
+	game.set_process(false)
+	_check(not game.game_over and not game.has_started, "switching mode starts a fresh run")
+	game.set_paused(false)
+	for _i in range(3):
+		snake.cells = [
+			snake.cells[0],
+			snake.cells[0] + Vector2.RIGHT,
+			snake.cells[0] + Vector2(1, 1),
+			snake.cells[0] + Vector2(0, 1),
+			snake.cells[0] + Vector2(-1, 1),
+		]
+		snake.direction = Vector2.RIGHT
+		snake.next_direction = snake.direction
+		game.game_clock_ms = game.invincible_until_ms
+		game._game_update()
+	_check(not game.game_over, "daidai mode never runs out of lives")
+	game.cycle_mode()
+	_check(game.mode == DaiDaiGame.MODE_DAIDAI, "mode is locked while playing")
+	game.score = game.hi_score + 50
+	game.set_paused(true)
+	_check(game.hi_score == game.score, "pausing records a new daidai high score")
+	game.cycle_mode()
+	_check(game.mode == DaiDaiGame.MODE_NORMAL, "pausing allows switching mode mid-run")
+	_check(not game.has_started and game.paused, "switching mid-run returns to the start screen")
+	game.set_process(false)
+	_check(game.lives == DaiDaiGame.START_LIVES, "normal mode starts with three lives")
+	_test_mode_records_are_isolated(game)
 
 	game.reset_game(false)
 	game.set_process(false)
@@ -238,6 +365,7 @@ func _run() -> void:
 		game.rows,
 	)
 	game.shed_skin = [{"x": skin_target.x, "y": skin_target.y, "life": 100}]
+	game.lives = 1
 	game._game_update()
 	_check(game.game_over, "moving into shed skin ends the game")
 
@@ -313,6 +441,48 @@ func _run() -> void:
 		for failure in failures:
 			push_error(failure)
 		quit(1)
+
+
+func _test_mode_records_are_isolated(game: DaiDaiGame) -> void:
+	var settings_path := "user://test_mode_records.cfg"
+	var absolute_path := ProjectSettings.globalize_path(settings_path)
+	var previous_path := game.settings_path
+	DirAccess.remove_absolute(absolute_path)
+	var records := ConfigFile.new()
+	records.set_value("game", "hi_score", 100)
+	records.set_value("game", "hi_score_hard", 200)
+	records.set_value("game", "hi_score_daidai", 300)
+	records.save(settings_path)
+	game.settings_path = settings_path
+
+	game.set_mode(DaiDaiGame.MODE_DAIDAI)
+	game.set_process(false)
+	_check(game.hi_score == 300, "daidai mode loads its own record")
+	game.set_paused(false)
+	game.set_paused(true)
+	# Raise the score after pausing so the record is saved by the mode switch itself.
+	game.score = 450
+	game.cycle_mode()
+	game.set_process(false)
+	_check(game.mode == DaiDaiGame.MODE_NORMAL, "paused daidai run cycles to normal mode")
+	_check(game.hi_score == 100, "normal mode loads its own record after switching")
+	var saved := ConfigFile.new()
+	saved.load(settings_path)
+	_check(
+		int(saved.get_value("game", "hi_score_daidai", 0)) == 450,
+		"switching mode saves the outgoing daidai record",
+	)
+	_check(int(saved.get_value("game", "hi_score", 0)) == 100, "switching mode keeps the normal record")
+	_check(int(saved.get_value("game", "hi_score_hard", 0)) == 200, "switching mode keeps the hard record")
+	_check(str(saved.get_value("game", "mode", "")) == DaiDaiGame.MODE_NORMAL, "switching mode saves the mode")
+	game.cycle_mode()
+	game.set_process(false)
+	_check(game.hi_score == 200, "hard mode loads its own record")
+
+	game.settings_path = previous_path
+	DirAccess.remove_absolute(absolute_path)
+	game.set_mode(DaiDaiGame.MODE_NORMAL)
+	game.set_process(false)
 
 
 func _test_analog_movement(game: DaiDaiGame) -> void:
@@ -426,6 +596,7 @@ func _test_analog_movement(game: DaiDaiGame) -> void:
 
 	var skin_position := snake.cells[0] + heading * 0.5
 	game.shed_skin = [{"x": skin_position.x, "y": skin_position.y, "life": 600}]
+	game.lives = 1
 	game._game_update()
 	_check(game.game_over, "swept movement collides with fractional shed skin")
 
@@ -448,6 +619,7 @@ func _test_analog_movement(game: DaiDaiGame) -> void:
 	var crossing := Vector2(5, 5) + heading * 0.5 + heading.orthogonal() * 0.8
 	snake.cells = [Vector2(5, 5), Vector2(4, 5), crossing, Vector2(3, 3), Vector2(2, 3)]
 	snake.next_direction = heading
+	game.lives = 1
 	game._game_update()
 	_check(game.game_over, "swept movement detects body contact between fractional endpoints")
 
