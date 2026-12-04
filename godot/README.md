@@ -48,7 +48,7 @@ godot/
 
 ## Run
 
-1. Install Godot 4.6 or newer.
+1. Install Godot 4.7 or newer.
 2. Import `godot/project.godot` in the project manager.
 3. Press **F5**.
 

@@ -64,7 +64,7 @@ Microsoft Store 的 Xbox 版本现为原生 Godot 构建，不再使用 PWA 或 
 
 ## 本地开发
 
-主实现需要 Godot 4.6 或更高版本。用 Godot 导入 `godot/project.godot` 后按 **F5** 即可运行。
+主实现需要 Godot 4.7 或更高版本。用 Godot 导入 `godot/project.godot` 后按 **F5** 即可运行。
 
 导出浏览器版本：
 
