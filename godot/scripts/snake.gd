@@ -16,6 +16,8 @@ var rows := 30
 var boost_active := false
 var god_mode := false
 var dead := false
+var head_color := HEAD_COLOR
+var body_color := DEFAULT_BODY_COLOR
 
 var body_node: Node3D
 var head_node: Node3D
@@ -78,12 +80,24 @@ func _refresh_visible_wrap_mirrors() -> void:
 			mirror.position = source.position + offset
 
 
-func reset(new_cols: int, new_rows: int) -> void:
+func set_palette(new_head_color: Color, new_body_color: Color) -> void:
+	head_color = new_head_color
+	body_color = new_body_color
+	if head_material != null:
+		_update_materials()
+
+
+func reset(
+	new_cols: int,
+	new_rows: int,
+	start_cell: Vector2 = Vector2(-1, -1),
+	start_direction: Vector2 = Vector2.RIGHT,
+) -> void:
 	cols = new_cols
 	rows = new_rows
 	cells.clear()
 	eaten_colors.clear()
-	direction = Vector2.RIGHT
+	direction = start_direction
 	next_direction = direction
 	boost_active = false
 	god_mode = false
@@ -97,9 +111,11 @@ func reset(new_cols: int, new_rows: int) -> void:
 			mirror.free()
 	body_wrap_mirrors.clear()
 
-	var start := Vector2(floorf(cols / 2.0), floorf(rows / 2.0))
+	var start := start_cell
+	if start.x < 0.0:
+		start = Vector2(floorf(cols / 2.0), floorf(rows / 2.0))
 	for i in range(DaiDaiRules.START_LENGTH):
-		cells.append(start - Vector2(i, 0))
+		cells.append(start - direction * i)
 	previous_cells = cells.duplicate()
 	sync_visuals()
 	interpolate_visuals(1.0)
@@ -191,8 +207,8 @@ func _update_materials() -> void:
 				DaiDaiRules.COLORS[eaten_colors[i]],
 			)
 		else:
-			DaiDaiBeanVisuals.set_body_power(material, -1, DEFAULT_BODY_COLOR)
-	head_material.albedo_color = Color(1.0, 0.4, 0.1) if boost_active else HEAD_COLOR
+			DaiDaiBeanVisuals.set_body_power(material, -1, body_color)
+	head_material.albedo_color = Color(1.0, 0.4, 0.1) if boost_active else head_color
 
 
 func set_visual_state(is_boosted: bool, is_god: bool, is_dead: bool) -> void:
@@ -243,10 +259,19 @@ func has_cell(cell: Vector2) -> bool:
 
 
 func would_hit_body(head: Vector2) -> bool:
-	for i in range(1, cells.size()):
-		if DaiDaiRules.movement_hits(cells[0], head, cells[i], HEAD_RADIUS + BODY_RADIUS, cols, rows):
-			return true
-	return false
+	return first_segment_hit(cells[0], head, 1, HEAD_RADIUS + BODY_RADIUS) >= 0
+
+
+## Index of the first segment in [first_index, end_index) touched by a head
+## sweeping from `from` to `to`, or -1. A negative end_index means "to the tail".
+func first_segment_hit(
+	from: Vector2, to: Vector2, first_index: int, radius: float, end_index: int = -1,
+) -> int:
+	var last := cells.size() if end_index < 0 else mini(end_index, cells.size())
+	for i in range(first_index, last):
+		if DaiDaiRules.movement_hits(from, to, cells[i], radius, cols, rows):
+			return i
+	return -1
 
 
 func trim_colors(max_count: int) -> void:
@@ -340,7 +365,7 @@ func _build_head() -> Node3D:
 	sphere.radial_segments = 24
 	sphere.rings = 20
 	head_mesh.mesh = sphere
-	head_material = _material(HEAD_COLOR, 0.3)
+	head_material = _material(head_color, 0.3)
 	head_mesh.material_override = head_material
 	head_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	head.add_child(head_mesh)
@@ -447,7 +472,7 @@ func _build_head() -> Node3D:
 func _create_body_segment() -> void:
 	var segment := _sphere_mesh(
 		BODY_RADIUS,
-		DaiDaiBeanVisuals.create_body_material(bean_shader, DEFAULT_BODY_COLOR),
+		DaiDaiBeanVisuals.create_body_material(bean_shader, body_color),
 	)
 	var mesh := segment.mesh as SphereMesh
 	mesh.radial_segments = 12

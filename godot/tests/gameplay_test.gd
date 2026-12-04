@@ -302,6 +302,7 @@ func _run() -> void:
 
 	_test_analog_movement(game)
 	_test_multiple_pickups(game)
+	_test_versus(game)
 
 	main.free()
 	packed_scene = null
@@ -563,6 +564,210 @@ func _test_multiple_pickups(game: DaiDaiGame) -> void:
 		"a sweep never collects freshly spawned regular or gold-pickup replacements",
 	)
 	game.reset_game(false)
+
+
+func _clear_beans(game: DaiDaiGame) -> void:
+	while not game.bean_spawner.beans.is_empty():
+		game.bean_spawner.remove_at(0)
+
+
+func _place_worm(worm: DaiDaiSnake, cells: Array[Vector2], heading: Vector2) -> void:
+	worm.cells = cells
+	worm.previous_cells = cells.duplicate()
+	worm.direction = heading
+	worm.next_direction = heading
+	worm.sync_visuals()
+
+
+func _test_versus(game: DaiDaiGame) -> void:
+	game.reset_game(false)
+	var hi_before := game.hi_score
+	var tab := InputEventKey.new()
+	tab.keycode = KEY_TAB
+	tab.pressed = true
+	game._unhandled_input(tab)
+	_check(game.versus and game.players.size() == 2, "Tab switches to two-player versus")
+	var p1 := game.player_one
+	var p2 := game.player_two
+	_check(p2.snake.visible and p2.snake.is_processing(), "second worm appears in versus")
+	_check(
+		not p2.snake.head_material.albedo_color.is_equal_approx(
+			p1.snake.head_material.albedo_color,
+		),
+		"versus worms use distinct colors",
+	)
+	_check(game.effects.skin_palette.size() == 2, "versus tints shed skin by owner")
+	var overlap := false
+	for cell in p2.snake.cells:
+		overlap = overlap or p1.snake.has_cell(cell)
+	_check(not overlap, "versus worms start apart")
+	_check(
+		game.hud.p2_score_label.visible
+		and game.hud.round_label.visible
+		and not game.hud.hi_label.visible
+		and game.hud.mode_button.text == "2P",
+		"HUD shows both players and the round score in versus",
+	)
+
+	Input.action_press("p1_up")
+	game._poll_direction()
+	Input.action_release("p1_up")
+	_check(not game.paused, "a player direction starts the versus round")
+	_check(
+		p1.snake.next_direction == Vector2.UP and p2.snake.next_direction == Vector2.LEFT,
+		"WASD steers only player one",
+	)
+	Input.action_press("p2_down")
+	game._poll_direction()
+	Input.action_release("p2_down")
+	_check(
+		p2.snake.next_direction == Vector2.DOWN and p1.snake.next_direction == Vector2.UP,
+		"arrow keys steer only player two",
+	)
+	game._unhandled_input(tab)
+	_check(game.versus, "mode cannot change during active play")
+
+	game.reset_game(true)
+	_clear_beans(game)
+	p1.score = 50
+	_place_worm(p1.snake, [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)], Vector2.RIGHT)
+	_place_worm(
+		p2.snake,
+		[Vector2(6, 8), Vector2(6, 7), Vector2(6, 6), Vector2(6, 5), Vector2(6, 4)],
+		Vector2.DOWN,
+	)
+	game._step_player(p1)
+	_check(not p1.alive and p2.alive, "hitting the opponent's body kills the mover")
+	_check(
+		game.game_over and not game.match_over and game.round_wins == [0, 1],
+		"the survivor takes the round",
+	)
+	_check(game.hud.restart_button.text.contains(game.hud.translate("btn.nextRound")), "next round button")
+	game.reset_game(true)
+	_check(
+		game.round_number == 2 and game.round_wins == [0, 1] and p1.score == 50,
+		"next round keeps round wins and match scores",
+	)
+	_check(p1.alive and p2.alive and not game.paused, "next round revives both worms")
+
+	_clear_beans(game)
+	_place_worm(p1.snake, [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)], Vector2.RIGHT)
+	_place_worm(p2.snake, [Vector2(5, 6), Vector2(4, 6), Vector2(3, 6)], Vector2.RIGHT)
+	game._step_player(p1)
+	game._step_player(p2)
+	_check(p1.alive and p2.alive and not game.game_over, "worms racing in adjacent lanes do not collide")
+	for first in [p1, p2]:
+		var second := p2 if first == p1 else p1
+		game.reset_game(true)
+		_clear_beans(game)
+		_place_worm(p1.snake, [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)], Vector2.RIGHT)
+		_place_worm(p2.snake, [Vector2(8, 5), Vector2(7, 5), Vector2(6, 5)], Vector2.RIGHT)
+		game._step_player(first)
+		game._step_player(second)
+		_check(
+			p1.alive and p2.alive and not game.game_over,
+			"chasing the opponent's moving tail is safe regardless of step order",
+		)
+	game.reset_game(true)
+	game.round_wins = [0, 1]
+	game.round_number = 2
+
+	_clear_beans(game)
+	_place_worm(
+		p1.snake, [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5), Vector2(2, 5)], Vector2.RIGHT,
+	)
+	_place_worm(p2.snake, [Vector2(6, 5), Vector2(7, 5), Vector2(8, 5)], Vector2.LEFT)
+	game._step_player(p1)
+	_check(p1.alive and not p2.alive, "head-on collision is won by the longer worm")
+	_check(game.round_wins == [1, 1] and not game.match_over, "head-on winner takes the round")
+
+	game.reset_game(true)
+	_clear_beans(game)
+	_place_worm(p1.snake, [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)], Vector2.RIGHT)
+	_place_worm(p2.snake, [Vector2(6, 5), Vector2(7, 5), Vector2(8, 5)], Vector2.LEFT)
+	game._step_player(p1)
+	_check(not p1.alive and not p2.alive, "equal-length head-on collision kills both")
+	_check(game.round_wins == [1, 1] and not game.match_over, "a double knockout is a draw")
+
+	game.reset_game(true)
+	_clear_beans(game)
+	game.shed_skin = [{"x": 6, "y": 5, "life": 600, "owner": 1}]
+	_place_worm(p1.snake, [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)], Vector2.RIGHT)
+	game._step_player(p1)
+	_check(not p1.alive, "the opponent's shed skin kills")
+	_check(game.match_over and game.round_wins == [1, 2], "two round wins take the match")
+	_check(game.hud.message_label.text.contains("P2"), "match result names the winner")
+	_check(game.hi_score == hi_before, "versus does not touch the single-player high score")
+	game.reset_game(true)
+	_check(
+		game.round_wins == [0, 0] and game.round_number == 1 and p1.score == 0,
+		"restarting after the match starts a fresh match",
+	)
+
+	game.reset_game(false)
+	game.trigger_magic(0, p2)
+	_check(
+		p2.boost_active and p2.speed_ms == 100.0 and not p1.boost_active and p1.speed_ms == 150.0,
+		"red boost only speeds up its caster",
+	)
+	p1.is_raining = true
+	var p2_score := p2.score
+	game._eat_bean({"x": 0, "y": 0, "color": 2}, p2)
+	_check(p2.score - p2_score == 10, "the rain bonus only applies to its caster")
+
+	game.reset_game(false)
+	var long_cells: Array[Vector2] = []
+	for i in range(10):
+		long_cells.append(Vector2(20 - i, 10))
+	_place_worm(p2.snake, long_cells, Vector2.RIGHT)
+	game.trigger_magic(4, p1)
+	_check(
+		p2.snake.cells.size() == 5 and p1.snake.cells.size() == DaiDaiRules.START_LENGTH,
+		"purple halves the opponent instead of the caster",
+	)
+
+	game.shed_skin = [
+		{"x": 1, "y": 1, "life": 600, "owner": 0},
+		{"x": 2, "y": 1, "life": 600, "owner": 0},
+		{"x": 3, "y": 1, "life": 600, "owner": 1},
+		{"x": 4, "y": 1, "life": 600, "owner": 1},
+		{"x": 5, "y": 1, "life": 600, "owner": 1},
+	]
+	game.trigger_magic(2, p1)
+	_check(
+		game.shed_skin.size() == 2
+		and game.shed_skin.all(func(skin: Dictionary) -> bool: return int(skin["owner"]) == 0),
+		"green only turns the opponent's shed skin into beans",
+	)
+
+	game.reset_game(false)
+	game.set_paused(false)
+	_clear_beans(game)
+	game.shed_skin.clear()
+	_place_worm(p1.snake, [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)], Vector2.RIGHT)
+	var crossing: Array[Vector2] = []
+	for y in range(2, 9):
+		crossing.append(Vector2(8, y))
+	_place_worm(p2.snake, crossing, Vector2.UP)
+	game.trigger_magic(3, p1)
+	for _i in range(12):
+		game._update_projectiles()
+	_check(
+		p2.snake.cells.size() == 3 and game.gold_beans.size() == 4,
+		"orange laser cuts the opponent and turns the severed body into gold",
+	)
+	_check(game.golden_projectiles.is_empty(), "a laser stops after cutting a worm")
+
+	game.reset_game(false)
+	game._unhandled_input(tab)
+	_check(
+		not game.versus
+		and game.players.size() == 1
+		and not p2.snake.visible
+		and not game.hud.p2_score_label.visible
+		and game.hud.mode_button.text == "1P",
+		"Tab returns to single-player",
+	)
 
 
 func _has_visible_wrap_mirror(snake: DaiDaiSnake) -> bool:

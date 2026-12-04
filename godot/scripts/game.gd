@@ -19,6 +19,7 @@ const DESKTOP_RESERVED_TOP := 42.0
 const MOBILE_BASE_DPI := 160.0
 const MAX_MOBILE_SCALE := 3.0
 const PROJECTILE_STEP_SECONDS := 1.0 / 60.0
+const VERSUS_ROUNDS_TO_WIN := 2
 
 @onready var snake: DaiDaiSnake = $Snake
 @onready var bean_spawner: DaiDaiBeanSpawner = $BeanSpawner
@@ -28,26 +29,20 @@ const PROJECTILE_STEP_SECONDS := 1.0 / 60.0
 
 var cols := 40
 var rows := 30
-var score := 0
 var hi_score := 0
-var beans_eaten := 0
 var paused := true
 var game_over := false
 var has_started := false
 var god_mode := false
-var game_accumulator_ms := 0.0
 var game_clock_ms := 0.0
 var elapsed_seconds := 0
-var speed_ms := BASE_SPEED_MS
-var base_speed_ms := BASE_SPEED_MS
-var growth_pending := 0
-var combo_color := -1
-var combo_count := 0
-var boost_active := false
-var boost_multiplier := 1
-var boost_deadline_ms := 0.0
-var is_raining := false
-var rain_generation := 0
+var players: Array[DaiDaiPlayer] = []
+var player_one: DaiDaiPlayer
+var player_two: DaiDaiPlayer
+var versus := false
+var round_wins: Array[int] = [0, 0]
+var round_number := 1
+var match_over := false
 var shed_skin: Array[Dictionary] = []
 var gold_beans: Array[Dictionary] = []
 var golden_projectiles: Array[Dictionary] = []
@@ -72,6 +67,68 @@ var web_window
 var web_document
 var web_e2e_enabled := false
 
+# Player-one aliases keep the single-player API (and its tests) unchanged.
+var score: int:
+	get:
+		return player_one.score
+	set(value):
+		player_one.score = value
+var beans_eaten: int:
+	get:
+		return player_one.beans_eaten
+	set(value):
+		player_one.beans_eaten = value
+var game_accumulator_ms: float:
+	get:
+		return player_one.accumulator_ms
+	set(value):
+		player_one.accumulator_ms = value
+var speed_ms: float:
+	get:
+		return player_one.speed_ms
+	set(value):
+		player_one.speed_ms = value
+var base_speed_ms: float:
+	get:
+		return player_one.base_speed_ms
+	set(value):
+		player_one.base_speed_ms = value
+var growth_pending: int:
+	get:
+		return player_one.growth_pending
+	set(value):
+		player_one.growth_pending = value
+var combo_color: int:
+	get:
+		return player_one.combo_color
+	set(value):
+		player_one.combo_color = value
+var combo_count: int:
+	get:
+		return player_one.combo_count
+	set(value):
+		player_one.combo_count = value
+var boost_active: bool:
+	get:
+		return player_one.boost_active
+	set(value):
+		player_one.boost_active = value
+var boost_multiplier: int:
+	get:
+		return player_one.boost_multiplier
+	set(value):
+		player_one.boost_multiplier = value
+var boost_deadline_ms: float:
+	get:
+		return player_one.boost_deadline_ms
+	set(value):
+		player_one.boost_deadline_ms = value
+var is_raining: bool:
+	get:
+		return player_one.is_raining
+	set(value):
+		player_one.is_raining = value
+
 const KONAMI: Array[String] = [
 	"arrowup", "arrowup", "arrowdown", "arrowdown",
 	"arrowleft", "arrowright", "arrowleft", "arrowright", "b", "a",
@@ -95,6 +152,8 @@ func _enter_tree() -> void:
 
 func _ready() -> void:
 	rng.randomize()
+	player_one = DaiDaiPlayer.new(0, snake)
+	players = [player_one]
 	_install_web_focus_handlers()
 	if OS.has_feature("web"):
 		web_e2e_enabled = (
@@ -163,28 +222,27 @@ func _on_web_visibility_changed(_args: Array) -> void:
 
 
 func reset_game(run_immediately: bool = false) -> void:
+	var next_round := versus and run_immediately and game_over and not match_over
 	resize_generation += 1
 	_compute_grid()
-	score = 0
 	hi_score = _load_hi_score()
-	beans_eaten = 0
 	game_over = false
 	paused = not run_immediately
 	has_started = run_immediately
 	god_mode = false
-	game_accumulator_ms = 0.0
 	game_clock_ms = 0.0
 	elapsed_seconds = 0
-	speed_ms = BASE_SPEED_MS
-	base_speed_ms = BASE_SPEED_MS
-	growth_pending = 0
-	combo_color = -1
-	combo_count = 0
-	boost_active = false
-	boost_multiplier = 1
-	boost_deadline_ms = 0.0
-	is_raining = false
-	rain_generation += 1
+	if next_round:
+		round_number += 1
+	else:
+		round_wins = [0, 0]
+		round_number = 1
+		match_over = false
+	for player in players:
+		if not next_round:
+			player.score = 0
+			player.beans_eaten = 0
+		player.reset_round(BASE_SPEED_MS)
 	shed_skin.clear()
 	gold_beans.clear()
 	golden_projectiles.clear()
@@ -196,7 +254,14 @@ func reset_game(run_immediately: bool = false) -> void:
 	touch_tracking = false
 	touch_moved = false
 	_play_audio("heartbeat_stop")
-	snake.reset(cols, rows)
+	if versus:
+		var lane := floorf(cols / 4.0)
+		snake.reset(cols, rows, Vector2(lane, floorf(rows / 3.0)), Vector2.RIGHT)
+		player_two.snake.reset(
+			cols, rows, Vector2(cols - 1 - lane, floorf(rows * 2.0 / 3.0)), Vector2.LEFT,
+		)
+	else:
+		snake.reset(cols, rows)
 	effects.reset(cols, rows)
 	bean_spawner.reset(cols, rows, _is_occupied)
 	_fit_camera()
@@ -210,10 +275,14 @@ func _process(delta: float) -> void:
 	_poll_direction()
 	if not paused and not game_over:
 		var delta_ms := delta * 1000.0
-		game_accumulator_ms += delta_ms
-		while game_accumulator_ms >= speed_ms:
-			game_accumulator_ms -= speed_ms
-			_game_update()
+		for player in players:
+			player.accumulator_ms += delta_ms
+		for player in players:
+			while player.accumulator_ms >= player.speed_ms:
+				player.accumulator_ms -= player.speed_ms
+				_step_player(player)
+				if game_over:
+					break
 			if game_over:
 				break
 		game_clock_ms += delta_ms
@@ -222,10 +291,11 @@ func _process(delta: float) -> void:
 			elapsed_seconds = seconds
 			_refresh_ui()
 		_update_sky_drop()
-	if not paused and not game_over:
-		snake.interpolate_visuals(game_accumulator_ms / speed_ms)
-	else:
-		snake.hide_wrap_mirrors()
+	for player in players:
+		if not paused and not game_over:
+			player.snake.interpolate_visuals(player.accumulator_ms / player.speed_ms)
+		else:
+			player.snake.hide_wrap_mirrors()
 	if not paused and not game_over:
 		projectile_accumulator += delta
 		while projectile_accumulator >= PROJECTILE_STEP_SECONDS:
@@ -235,33 +305,51 @@ func _process(delta: float) -> void:
 	if not OS.has_feature("web") or gaze_accumulator >= 0.1:
 		gaze_accumulator = 0.0
 		_update_gaze()
-	snake.set_visual_state(boost_active, god_mode, game_over)
+	for player in players:
+		player.snake.set_visual_state(player.boost_active, god_mode, _is_dead(player))
 
 
+func _is_dead(player: DaiDaiPlayer) -> bool:
+	return not player.alive if versus else game_over
+
+
+## Advances every worm by one grid tick (tests and single-player helpers).
 func _game_update() -> void:
-	if boost_active and game_clock_ms >= boost_deadline_ms:
-		_end_boost()
+	for player in players:
+		if versus and not player.alive:
+			continue
+		_step_player(player)
+		if game_over:
+			return
 
-	snake.begin_step()
-	snake.direction = snake.next_direction.normalized()
-	var previous_head := snake.cells[0]
-	var head := DaiDaiRules.wrap_position(snake.cells[0] + snake.direction, cols, rows)
+
+func _step_player(player: DaiDaiPlayer) -> void:
+	if player.boost_active and game_clock_ms >= player.boost_deadline_ms:
+		_end_boost(player)
+
+	var worm := player.snake
+	worm.begin_step()
+	worm.direction = worm.next_direction.normalized()
+	var previous_head := worm.cells[0]
+	var head := DaiDaiRules.wrap_position(worm.cells[0] + worm.direction, cols, rows)
 	if not god_mode and (
-		snake.would_hit_body(head)
+		worm.would_hit_body(head)
 		or _find_on_path(
 			shed_skin, previous_head, head, DaiDaiSnake.HEAD_RADIUS + DaiDaiSnake.BODY_RADIUS,
 		) >= 0
 	):
-		_finish_game()
+		_kill_players([player])
+		return
+	if versus and _resolve_opponent_contact(player, previous_head, head):
 		return
 
-	snake.cells.push_front(head)
-	effects.spawn_ripple(snake.cell_to_world(head))
+	worm.cells.push_front(head)
+	effects.spawn_ripple(worm.cell_to_world(head))
 
 	var consumed_beans := bean_spawner.consume_along(previous_head, head)
 	for bean in consumed_beans:
-		snake.eaten_colors.push_front(int(bean["color"]))
-		_eat_bean(bean)
+		worm.eaten_colors.push_front(int(bean["color"]))
+		_eat_bean(bean, player)
 		bean_spawner.spawn_bean()
 
 	for gold_index in range(gold_beans.size() - 1, -1, -1):
@@ -272,110 +360,176 @@ func _game_update() -> void:
 		):
 			continue
 		gold_beans.remove_at(gold_index)
-		score += 30
+		player.score += 30
 		_play_audio("gold")
 		_spawn_particles(head, Color.GOLD, 12)
 		bean_spawner.spawn_bean()
 
-	if growth_pending > 0:
-		growth_pending -= 1
+	if player.growth_pending > 0:
+		player.growth_pending -= 1
 	else:
-		snake.cells.pop_back()
+		worm.cells.pop_back()
 
-	for gold in gold_beans:
-		gold["life"] = int(gold["life"]) - 1
-	for i in range(gold_beans.size() - 1, -1, -1):
-		if int(gold_beans[i]["life"]) <= 0:
-			gold_beans.remove_at(i)
+	# Gold beans age on player one's ticks so versus does not expire them twice as fast.
+	if player == player_one:
+		for gold in gold_beans:
+			gold["life"] = int(gold["life"]) - 1
+		for i in range(gold_beans.size() - 1, -1, -1):
+			if int(gold_beans[i]["life"]) <= 0:
+				gold_beans.remove_at(i)
 
-	snake.sync_visuals()
+	worm.sync_visuals()
 	_sync_effect_entities()
 	_refresh_ui()
 
 
-func _eat_bean(bean: Dictionary) -> void:
+## Versus contact with the other worm. Returns true when the moving worm stops
+## because the round ended.
+func _resolve_opponent_contact(
+	player: DaiDaiPlayer, previous_head: Vector2, head: Vector2,
+) -> bool:
+	var opponent := _opponent(player)
+	if opponent == null or not opponent.alive:
+		return false
+	var other := opponent.snake
+	var contact_radius := DaiDaiSnake.HEAD_RADIUS + DaiDaiSnake.BODY_RADIUS
+	if DaiDaiRules.movement_hits(previous_head, head, other.cells[0], contact_radius, cols, rows):
+		var own_length := player.snake.cells.size()
+		var other_length := other.cells.size()
+		if own_length > other_length:
+			_kill_players([opponent])
+		elif own_length < other_length:
+			_kill_players([player])
+		else:
+			_kill_players([player, opponent])
+		return true
+	# A tail that is about to move away is ignored so the result does not depend
+	# on which worm happens to step first within a frame.
+	var solid_end := other.cells.size() - (1 if opponent.growth_pending == 0 else 0)
+	if other.first_segment_hit(previous_head, head, 1, contact_radius, solid_end) >= 0:
+		_kill_players([player])
+		return true
+	return false
+
+
+func _opponent(player: DaiDaiPlayer) -> DaiDaiPlayer:
+	if not versus or player == null:
+		return null
+	return player_two if player == player_one else player_one
+
+
+func _kill_players(victims: Array[DaiDaiPlayer]) -> void:
+	for victim in victims:
+		victim.alive = false
+	if versus:
+		_finish_round()
+	else:
+		_finish_game()
+
+
+func _eat_bean(bean: Dictionary, player: DaiDaiPlayer = null) -> void:
+	if player == null:
+		player = player_one
+	var worm := player.snake
 	var color_index := int(bean["color"])
-	beans_eaten += 1
-	score += DaiDaiRules.eat_score(is_raining, boost_multiplier if boost_active else 1, god_mode)
-	growth_pending += 1
+	player.beans_eaten += 1
+	player.score += DaiDaiRules.eat_score(
+		player.is_raining, player.boost_multiplier if player.boost_active else 1, god_mode,
+	)
+	player.growth_pending += 1
 	_play_audio("eat")
-	snake.play_eat(color_index)
+	worm.play_eat(color_index)
 	_spawn_particles(Vector2(bean["x"], bean["y"]), DaiDaiRules.COLORS[color_index], 8)
 
-	if color_index == combo_color:
-		combo_count += 1
+	if color_index == player.combo_color:
+		player.combo_count += 1
 	else:
-		combo_color = color_index
-		combo_count = 1
-	if combo_count >= DaiDaiRules.COMBO_THRESHOLD:
-		combo_color = -1
-		combo_count = 0
-		trigger_magic(color_index)
+		player.combo_color = color_index
+		player.combo_count = 1
+	if player.combo_count >= DaiDaiRules.COMBO_THRESHOLD:
+		player.combo_color = -1
+		player.combo_count = 0
+		trigger_magic(color_index, player)
 
-	var projected_length := snake.cells.size() + growth_pending
+	var projected_length := worm.cells.size() + player.growth_pending
 	if projected_length >= 20 and projected_length < SHED_LENGTH:
 		_play_audio("heartbeat_start")
 		audio.set_loop_volume("beat", 0.25 + (projected_length - 20) / 4.0 * 0.75)
 	if projected_length >= SHED_LENGTH:
 		_play_audio("heartbeat_stop")
 		_play_audio("freeze")
-		while snake.cells.size() > DaiDaiRules.START_LENGTH:
-			var tail: Vector2 = snake.cells.pop_back()
-			shed_skin.append({"x": tail.x, "y": tail.y, "life": SHED_VISUAL_LIFE})
-		snake.trim_colors(DaiDaiRules.START_LENGTH - 1)
-		growth_pending = 1
-		_show_effect(_t("fx.shed"))
-		base_speed_ms = maxf(80.0, base_speed_ms - 5.0)
-		speed_ms = base_speed_ms
+		while worm.cells.size() > DaiDaiRules.START_LENGTH:
+			var tail: Vector2 = worm.cells.pop_back()
+			shed_skin.append(
+				{"x": tail.x, "y": tail.y, "life": SHED_VISUAL_LIFE, "owner": player.index},
+			)
+		worm.trim_colors(DaiDaiRules.START_LENGTH - 1)
+		player.growth_pending = 1
+		_show_player_effect(player, _t("fx.shed"))
+		player.base_speed_ms = maxf(80.0, player.base_speed_ms - 5.0)
+		player.speed_ms = player.base_speed_ms
 
 
-func trigger_magic(color_index: int) -> void:
+func trigger_magic(color_index: int, player: DaiDaiPlayer = null) -> void:
+	if player == null:
+		player = player_one
+	var opponent := _opponent(player)
 	_play_audio("combo")
 	match color_index:
 		0:
 			_play_audio("magic_red")
-			speed_ms = maxf(MIN_SPEED_MS, base_speed_ms - 50.0)
-			boost_active = true
-			boost_multiplier *= 2
-			boost_deadline_ms = game_clock_ms + BOOST_DURATION_MS
-			_spawn_particles(snake.cells[0], Color(1.0, 0.27, 0.27), 15)
-			_show_effect(_t("fx.boost", {"mult": boost_multiplier}))
+			player.speed_ms = maxf(MIN_SPEED_MS, player.base_speed_ms - 50.0)
+			player.boost_active = true
+			player.boost_multiplier *= 2
+			player.boost_deadline_ms = game_clock_ms + BOOST_DURATION_MS
+			_spawn_particles(player.snake.cells[0], Color(1.0, 0.27, 0.27), 15)
+			_show_player_effect(player, _t("fx.boost", {"mult": player.boost_multiplier}))
 		1:
 			_play_audio("magic_blue")
-			_start_heavy_rain()
+			_start_heavy_rain(player)
 			hud.play_rain_filter()
-			_show_effect(_t("fx.rain"))
+			_show_player_effect(player, _t("fx.rain"))
 		2:
 			_play_audio("magic_green")
-			var count := mini(5, shed_skin.size())
+			# In versus, regrowth only reclaims the opponent's shed skin.
+			var candidates := shed_skin.filter(
+				func(skin: Dictionary) -> bool:
+					return opponent == null or int(skin.get("owner", 0)) == opponent.index
+			)
+			var count := mini(5, candidates.size())
 			for _i in range(count):
-				var index := rng.randi_range(0, shed_skin.size() - 1)
-				var skin := shed_skin[index]
-				shed_skin.remove_at(index)
+				var skin: Dictionary = candidates.pop_at(rng.randi_range(0, candidates.size() - 1))
+				shed_skin.erase(skin)
 				_spawn_falling_bean(
 					Vector2(skin["x"], skin["y"]),
 					rng.randi_range(0, DaiDaiRules.COLORS.size() - 1),
 				)
-			_show_effect(_t("fx.green"))
+			_show_player_effect(player, _t("fx.green"))
 		3:
 			_play_audio("magic_orange")
-			_spawn_projectile()
-			_show_effect(_t("fx.gold"))
+			_spawn_projectile(player)
+			_show_player_effect(player, _t("fx.gold"))
 		4:
 			_play_audio("magic_purple")
-			var half_length := maxi(3, int(floor(snake.cells.size() / 2.0)))
-			snake.cells.resize(half_length)
-			snake.trim_colors(half_length - 1)
-			if half_length + growth_pending < 20:
+			# In versus, purple halves the opponent instead of the caster.
+			var target := opponent if opponent != null else player
+			var worm := target.snake
+			var half_length := maxi(3, int(floor(worm.cells.size() / 2.0)))
+			worm.cells.resize(half_length)
+			worm.trim_colors(half_length - 1)
+			if half_length + target.growth_pending < 20:
 				_play_audio("heartbeat_stop")
-			snake.sync_visuals()
-			_show_effect(_t("fx.halve"))
+			worm.sync_visuals()
+			if opponent != null:
+				_show_player_effect(player, _t("fx.halveVs", {"player": target.display_name()}))
+			else:
+				_show_effect(_t("fx.halve"))
 	_sync_effect_entities()
 	_refresh_ui()
 
 
 func activate_god_mode() -> void:
-	if god_mode:
+	if god_mode or versus:
 		return
 	god_mode = true
 	_play_audio("magic_orange")
@@ -406,13 +560,58 @@ func set_paused(value: bool) -> void:
 		has_started = true
 	paused = value
 	if paused:
-		snake.hide_wrap_mirrors()
+		for player in players:
+			player.snake.hide_wrap_mirrors()
 	_show_message(_t("paused") if paused else "")
 	_refresh_ui()
 
 
 func toggle_pause() -> void:
 	set_paused(not paused)
+
+
+## Switching between 1P and 2P is only allowed from a menu state and starts a
+## fresh, paused match.
+func set_versus(value: bool) -> void:
+	if value and not DaiDaiPlayer.versus_supported():
+		return
+	if value == versus or (not paused and not game_over):
+		return
+	versus = value
+	if versus:
+		_ensure_player_two()
+		players = [player_one, player_two]
+		effects.skin_palette = DaiDaiPlayer.SKIN_COLORS.duplicate()
+	else:
+		players = [player_one]
+		effects.skin_palette = []
+		# Cancel any pending rain waves P2 started before leaving versus.
+		player_two.reset_round(BASE_SPEED_MS)
+	player_two_visible(versus)
+	reset_game(false)
+
+
+func toggle_versus() -> void:
+	set_versus(not versus)
+
+
+func player_two_visible(value: bool) -> void:
+	if player_two == null:
+		return
+	player_two.snake.visible = value
+	player_two.snake.set_process(value)
+	if not value:
+		player_two.snake.hide_wrap_mirrors()
+
+
+func _ensure_player_two() -> void:
+	if player_two != null:
+		return
+	var worm := DaiDaiSnake.new()
+	worm.name = "Snake2"
+	snake.add_sibling(worm)
+	worm.set_palette(DaiDaiPlayer.HEAD_COLORS[1], DaiDaiPlayer.BODY_COLORS[1])
+	player_two = DaiDaiPlayer.new(1, worm)
 
 
 func toggle_mute() -> void:
@@ -449,6 +648,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			reset_game(true)
 			get_viewport().set_input_as_handled()
 			return
+		if key_event.keycode == KEY_TAB:
+			if paused or game_over:
+				toggle_versus()
+			get_viewport().set_input_as_handled()
+			return
 		if key_event.keycode == KEY_SPACE:
 			if not game_over:
 				toggle_pause()
@@ -474,6 +678,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				toggle_mute()
 			JOY_BUTTON_Y:
 				cycle_language()
+			JOY_BUTTON_LEFT_SHOULDER:
+				if paused or game_over:
+					toggle_versus()
 	elif event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
 		if touch.pressed:
@@ -502,17 +709,51 @@ func _toggle_pause_from_gamepad() -> void:
 
 
 func _poll_direction() -> void:
-	_steer(Input.get_vector("snake_left", "snake_right", "snake_up", "snake_down", STICK_DEADZONE))
+	if not versus:
+		_steer(Input.get_vector("snake_left", "snake_right", "snake_up", "snake_down", STICK_DEADZONE))
+		return
+	# Versus: P1 = WASD + first gamepad, P2 = arrow keys + second gamepad.
+	var pads := Input.get_connected_joypads()
+	for player in players:
+		var prefix := "p%d_" % (player.index + 1)
+		var next := Input.get_vector(
+			prefix + "left", prefix + "right", prefix + "up", prefix + "down", STICK_DEADZONE,
+		)
+		if next.is_zero_approx() and player.index < pads.size():
+			next = _gamepad_vector(pads[player.index])
+		_steer(next, player)
 
 
-func _steer(next: Vector2) -> void:
+func _gamepad_vector(device: int) -> Vector2:
+	var stick := Vector2(
+		Input.get_joy_axis(device, JOY_AXIS_LEFT_X),
+		Input.get_joy_axis(device, JOY_AXIS_LEFT_Y),
+	)
+	if stick.length() >= STICK_DEADZONE:
+		return stick
+	return Vector2(
+		float(Input.is_joy_button_pressed(device, JOY_BUTTON_DPAD_RIGHT))
+		- float(Input.is_joy_button_pressed(device, JOY_BUTTON_DPAD_LEFT)),
+		float(Input.is_joy_button_pressed(device, JOY_BUTTON_DPAD_DOWN))
+		- float(Input.is_joy_button_pressed(device, JOY_BUTTON_DPAD_UP)),
+	)
+
+
+func _steer(next: Vector2, player: DaiDaiPlayer = null) -> void:
 	if next.is_zero_approx():
 		return
+	if player == null:
+		player = player_one
 	if paused and not game_over and not has_started:
 		set_paused(false)
 		_play_audio("start")
-	if not paused and not game_over and not DaiDaiRules.is_opposite(snake.direction, next):
-		snake.next_direction = next.normalized()
+	if (
+		not paused
+		and not game_over
+		and player.alive
+		and not DaiDaiRules.is_opposite(player.snake.direction, next)
+	):
+		player.snake.next_direction = next.normalized()
 
 
 func _capture_easter_eggs(token: String) -> void:
@@ -550,7 +791,14 @@ func _try_debug_cheat(keycode: Key) -> bool:
 				for _i in range(5):
 					var cell := _find_free_cell(30)
 					if cell.x >= 0:
-						shed_skin.append({"x": cell.x, "y": cell.y, "life": SHED_VISUAL_LIFE})
+						shed_skin.append(
+							{
+								"x": cell.x,
+								"y": cell.y,
+								"life": SHED_VISUAL_LIFE,
+								"owner": 1 if versus else 0,
+							},
+						)
 			trigger_magic(2)
 		KEY_4:
 			trigger_magic(3)
@@ -564,40 +812,47 @@ func _try_debug_cheat(keycode: Key) -> bool:
 	return true
 
 
-func _start_heavy_rain() -> void:
-	rain_generation += 1
-	var generation := rain_generation
-	is_raining = true
+func _start_heavy_rain(player: DaiDaiPlayer) -> void:
+	player.rain_generation += 1
+	var generation := player.rain_generation
+	player.is_raining = true
 	effects.start_heavy_rain()
-	_rain_bean_waves(generation)
+	_rain_bean_waves(player.index, generation)
 
 
-func _rain_bean_waves(generation: int) -> void:
+func _rain_bean_waves(player_index: int, generation: int) -> void:
 	for _wave in range(5):
 		await get_tree().create_timer(0.5).timeout
-		if generation != rain_generation:
+		if generation != _player_at(player_index).rain_generation:
 			return
 		for _i in range(3):
 			var cell := _find_free_cell(50)
 			if cell.x >= 0:
 				_spawn_falling_bean(cell, rng.randi_range(0, DaiDaiRules.COLORS.size() - 1))
 	await get_tree().create_timer(1.0).timeout
-	if generation == rain_generation:
-		is_raining = false
+	var player := _player_at(player_index)
+	if generation == player.rain_generation:
+		player.is_raining = false
 
 
-func _spawn_projectile() -> void:
-	if snake.cells.is_empty():
+func _player_at(index: int) -> DaiDaiPlayer:
+	return player_two if index == 1 else player_one
+
+
+func _spawn_projectile(player: DaiDaiPlayer) -> void:
+	var worm := player.snake
+	if worm.cells.is_empty():
 		return
-	var node := effects.create_projectile(snake.cell_to_world(snake.cells[0]))
+	var node := effects.create_projectile(worm.cell_to_world(worm.cells[0]))
 	golden_projectiles.append(
 		{
-			"x": float(snake.cells[0].x),
-			"z": float(snake.cells[0].y),
-			"dx": snake.direction.x * 0.4,
-			"dz": snake.direction.y * 0.4,
+			"x": float(worm.cells[0].x),
+			"z": float(worm.cells[0].y),
+			"dx": worm.direction.x * 0.4,
+			"dz": worm.direction.y * 0.4,
 			"life": 120,
 			"node": node,
+			"owner": player.index,
 		},
 	)
 
@@ -633,6 +888,12 @@ func _update_projectiles() -> void:
 				entities_changed = true
 				_spawn_particles(Vector2(hit["x"], hit["y"]), Color.GOLD, 10)
 				_play_audio("gold")
+		if _projectile_cuts_opponent(projectile):
+			entities_changed = true
+			if node != null:
+				node.queue_free()
+			golden_projectiles.remove_at(i)
+			continue
 		if (
 			int(projectile["life"]) <= 0
 			or float(projectile["x"]) < -2.0
@@ -653,32 +914,66 @@ func _projectile_hits(projectile: Dictionary, cell: Vector2) -> bool:
 	return dx * dx + dz * dz < 0.64
 
 
+## Versus laser: hitting the opponent cuts its body at the hit point (never
+## below three segments) and turns the severed part into gold beans.
+func _projectile_cuts_opponent(projectile: Dictionary) -> bool:
+	if not versus or game_over:
+		return false
+	var shooter := players[int(projectile.get("owner", 0))]
+	var target := _opponent(shooter)
+	if target == null or not target.alive:
+		return false
+	var worm := target.snake
+	var cut_index := -1
+	for j in range(worm.cells.size()):
+		if _projectile_hits(projectile, worm.cells[j]):
+			cut_index = maxi(3, j)
+			break
+	if cut_index < 0 or cut_index >= worm.cells.size():
+		return false
+	var severed := worm.cells.slice(cut_index)
+	worm.cells.resize(cut_index)
+	worm.trim_colors(cut_index - 1)
+	for cell in severed:
+		gold_beans.append({"x": cell.x, "y": cell.y, "life": GOLD_LIFE})
+		_spawn_particles(cell, Color.GOLD, 4)
+	worm.sync_visuals()
+	_play_audio("gold")
+	_show_player_effect(shooter, _t("fx.cut", {"player": target.display_name()}))
+	_refresh_ui()
+	return true
+
+
 func _sync_effect_entities() -> void:
 	effects.sync_entities(shed_skin, gold_beans)
 
 
 func _update_gaze() -> void:
-	if snake.cells.is_empty() or bean_spawner.beans.is_empty():
+	if bean_spawner.beans.is_empty():
 		return
-	var head := snake.cells[0]
-	var nearest := head
-	var best_distance := INF
-	for bean in bean_spawner.beans:
-		var cell := Vector2(bean["x"], bean["y"])
-		var distance := (cell - head).length_squared()
-		if distance < best_distance:
-			best_distance = distance
-			nearest = cell
-	snake.look_at_cell(nearest)
+	for player in players:
+		var worm := player.snake
+		if worm.cells.is_empty():
+			continue
+		var head := worm.cells[0]
+		var nearest := head
+		var best_distance := INF
+		for bean in bean_spawner.beans:
+			var cell := Vector2(bean["x"], bean["y"])
+			var distance := (cell - head).length_squared()
+			if distance < best_distance:
+				best_distance = distance
+				nearest = cell
+		worm.look_at_cell(nearest)
 
 
-func _end_boost() -> void:
-	boost_active = false
-	boost_multiplier = 1
-	boost_deadline_ms = 0.0
-	speed_ms = base_speed_ms
+func _end_boost(player: DaiDaiPlayer) -> void:
+	player.boost_active = false
+	player.boost_multiplier = 1
+	player.boost_deadline_ms = 0.0
+	player.speed_ms = player.base_speed_ms
 	_play_audio("speed_end")
-	_show_effect(_t("fx.boostEnd"))
+	_show_player_effect(player, _t("fx.boostEnd"))
 
 
 func _finish_game() -> void:
@@ -696,6 +991,35 @@ func _finish_game() -> void:
 		if is_new
 		else _t("over.normal", {"score": score, "hi": hi_score})
 	)
+	_refresh_ui()
+
+
+## Ends a versus round: the surviving worm takes the round; if both died it is
+## a draw. First to VERSUS_ROUNDS_TO_WIN round wins takes the match.
+func _finish_round() -> void:
+	game_over = true
+	for player in players:
+		player.snake.hide_wrap_mirrors()
+		player.snake.set_visual_state(player.boost_active, god_mode, not player.alive)
+	_play_audio("heartbeat_stop")
+	_play_audio("die")
+	var survivors := players.filter(func(player: DaiDaiPlayer) -> bool: return player.alive)
+	var winner: DaiDaiPlayer = survivors[0] if survivors.size() == 1 else null
+	if winner != null:
+		round_wins[winner.index] += 1
+	match_over = round_wins.max() >= VERSUS_ROUNDS_TO_WIN
+	var params := {
+		"player": winner.display_name() if winner != null else "",
+		"round": round_number,
+		"p1": round_wins[0],
+		"p2": round_wins[1],
+	}
+	if match_over:
+		_show_message(_t("versus.matchWin", params))
+	elif winner != null:
+		_show_message(_t("versus.roundWin", params))
+	else:
+		_show_message(_t("versus.roundDraw", params))
 	_refresh_ui()
 
 
@@ -760,9 +1084,11 @@ func _has_touch_controls() -> bool:
 
 
 func _is_occupied(cell: Vector2) -> bool:
+	for player in players:
+		if player.snake.has_cell(cell):
+			return true
 	return (
-		snake.has_cell(cell)
-		or bean_spawner.has_cell(cell)
+		bean_spawner.has_cell(cell)
 		or _array_has_cell(shed_skin, cell)
 		or _array_has_cell(gold_beans, cell)
 	)
@@ -866,6 +1192,15 @@ func _is_direction_key(keycode: Key) -> bool:
 
 
 func _start_prompt() -> String:
+	if versus:
+		var pads := Input.get_connected_joypads().size()
+		return _t(
+			"start.versus",
+			{
+				"p1": "W A S D" + (" / 🎮1" if pads >= 1 else ""),
+				"p2": "← ↑ ↓ →" + (" / 🎮2" if pads >= 2 else ""),
+			},
+		)
 	if not Input.get_connected_joypads().is_empty():
 		return _t("start.gamepad")
 	if _has_touch_controls():
@@ -889,7 +1224,25 @@ func _show_effect(text: String) -> void:
 	hud.show_effect(text)
 
 
+func _show_player_effect(player: DaiDaiPlayer, text: String) -> void:
+	_show_effect("%s · %s" % [player.display_name(), text] if versus else text)
+
+
 func _refresh_ui() -> void:
+	var player_states: Array[Dictionary] = []
+	for player in players:
+		player_states.append(
+			{
+				"score": player.score,
+				"length": player.snake.cells.size(),
+				"alive": player.alive,
+				"combo_color": player.combo_color,
+				"combo_count": player.combo_count,
+				"boost_active": player.boost_active,
+				"boost_multiplier": player.boost_multiplier,
+				"boost_remaining": maxf(0.0, player.boost_deadline_ms - game_clock_ms) / 1000.0,
+			},
+		)
 	hud.update_state(
 		{
 			"score": score,
@@ -904,6 +1257,11 @@ func _refresh_ui() -> void:
 			"paused": paused,
 			"game_over": game_over,
 			"muted": audio.is_muted(),
+			"versus": versus,
+			"versus_supported": DaiDaiPlayer.versus_supported(),
+			"players": player_states,
+			"round_wins": round_wins,
+			"next_round": versus and game_over and not match_over,
 		},
 	)
 	_sync_web_e2e_state()
@@ -918,6 +1276,7 @@ func _sync_web_e2e_state() -> void:
 		"has_started": has_started,
 		"elapsed_seconds": elapsed_seconds,
 		"score": score,
+		"versus": versus,
 		"title": get_window().title,
 		"quality": "reduced" if DaiDaiWebQuality.use_reduced_quality() else "desktop",
 		"pause_visible": hud.pause_button.visible,

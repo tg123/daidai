@@ -25,8 +25,9 @@ The Xbox edition on Microsoft Store is now a native Godot build, not a PWA or We
 - Arrow keys / WASD — Move the worm (hold two direction keys at once to move diagonally)
 - Space — Pause
 - Enter — Restart
+- Tab — Switch between single-player and two-player versus on the start / pause / game-over screen
 - Mobile: swipe to steer freely through 360°; pause is always available, with mute and language controls shown while paused
-- Gamepad: left stick steers freely through 360°, D-pad supports eight directions; A pause/start; B restart
+- Gamepad: left stick steers freely through 360°, D-pad supports eight directions; A pause/start; B restart; LB switch 1P / 2P
 
 Movement speed is the same in every direction. Releasing the stick or ending a swipe keeps the current heading; direct reversals are blocked.
 
@@ -40,6 +41,25 @@ Eating 5 beans of the same color in a row triggers a magic effect:
 | 🟢 Green  | Vitality   | Shed skins turn back into beans        |
 | 🔵 Blue   | Rain       | Sudden downpour; +10 per bean          |
 | 🟣 Purple | Shrink     | Length halved                          |
+
+### 🆚 Two-Player Versus
+
+Desktop and console (keyboard or gamepad) support same-screen two-player versus. Press Tab on the start, pause, or game-over screen (LB on a gamepad, or the 1P / 2P button on the right) to switch modes; mobile / touch stays single-player.
+
+- Controls: P1 uses WASD, P2 uses the arrow keys; with gamepads, the first pad controls P1 and the second controls P2. P2 is the pink worm.
+- Best of 3 rounds: hitting the opponent's body or the opponent's shed skin loses the round. In a head-on collision the longer worm wins; equal lengths knock each other out (a draw).
+- Shed skin still stays in the pond as a wall (your own skin kills you too), so you can use it to trap your opponent; each player's skin has its own color.
+- Scores add up over the whole match and never touch the single-player high score. The top bar shows both players' scores, lengths, same-color combo progress, and the round score.
+
+In versus, magic targets your opponent:
+
+| Color     | Versus effect                                                               |
+| --------- | --------------------------------------------------------------------------- |
+| 🔴 Red    | Speeds up only you to grab beans; the score multiplier is yours alone       |
+| 🟠 Orange | A laser that hits the opponent cuts its body; the severed tail becomes gold |
+| 🟢 Green  | Turns the opponent's shed skin back into beans                              |
+| 🔵 Blue   | The rain bonus applies only to the caster                                   |
+| 🟣 Purple | Halves the opponent's length                                                |
 
 ## Differences from the Original
 

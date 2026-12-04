@@ -33,6 +33,11 @@ var timer_label: Label
 var length_label: Label
 var combo_label: Label
 var boost_label: Label
+var p2_score_label: Label
+var p2_length_label: Label
+var p2_combo_label: Label
+var p2_boost_label: Label
+var round_label: Label
 var top_panel: PanelContainer
 var info_container: HBoxContainer
 var message_label: Label
@@ -41,6 +46,7 @@ var restart_button: Button
 var pause_button: Button
 var mute_button: Button
 var language_button: Button
+var mode_button: Button
 var github_button: Button
 var instructions: Label
 var language_menu: PanelContainer
@@ -48,6 +54,9 @@ var language_list: VBoxContainer
 var utility_container: VBoxContainer
 var rain_filter: ColorRect
 var effect_generation := 0
+var layout_versus := false
+var mobile_layout := false
+var restart_next_round := false
 
 
 func _ready() -> void:
@@ -70,6 +79,7 @@ func bind_game(value: Node) -> void:
 	pause_button.pressed.connect(func() -> void: game.call("toggle_pause"))
 	mute_button.pressed.connect(func() -> void: game.call("toggle_mute"))
 	language_button.pressed.connect(func() -> void: game.call("cycle_language"))
+	mode_button.pressed.connect(func() -> void: game.call("toggle_versus"))
 	github_button.pressed.connect(
 		func() -> void: OS.shell_open("https://github.com/tg123/daidai")
 	)
@@ -103,37 +113,49 @@ func show_effect(text: String) -> void:
 
 
 func update_state(state: Dictionary) -> void:
+	var is_versus := bool(state.get("versus", false))
+	_set_versus_layout(is_versus)
 	hi_label.text = "%s  %05d" % [translate("ui.hiscore"), int(state["hi_score"])]
-	score_label.text = "%s  %05d" % [translate("ui.score"), int(state["score"])]
 	var elapsed := int(state["elapsed_seconds"])
 	timer_label.text = "⏱️  %02d:%02d" % [elapsed / 60, elapsed % 60]
-	length_label.text = "📏  %d" % int(state["length"])
-	var color_index := int(state["combo_color"])
-	var count := int(state["combo_count"])
-	combo_label.text = "● ×%d" % count if count > 0 else ""
-	combo_label.modulate = DaiDaiRules.COLORS[color_index] if color_index >= 0 else Color.WHITE
-	if bool(state["boost_active"]):
-		boost_label.text = "🔥 ×%d  %.1fs" % [
-			int(state["boost_multiplier"]),
-			float(state["boost_remaining"]),
-		]
-		boost_label.visible = true
+	if is_versus:
+		var player_states: Array = state["players"]
+		var wins: Array = state["round_wins"]
+		round_label.text = "🏆  %d : %d" % [int(wins[0]), int(wins[1])]
+		_update_player_labels(
+			player_states[0], 0, score_label, length_label, combo_label, boost_label,
+		)
+		_update_player_labels(
+			player_states[1], 1, p2_score_label, p2_length_label, p2_combo_label, p2_boost_label,
+		)
 	else:
-		boost_label.visible = false
+		score_label.text = "%s  %05d" % [translate("ui.score"), int(state["score"])]
+		score_label.add_theme_color_override("font_color", Color.WHITE)
+		length_label.text = "📏  %d" % int(state["length"])
+		_update_combo_labels(state, combo_label, boost_label)
 	var is_paused := bool(state["paused"])
 	var is_game_over := bool(state["game_over"])
 	restart_button.visible = is_game_over
+	var next_round := bool(state.get("next_round", false))
+	if next_round != restart_next_round:
+		restart_next_round = next_round
+		_refresh_restart_text()
 	instructions.visible = is_paused or is_game_over
 	var visibility := _utility_visibility(
 		is_paused,
 		is_game_over,
 		_has_touch_controls(),
+		bool(state.get("versus_supported", false)),
 	)
 	pause_button.visible = visibility["pause"]
 	mute_button.visible = visibility["mute"]
 	language_button.visible = visibility["language"]
+	mode_button.visible = visibility["mode"]
 	utility_container.visible = (
-		pause_button.visible or mute_button.visible or language_button.visible
+		pause_button.visible
+		or mute_button.visible
+		or language_button.visible
+		or mode_button.visible
 	)
 	var pause_icon := ICON_PLAY if is_paused else ICON_PAUSE
 	_set_utility_button(pause_button, pause_icon, "A")
@@ -141,16 +163,77 @@ func update_state(state: Dictionary) -> void:
 	var mute_icon := ICON_MUTED if bool(state["muted"]) else ICON_VOLUME
 	_set_utility_button(mute_button, mute_icon, "X")
 	_set_utility_button(language_button, ICON_LANGUAGE, "Y")
+	_set_utility_button(mode_button, null, "LB")
+	mode_button.text = "2P" if is_versus else "1P"
 	if not language_button.visible:
 		_close_language_menu()
 
 
-func _utility_visibility(is_paused: bool, is_game_over: bool, has_touch: bool) -> Dictionary:
+func _update_combo_labels(state: Dictionary, combo: Label, boost: Label) -> void:
+	var color_index := int(state["combo_color"])
+	var count := int(state["combo_count"])
+	combo.text = "● ×%d" % count if count > 0 else ""
+	combo.modulate = DaiDaiRules.COLORS[color_index] if color_index >= 0 else Color.WHITE
+	if bool(state["boost_active"]):
+		boost.text = "🔥 ×%d  %.1fs" % [
+			int(state["boost_multiplier"]),
+			float(state["boost_remaining"]),
+		]
+		boost.visible = true
+	else:
+		boost.visible = false
+
+
+func _update_player_labels(
+	state: Dictionary,
+	index: int,
+	score: Label,
+	length: Label,
+	combo: Label,
+	boost: Label,
+) -> void:
+	score.text = "%s  %05d" % [DaiDaiPlayer.NAMES[index], int(state["score"])]
+	score.add_theme_color_override("font_color", DaiDaiPlayer.UI_COLORS[index])
+	length.text = "📏  %d" % int(state["length"]) if bool(state["alive"]) else "💀"
+	_update_combo_labels(state, combo, boost)
+
+
+func _set_versus_layout(is_versus: bool) -> void:
+	if is_versus == layout_versus:
+		return
+	layout_versus = is_versus
+	var order: Array = (
+		[
+			score_label, length_label, combo_label, boost_label, timer_label, round_label,
+			p2_score_label, p2_length_label, p2_combo_label, p2_boost_label, hi_label,
+		]
+		if is_versus
+		else [
+			hi_label, score_label, timer_label, length_label, combo_label, boost_label,
+			round_label, p2_score_label, p2_length_label, p2_combo_label, p2_boost_label,
+		]
+	)
+	for i in range(order.size()):
+		info_container.move_child(order[i], i)
+	for label in [round_label, p2_score_label, p2_length_label, p2_combo_label]:
+		label.visible = is_versus
+	p2_boost_label.visible = false
+	_apply_responsive_layout()
+	_refresh_static_text()
+
+
+func _utility_visibility(
+	is_paused: bool,
+	is_game_over: bool,
+	has_touch: bool,
+	versus_supported: bool = false,
+) -> Dictionary:
 	var is_playing := not is_paused and not is_game_over
 	return {
 		"pause": has_touch and not is_game_over,
 		"mute": not is_playing,
 		"language": is_paused and not is_game_over,
+		"mode": versus_supported and not is_playing,
 	}
 
 
@@ -254,8 +337,17 @@ func _build_hud() -> void:
 	combo_label = _info_label()
 	boost_label = _info_label()
 	boost_label.add_theme_color_override("font_color", Color8(255, 102, 68))
-	for label in [hi_label, score_label, timer_label, length_label, combo_label, boost_label]:
+	round_label = _info_label()
+	round_label.add_theme_color_override("font_color", Color8(255, 221, 87))
+	p2_score_label = _info_label()
+	p2_length_label = _info_label()
+	p2_combo_label = _info_label()
+	p2_boost_label = _info_label()
+	p2_boost_label.add_theme_color_override("font_color", Color8(255, 102, 68))
+	for label in _info_labels():
 		info_container.add_child(label)
+	for label in [round_label, p2_score_label, p2_length_label, p2_combo_label, p2_boost_label]:
+		label.visible = false
 
 	github_button = Button.new()
 	github_button.name = "GitHub"
@@ -356,7 +448,12 @@ func _build_hud() -> void:
 	pause_button = _utility_button(ICON_PAUSE)
 	mute_button = _utility_button(ICON_VOLUME)
 	language_button = _utility_button(ICON_LANGUAGE)
-	for button in [pause_button, mute_button, language_button]:
+	mode_button = _utility_button(null)
+	mode_button.name = "PlayerMode"
+	mode_button.add_theme_font_size_override("font_size", 16)
+	mode_button.text = "1P"
+	mode_button.visible = false
+	for button in [pause_button, mute_button, language_button, mode_button]:
 		utility_container.add_child(button)
 
 	language_menu = PanelContainer.new()
@@ -406,11 +503,7 @@ func _rebuild_language_menu() -> void:
 func _refresh_static_text() -> void:
 	if restart_button == null:
 		return
-	restart_button.text = (
-		"%s  %s" % [_gamepad_glyph("B"), translate("btn.restart")]
-		if _has_gamepad()
-		else "🔄  %s" % translate("btn.restart")
-	)
+	_refresh_restart_text()
 	pause_button.tooltip_text = (
 		translate("hint.pauseGamepad", {"btn": _gamepad_glyph("A")})
 		if _has_gamepad()
@@ -418,8 +511,17 @@ func _refresh_static_text() -> void:
 	)
 	mute_button.tooltip_text = translate("btn.sound")
 	language_button.tooltip_text = translate("btn.language")
+	var mode_hint := (
+		translate("hint.modeGamepad", {"btn": _gamepad_glyph("LB")})
+		if _has_gamepad()
+		else translate("hint.modeKey")
+	)
+	mode_button.tooltip_text = "%s (%s)" % [translate("btn.mode"), mode_hint]
+	var controls := pause_button.tooltip_text
+	if DaiDaiPlayer.versus_supported():
+		controls += "   ·   %s" % mode_hint
 	instructions.text = "%s   |   🔴 %s   🔵 %s   🟢 %s   🟠 %s   🟣 %s" % [
-		pause_button.tooltip_text,
+		controls,
 		translate("hint.combo.red"),
 		translate("hint.combo.blue"),
 		translate("hint.combo.green"),
@@ -428,6 +530,15 @@ func _refresh_static_text() -> void:
 	]
 	if OS.is_debug_build() or OS.has_feature("preview"):
 		instructions.text += "\n🧪 1–5: FX   ·   6: +1"
+
+
+func _refresh_restart_text() -> void:
+	var label := translate("btn.nextRound" if restart_next_round else "btn.restart")
+	restart_button.text = (
+		"%s  %s" % [_gamepad_glyph("B"), label]
+		if _has_gamepad()
+		else "%s  %s" % ["▶️" if restart_next_round else "🔄", label]
+	)
 
 
 func _build_screen_filters() -> void:
@@ -513,6 +624,13 @@ func _info_label() -> Label:
 	return label
 
 
+func _info_labels() -> Array[Label]:
+	return [
+		hi_label, score_label, timer_label, length_label, combo_label, boost_label,
+		round_label, p2_score_label, p2_length_label, p2_combo_label, p2_boost_label,
+	]
+
+
 func _utility_button(icon: Texture2D) -> Button:
 	var button := Button.new()
 	button.icon = icon
@@ -588,14 +706,17 @@ func _apply_responsive_layout() -> void:
 	var viewport_size := ui_root.size
 	var width := viewport_size.x
 	var mobile := width <= 720.0 or _has_touch_controls()
+	mobile_layout = mobile
 	var font_size := 11 if mobile else 14
-	info_container.add_theme_constant_override("separation", 5 if mobile else 22)
+	info_container.add_theme_constant_override(
+		"separation", 5 if mobile else (14 if layout_versus else 22),
+	)
 	top_panel.position = Vector2.ZERO
 	top_panel.size = Vector2(width, 42.0)
 	utility_container.position = Vector2(width - 58.0, 54.0)
 	language_menu.position = Vector2(width - 260.0, 54.0)
-	hi_label.visible = not mobile
-	for label in [hi_label, score_label, timer_label, length_label, combo_label, boost_label]:
+	hi_label.visible = not mobile and not layout_versus
+	for label in _info_labels():
 		if label != null:
 			label.add_theme_font_size_override("font_size", font_size)
 	if message_label != null:
@@ -674,6 +795,7 @@ func _release_control_focus() -> void:
 		focus_owner == pause_button
 		or focus_owner == mute_button
 		or focus_owner == language_button
+		or focus_owner == mode_button
 		or focus_owner == restart_button
 		or language_menu.is_ancestor_of(focus_owner)
 	):
@@ -696,5 +818,5 @@ func _gamepad_glyph(button: String) -> String:
 		or "054c" in name
 	)
 	if is_playstation:
-		return {"A": "✕", "B": "◯", "X": "☐", "Y": "△"}.get(button, button)
+		return {"A": "✕", "B": "◯", "X": "☐", "Y": "△", "LB": "L1"}.get(button, button)
 	return {"A": "Ⓐ", "B": "Ⓑ", "X": "Ⓧ", "Y": "Ⓨ"}.get(button, button)

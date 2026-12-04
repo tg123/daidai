@@ -49,7 +49,7 @@ func _run() -> void:
 		for glyph in [
 			"A", "é", "中", "繁", "あ", "한", "Я", "ไ", "←", "⏱", "↔", "●",
 			"↑", "♪", "文", "␣", "★", "✦", "☂", "✿", "♥", "∞", "🌐", "🔴",
-			"📏", "🔥", "🧪", "🏆", "🇨",
+			"📏", "🔥", "🧪", "🏆", "🇨", "✂", "🆚", "🎮", "💀", "▶",
 		]:
 			_check(ui_font.has_char(glyph.unicode_at(0)), "UI font covers %s" % glyph)
 		var emoji_fallback_index := -1
