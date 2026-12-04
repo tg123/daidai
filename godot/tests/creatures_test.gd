@@ -35,6 +35,7 @@ func _run() -> void:
 	_test_turtle_waits_for_worm(game)
 	_test_paused_creatures_freeze(game)
 	_test_reset_clears_creatures(game)
+	_test_debug_keys(game)
 	_test_translations()
 
 	game.free()
@@ -319,6 +320,21 @@ func _test_reset_clears_creatures(game: DaiDaiGame) -> void:
 	game.reset_game(false)
 	_check(creatures.creatures.is_empty(), "a new game clears every creature")
 	_check(creatures.get_child_count() == 0, "a new game frees creature visuals")
+
+
+func _test_debug_keys(game: DaiDaiGame) -> void:
+	var creatures := _fresh(game)
+	_add_bean(game, Vector2(8, 20))
+	_add_bean(game, Vector2(4, 40))
+	var keys := {
+		KEY_7: DaiDaiPondCreatures.Kind.FISH,
+		KEY_8: DaiDaiPondCreatures.Kind.DRAGONFLY,
+		KEY_9: DaiDaiPondCreatures.Kind.FROG,
+		KEY_0: DaiDaiPondCreatures.Kind.TURTLE,
+	}
+	for key in keys:
+		_check(game._try_debug_cheat(key), "debug key %d is handled" % key)
+		_check(creatures.count(keys[key]) == 1, "debug key %d summons its creature" % key)
 
 
 func _test_translations() -> void:

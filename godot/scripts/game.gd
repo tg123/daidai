@@ -566,6 +566,14 @@ func _try_debug_cheat(keycode: Key) -> bool:
 		KEY_6:
 			growth_pending += 1
 			_show_effect(_t("fx.lenPlus"))
+		KEY_7:
+			creatures.spawn_fish()
+		KEY_8:
+			creatures.spawn_dragonfly()
+		KEY_9:
+			creatures.spawn_frog()
+		KEY_0:
+			creatures.spawn_turtle()
 		_:
 			return false
 	return true
