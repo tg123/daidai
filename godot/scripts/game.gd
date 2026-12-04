@@ -499,7 +499,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		):
 			mouse_steering = true
 			mouse_target = event.position
-			_steer_toward_mouse()
+			if paused and not has_started:
+				set_paused(false)
+				_play_audio("start")
+			_poll_direction()
 	elif event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
 		if touch.pressed:

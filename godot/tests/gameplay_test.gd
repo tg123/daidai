@@ -328,6 +328,38 @@ func _test_mouse_movement(game: DaiDaiGame) -> void:
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_LEFT
 	click.pressed = true
+	for offset in [0.0, DaiDaiSnake.HEAD_RADIUS * 0.25]:
+		game.reset_game(false)
+		head = snake.head_node.global_position
+		click.position = camera.unproject_position(head + Vector3(0, 0, offset))
+		game._unhandled_input(click)
+		_check(
+			not game.paused and game.has_started and game.mouse_steering,
+			"initial click inside the mouse deadzone starts play",
+		)
+		_check(snake.next_direction == Vector2.RIGHT, "deadzone click preserves the heading")
+
+	for run_immediately in [false, true]:
+		for action in ["snake_left", "snake_up"]:
+			game.reset_game(run_immediately)
+			head = snake.head_node.global_position
+			click.position = camera.unproject_position(head + Vector3(0, 0, 8))
+			Input.action_press(action, 0.8)
+			game._unhandled_input(click)
+			var expected := Vector2.RIGHT if action == "snake_left" else Vector2.UP
+			_check(
+				not game.paused and snake.next_direction == expected,
+				"initial mouse press respects held input priority, including blocked reversals",
+			)
+			game._poll_direction()
+			Input.action_release(action)
+			_check(
+				snake.next_direction == expected,
+				"held input leaves no mouse-selected turn after polling",
+			)
+
+	game.reset_game(false)
+	head = snake.head_node.global_position
 	click.position = camera.unproject_position(head + Vector3(8, 0, 3))
 
 	click.device = InputEvent.DEVICE_ID_EMULATION
