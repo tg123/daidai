@@ -54,7 +54,7 @@ func _run() -> void:
 
 	var interpolation_start := snake.cells[0]
 	snake.begin_step()
-	snake.cells[0] += Vector2i.RIGHT
+	snake.cells[0] += Vector2.RIGHT
 	snake.sync_visuals()
 	snake.interpolate_visuals(0.5)
 	_check(
@@ -64,8 +64,8 @@ func _run() -> void:
 	snake.reset(game.cols, game.rows)
 
 	snake.previous_cells = snake.cells.duplicate()
-	snake.previous_cells[0] = Vector2i(0, 0)
-	snake.cells[0] = Vector2i(game.cols - 1, 0)
+	snake.previous_cells[0] = Vector2(0, 0)
+	snake.cells[0] = Vector2(game.cols - 1, 0)
 	snake.sync_visuals()
 	snake.interpolate_visuals(0.5)
 	_check(
@@ -112,11 +112,11 @@ func _run() -> void:
 	snake.reset(game.cols, game.rows)
 
 	snake.previous_cells = [
-		Vector2i(0, 3),
-		Vector2i(0, 4),
-		Vector2i(0, 5),
-		Vector2i(0, 6),
-		Vector2i(0, 7),
+		Vector2(0, 3),
+		Vector2(0, 4),
+		Vector2(0, 5),
+		Vector2(0, 6),
+		Vector2(0, 7),
 	]
 	snake.cells = snake.previous_cells.duplicate()
 	snake.sync_visuals()
@@ -168,7 +168,7 @@ func _run() -> void:
 	game.set_process(false)
 	snake.cells.clear()
 	for x in range(24):
-		snake.cells.append(Vector2i(x, 2))
+		snake.cells.append(Vector2(x, 2))
 	snake.eaten_colors.clear()
 	game._eat_bean({"x": 0, "y": 0, "color": 2})
 	_check(snake.cells.size() == DaiDaiRules.START_LENGTH, "length 25 sheds back to five")
@@ -204,13 +204,13 @@ func _run() -> void:
 	game.reset_game(false)
 	game.set_process(false)
 	snake.cells = [
-		Vector2i(5, 5),
-		Vector2i(6, 5),
-		Vector2i(6, 6),
-		Vector2i(5, 6),
-		Vector2i(4, 6),
+		Vector2(5, 5),
+		Vector2(6, 5),
+		Vector2(6, 6),
+		Vector2(5, 6),
+		Vector2(4, 6),
 	]
-	snake.direction = Vector2i(1, 0)
+	snake.direction = Vector2.RIGHT
 	snake.next_direction = snake.direction
 	game._game_update()
 	_check(game.game_over, "moving into the body ends the game")
@@ -219,13 +219,13 @@ func _run() -> void:
 	game.set_process(false)
 	game.god_mode = true
 	snake.cells = [
-		Vector2i(5, 5),
-		Vector2i(6, 5),
-		Vector2i(6, 6),
-		Vector2i(5, 6),
-		Vector2i(4, 6),
+		Vector2(5, 5),
+		Vector2(6, 5),
+		Vector2(6, 6),
+		Vector2(5, 6),
+		Vector2(4, 6),
 	]
-	snake.direction = Vector2i(1, 0)
+	snake.direction = Vector2.RIGHT
 	snake.next_direction = snake.direction
 	game._game_update()
 	_check(not game.game_over, "god mode bypasses self collision")
@@ -300,6 +300,9 @@ func _run() -> void:
 			"debug key 3 seeds visible skin conversion when no skin exists",
 		)
 
+	_test_analog_movement(game)
+	_test_multiple_pickups(game)
+
 	main.free()
 	packed_scene = null
 	await process_frame
@@ -310,6 +313,256 @@ func _run() -> void:
 		for failure in failures:
 			push_error(failure)
 		quit(1)
+
+
+func _test_analog_movement(game: DaiDaiGame) -> void:
+	game.reset_game(false)
+	var snake := game.snake
+	var spawner := game.bean_spawner
+	Input.action_press("snake_right", 0.1)
+	Input.action_press("snake_down", 0.1)
+	game._poll_direction()
+	_check(game.paused, "stick drift inside the radial deadzone does not start play")
+	Input.action_press("snake_right", 0.8)
+	Input.action_press("snake_down", 0.3)
+	game._poll_direction()
+	var heading := Vector2(0.8, 0.3).normalized()
+	_check(not game.paused, "analog stick starts the initial run")
+	_check(snake.next_direction.is_equal_approx(heading), "stick keeps its exact analog angle")
+	Input.action_release("snake_right")
+	Input.action_release("snake_down")
+	game._poll_direction()
+	_check(snake.next_direction.is_equal_approx(heading), "releasing the stick keeps the heading")
+
+	var stick := InputEventJoypadMotion.new()
+	stick.axis = JOY_AXIS_LEFT_X
+	stick.axis_value = 0.8
+	Input.parse_input_event(stick)
+	stick = InputEventJoypadMotion.new()
+	stick.axis = JOY_AXIS_LEFT_Y
+	stick.axis_value = 0.3
+	Input.parse_input_event(stick)
+	game._poll_direction()
+	_check(
+		snake.next_direction.is_equal_approx(heading),
+		"mapped stick axes preserve angles even when one axis is below the action deadzone",
+	)
+	for axis in [JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y]:
+		stick = InputEventJoypadMotion.new()
+		stick.axis = axis
+		stick.axis_value = 0.0
+		Input.parse_input_event(stick)
+
+	Input.action_press("snake_right")
+	Input.action_press("snake_down")
+	game._poll_direction()
+	_check(
+		snake.next_direction.is_equal_approx(Vector2.ONE.normalized()),
+		"digital diagonal input is normalized",
+	)
+	Input.action_release("snake_right")
+	Input.action_release("snake_down")
+	game.set_paused(true)
+	game._steer(Vector2.UP)
+	_check(
+		snake.next_direction.is_equal_approx(Vector2.ONE.normalized()),
+		"steering cannot change direction during a mid-game pause",
+	)
+
+	game.reset_game(false)
+	var touch := InputEventScreenTouch.new()
+	touch.pressed = true
+	touch.position = Vector2(100, 100)
+	game._unhandled_input(touch)
+	var drag := InputEventScreenDrag.new()
+	drag.position = touch.position + Vector2(80, 30)
+	game._unhandled_input(drag)
+	_check(not game.paused, "swiping starts the initial run")
+	_check(snake.next_direction.is_equal_approx(heading), "swipe preserves a non-eight-way angle")
+	touch.pressed = false
+	game._unhandled_input(touch)
+	while not spawner.beans.is_empty():
+		spawner.remove_at(0)
+	var start := snake.cells[0]
+	game._game_update()
+	_check(
+		snake.cells[0].is_equal_approx(start + heading),
+		"simulation moves along the analog angle without snapping to a grid",
+	)
+	_check(is_equal_approx(snake.cells[0].distance_to(start), 1.0), "analog step has unit speed")
+	_check(not game.game_over, "moving away from the adjacent neck is safe")
+	snake.interpolate_visuals(0.5)
+	_check(
+		Vector2(snake.head_node.position.x, snake.head_node.position.z).is_equal_approx(
+			start + heading * 0.5,
+		),
+		"visuals interpolate fractional movement on both axes",
+	)
+	game._steer(-heading)
+	_check(snake.next_direction.is_equal_approx(heading), "analog reversal remains blocked")
+	for _i in range(3):
+		game._game_update()
+	_check(snake.cells[4].is_equal_approx(start), "body follows the continuous head path")
+
+	spawner.add_bean(snake.cells[0] + heading * 0.5, 2, false)
+	var score_before := game.score
+	game._game_update()
+	_check(game.score == score_before + 5, "fractional path picks up a bean between endpoints")
+	_check(snake.cells.size() == DaiDaiRules.START_LENGTH + 1, "continuous pickup still grows")
+	while not spawner.beans.is_empty():
+		spawner.remove_at(0)
+	var gold_position := snake.cells[0] + heading * 0.6
+	game.gold_beans = [{"x": gold_position.x, "y": gold_position.y, "life": 300}]
+	game._sync_effect_entities()
+	_check(
+		game.effects.gold_nodes[0].position.is_equal_approx(
+			Vector3(gold_position.x, 0.6, gold_position.y),
+		),
+		"gold visuals preserve fractional positions",
+	)
+	score_before = game.score
+	game._game_update()
+	_check(game.score == score_before + 30, "continuous path collects gold beans")
+
+	var skin_position := snake.cells[0] + heading * 0.5
+	game.shed_skin = [{"x": skin_position.x, "y": skin_position.y, "life": 600}]
+	game._game_update()
+	_check(game.game_over, "swept movement collides with fractional shed skin")
+
+	game.reset_game(true)
+	while not spawner.beans.is_empty():
+		spawner.remove_at(0)
+	snake.cells = [Vector2(game.cols - 0.2, game.rows - 0.1), Vector2(3, 3), Vector2(2, 3)]
+	snake.direction = Vector2(0.8, 0.6)
+	snake.next_direction = snake.direction
+	game._game_update()
+	_check(snake.cells[0].is_equal_approx(Vector2(0.6, 0.5)), "analog movement wraps both edges")
+	snake.interpolate_visuals(0.5)
+	_check(
+		Vector2(snake.head_node.position.x, snake.head_node.position.z).is_equal_approx(Vector2(0.2, 0.2)),
+		"corner interpolation takes the short continuous path",
+	)
+	_check(not game.game_over, "wrapping does not hit distant body positions")
+
+	game.reset_game(true)
+	var crossing := Vector2(5, 5) + heading * 0.5 + heading.orthogonal() * 0.8
+	snake.cells = [Vector2(5, 5), Vector2(4, 5), crossing, Vector2(3, 3), Vector2(2, 3)]
+	snake.next_direction = heading
+	game._game_update()
+	_check(game.game_over, "swept movement detects body contact between fractional endpoints")
+
+	game.reset_game(false)
+	while not spawner.beans.is_empty():
+		spawner.remove_at(0)
+	snake.cells.clear()
+	for i in range(24):
+		snake.cells.append(Vector2(2.25 + i * 0.8, 4.35))
+	var tail: Vector2 = snake.cells.back()
+	game._eat_bean({"x": 1.5, "y": 2.5, "color": 2})
+	_check(
+		Vector2(game.shed_skin[0]["x"], game.shed_skin[0]["y"]).is_equal_approx(tail),
+		"shedding preserves fractional body coordinates",
+	)
+	game.shed_skin = [{"x": 6.25, "y": 7.35, "life": 600}]
+	game._sync_effect_entities()
+	_check(
+		game.effects.skin_nodes[0].position.is_equal_approx(Vector3(6.25, 0.1, 7.35)),
+		"skin visuals preserve fractional positions",
+	)
+	game.trigger_magic(2)
+	game.effects._process(1.0)
+	var recovered := spawner.index_at(Vector2(6.25, 7.35))
+	_check(recovered >= 0, "green magic lands a bean at the fractional skin location")
+	if recovered >= 0:
+		var bean := spawner.beans[recovered]
+		_check(
+			Vector2(bean["x"], bean["y"]).is_equal_approx(Vector2(6.25, 7.35)),
+			"recovered bean coordinates are not rounded",
+		)
+	game.reset_game(false)
+
+
+func _prepare_multiple_pickups(game: DaiDaiGame) -> void:
+	game.reset_game(false)
+	while not game.bean_spawner.beans.is_empty():
+		game.bean_spawner.remove_at(0)
+	game.snake.cells = [
+		Vector2(5.5, 4.5), Vector2(5.5, 3.5), Vector2(5.5, 2.5),
+		Vector2(5.5, 1.5), Vector2(5.5, 0.5),
+	]
+	game.snake.direction = Vector2.DOWN
+	game.snake.next_direction = Vector2.DOWN
+
+
+func _test_multiple_pickups(game: DaiDaiGame) -> void:
+	var spawner := game.bean_spawner
+	var snake := game.snake
+	_prepare_multiple_pickups(game)
+	spawner.add_bean(Vector2(5, 5), 0, false)
+	spawner.add_bean(Vector2(6, 5), 2, false)
+	spawner.add_bean(Vector2(9, 9), 4, false)
+	game.gold_beans = [
+		{"x": 5, "y": 5, "life": 300},
+		{"x": 6, "y": 5, "life": 300},
+		{"x": 9, "y": 9, "life": 300},
+	]
+	game._game_update()
+	_check(game.score == 70, "one sweep scores every regular and gold bean it crosses")
+	_check(game.beans_eaten == 2, "one sweep applies both regular pickups")
+	_check(snake.eaten_colors == [2, 0], "multiple pickups keep their existing color order")
+	_check(snake.cells.size() == 6 and game.growth_pending == 1, "each pickup queues growth")
+	_check(spawner.beans.size() == 5, "each regular and gold pickup spawns one replacement")
+	_check(spawner.index_at(Vector2(9, 9)) >= 0, "sweeps leave unrelated regular beans")
+	_check(
+		game.gold_beans.size() == 1 and int(game.gold_beans[0]["life"]) == 299,
+		"sweeps leave unrelated gold beans and age them once",
+	)
+	while not spawner.beans.is_empty():
+		spawner.remove_at(0)
+	game._game_update()
+	_check(snake.cells.size() == 7 and game.growth_pending == 0, "remaining pickup growth follows")
+
+	_prepare_multiple_pickups(game)
+	game.combo_color = 0
+	game.combo_count = DaiDaiRules.COMBO_THRESHOLD - 1
+	spawner.add_bean(Vector2(5, 5), 0, false)
+	spawner.add_bean(Vector2(6, 5), 2, false)
+	game._game_update()
+	_check(game.boost_active and game.score == 15, "combo affects later pickups in the sweep")
+	_check(game.combo_color == 2 and game.combo_count == 1, "each pickup updates the combo")
+
+	_prepare_multiple_pickups(game)
+	snake.cells.clear()
+	for i in range(23):
+		snake.cells.append(Vector2(5.5, 4.5 - i))
+	spawner.add_bean(Vector2(5, 5), 0, false)
+	spawner.add_bean(Vector2(6, 5), 2, false)
+	game._game_update()
+	_check(game.shed_skin.size() == 19, "multiple pickups preserve the shedding threshold")
+	_check(
+		snake.cells.size() == DaiDaiRules.START_LENGTH and game.growth_pending == 1,
+		"pickups after shedding still queue their own growth",
+	)
+	_check(snake.eaten_colors == [2, 0], "pickups after shedding retain their colors")
+
+	_prepare_multiple_pickups(game)
+	# Force replacements onto the swept path, even though normal occupancy prevents this.
+	spawner.cols = 1
+	spawner.rows = 1
+	spawner.occupied_check = Callable()
+	snake.cells = [Vector2(0.5, 0.25)]
+	spawner.add_bean(Vector2(0.4, 0.25), 0, false)
+	spawner.add_bean(Vector2(0.6, 0.25), 2, false)
+	game.gold_beans = [
+		{"x": 0.4, "y": 0.75, "life": 300},
+		{"x": 0.6, "y": 0.75, "life": 300},
+	]
+	game._game_update()
+	_check(
+		game.score == 70 and game.beans_eaten == 2 and spawner.beans.size() == 4,
+		"a sweep never collects freshly spawned regular or gold-pickup replacements",
+	)
+	game.reset_game(false)
 
 
 func _has_visible_wrap_mirror(snake: DaiDaiSnake) -> bool:

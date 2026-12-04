@@ -4,7 +4,7 @@
 
 ## Implemented parity
 
-- Dynamic 22-cell-short-side pond layout, responsive orthographic oblique camera, 8-way movement, torus wrapping, self/skin collision, pause, restart, game over, timer, and persisted high score
+- Dynamic 22-cell-short-side pond layout, responsive orthographic oblique camera, 360° movement, torus wrapping, self/skin collision, pause, restart, game over, timer, and persisted high score
 - Area-scaled free-cell bean density, canonical five-color palette with power-themed bean designs (red spiral shell, blue raindrop, green sprouting seed, orange gold gem, purple split orb), scoring, growth, body segments that wear the eaten bean's design, length-25 shedding, permanent shed-skin collision, and heartbeat
 - Five-bean combo magic: red boost/stacked multiplier, blue rain/bonus beans, green skin recovery, orange gold projectile, and purple length halving
 - Gold beans, falling beans, random sky drops, particles, ripples, rain, boost expiry, god mode, `daidai` meteor shower, Konami code, and heart-sequence tribute
@@ -48,15 +48,17 @@ godot/
 
 ## Run
 
-1. Install Godot 4.6 or newer.
+1. Install Godot 4.7 or newer.
 2. Import `godot/project.godot` in the project manager.
 3. Press **F5**.
 
 Controls are consistent across targets:
 
 - Keyboard: arrows/WASD steer, including diagonals; Space pauses; Enter restarts
-- Touch: tap or swipe starts; swipes steer; on-screen buttons pause, mute, and change language
-- Gamepad: D-pad/left stick steer; A/Cross or Start pauses; B/Circle or Back restarts; X/Square mutes; Y/Triangle opens languages
+- Touch: tap or swipe starts; swipes steer freely through 360°; on-screen buttons pause, mute, and change language
+- Gamepad: left stick steers freely through 360°, D-pad supports eight directions; A/Cross or Start pauses; B/Circle or Back restarts; X/Square mutes; Y/Triangle opens languages
+
+All headings use the same movement speed. Releasing direction input keeps the current heading, and direct reversals remain blocked. Movement, body following, pickups, and collisions use floating-point positions with wraparound at the pond edges.
 
 Debug builds also expose direct effect testing: `1`–`5` trigger the five color powers and `6` adds one growth unit. Release exports disable these shortcuts.
 

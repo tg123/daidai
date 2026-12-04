@@ -1,7 +1,7 @@
 extends Node3D
 class_name DaiDaiBeanSpawner
 
-signal bean_landed(cell: Vector2i)
+signal bean_landed(cell: Vector2)
 
 const MAX_SPAWN_ATTEMPTS := 100
 const DROP_PHASE_RATE := 2.1
@@ -78,7 +78,7 @@ func spawn_bean() -> bool:
 	return false
 
 
-func add_bean(cell: Vector2i, color_index: int, drop_in: bool = true) -> void:
+func add_bean(cell: Vector2, color_index: int, drop_in: bool = true) -> void:
 	var node := _create_bean(color_index)
 	node.position = Vector3(cell.x, 22.4 if drop_in else 0.4, cell.y)
 	add_child(node)
@@ -94,15 +94,18 @@ func add_bean(cell: Vector2i, color_index: int, drop_in: bool = true) -> void:
 	)
 
 
-func consume_at(cell: Vector2i) -> Dictionary:
-	for i in range(beans.size()):
+func consume_at(cell: Vector2) -> Dictionary:
+	return remove_at(index_at(cell))
+
+
+func consume_along(from: Vector2, to: Vector2) -> Array[Dictionary]:
+	var consumed: Array[Dictionary] = []
+	for i in range(beans.size() - 1, -1, -1):
 		var bean := beans[i]
-		if int(bean["x"]) == cell.x and int(bean["y"]) == cell.y:
-			beans.remove_at(i)
-			var node := bean["node"] as Node
-			node.queue_free()
-			return bean
-	return {}
+		var target := Vector2(bean["x"], bean["y"])
+		if DaiDaiRules.movement_hits(from, to, target, DaiDaiRules.PICKUP_RADIUS, cols, rows):
+			consumed.push_front(remove_at(i))
+	return consumed
 
 
 func remove_at(index: int) -> Dictionary:
@@ -115,14 +118,15 @@ func remove_at(index: int) -> Dictionary:
 	return bean
 
 
-func index_at(cell: Vector2i) -> int:
+func index_at(cell: Vector2) -> int:
 	for i in range(beans.size()):
-		if int(beans[i]["x"]) == cell.x and int(beans[i]["y"]) == cell.y:
+		var target := Vector2(beans[i]["x"], beans[i]["y"])
+		if DaiDaiRules.movement_hits(cell, cell, target, DaiDaiRules.PICKUP_RADIUS, cols, rows):
 			return i
 	return -1
 
 
-func has_cell(cell: Vector2i) -> bool:
+func has_cell(cell: Vector2) -> bool:
 	return index_at(cell) >= 0
 
 
@@ -144,15 +148,15 @@ func _process(delta: float) -> void:
 			if drop_phase == 0.0:
 				drop_bounce = 1.0
 				bean["drop_bounce"] = drop_bounce
-				bean_landed.emit(Vector2i(int(bean["x"]), int(bean["y"])))
+				bean_landed.emit(Vector2(bean["x"], bean["y"]))
 		elif drop_bounce > 0.0:
 			drop_bounce = maxf(0.0, drop_bounce - DROP_BOUNCE_RATE * delta)
 			bean["drop_bounce"] = drop_bounce
-		var phase := int(bean["x"]) * 0.73 + int(bean["y"]) * 1.37
+		var phase := float(bean["x"]) * 0.73 + float(bean["y"]) * 1.37
 		var rest_y := 0.4 + sin(now * 0.0024 + phase) * 0.12
 		node.position.y = rest_y + drop_phase * drop_phase * 22.0
-		node.position.x = int(bean["x"]) + sin(now * 0.0011 + phase * 1.3) * 0.05
-		node.position.z = int(bean["y"]) + cos(now * 0.0009 + phase) * 0.05
+		node.position.x = float(bean["x"]) + sin(now * 0.0011 + phase * 1.3) * 0.05
+		node.position.z = float(bean["y"]) + cos(now * 0.0009 + phase) * 0.05
 		node.scale = Vector3(1.0 + drop_bounce * 0.4, 1.0 - drop_bounce * 0.5, 1.0 + drop_bounce * 0.4) * DaiDaiBeanVisuals.VISUAL_SCALE
 		node.rotation = Vector3(
 			sin(now * 0.0017 + phase) * 0.14,
@@ -209,7 +213,7 @@ func _update_bubble_trails(now: int) -> void:
 		var bean := beans[i]
 		var node := bean["node"] as Node3D
 		var landed := float(bean["drop_phase"]) <= 0.0
-		var phase := int(bean["x"]) * 0.61 + int(bean["y"]) * 1.93
+		var phase := float(bean["x"]) * 0.61 + float(bean["y"]) * 1.93
 		for k in range(TRAIL_BUBBLES_PER_BEAN):
 			var cycle := fposmod(seconds * 0.3 + phase + k / float(TRAIL_BUBBLES_PER_BEAN), 1.0)
 			var rise := cycle * 2.2
@@ -217,9 +221,9 @@ func _update_bubble_trails(now: int) -> void:
 			if landed:
 				size = sin(cycle * PI) * (0.55 + 0.25 * sin(phase * 3.0 + k))
 			var position := Vector3(
-				int(bean["x"]) + sin(seconds * 2.2 + phase + k * 2.1) * 0.08 * (0.3 + cycle),
+				float(bean["x"]) + sin(seconds * 2.2 + phase + k * 2.1) * 0.08 * (0.3 + cycle),
 				node.position.y + 0.3 + rise,
-				int(bean["y"]) + cos(seconds * 1.9 + phase * 1.4 + k) * 0.08 * (0.3 + cycle),
+				float(bean["y"]) + cos(seconds * 1.9 + phase * 1.4 + k) * 0.08 * (0.3 + cycle),
 			)
 			multimesh.set_instance_transform(
 				i * TRAIL_BUBBLES_PER_BEAN + k,

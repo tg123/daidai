@@ -1,7 +1,7 @@
 extends Node3D
 class_name DaiDaiEffects
 
-signal falling_bean_landed(cell: Vector2i, color_index: int)
+signal falling_bean_landed(cell: Vector2, color_index: int)
 
 const GOLD_SPARKLE_TEXTURE := preload("res://assets/icons/sparkle.svg")
 const GOLD_GLOW_TEXTURE := preload("res://assets/icons/gold_glow.svg")
@@ -364,7 +364,7 @@ func start_heavy_rain() -> void:
 		_delayed_rain_wave(1.6)
 
 
-func spawn_falling_bean(cell: Vector2i, color_index: int) -> void:
+func spawn_falling_bean(cell: Vector2, color_index: int) -> void:
 	var bean := MeshInstance3D.new()
 	bean.mesh = falling_bean_meshes[color_index]
 	bean.material_override = falling_bean_materials[color_index]
@@ -415,7 +415,7 @@ func sync_entities(shed_skin: Array[Dictionary], gold_beans: Array[Dictionary]) 
 	for i in range(shed_skin.size()):
 		var item := shed_skin[i]
 		var node := skin_nodes[i]
-		node.position = Vector3(int(item["x"]), 0.1, int(item["y"]))
+		node.position = Vector3(float(item["x"]), 0.1, float(item["y"]))
 		var material := node.material_override as StandardMaterial3D
 		material.albedo_color.a = minf(0.7, int(item["life"]) / 100.0)
 
@@ -439,7 +439,7 @@ func sync_entities(shed_skin: Array[Dictionary], gold_beans: Array[Dictionary]) 
 	for i in range(gold_beans.size()):
 		var item := gold_beans[i]
 		var node := gold_nodes[i]
-		node.position = Vector3(int(item["x"]), 0.6, int(item["y"]))
+		node.position = Vector3(float(item["x"]), 0.6, float(item["y"]))
 
 
 func _process(delta: float) -> void:
@@ -470,7 +470,7 @@ func _process(delta: float) -> void:
 		node.position.y -= float(falling["velocity"]) * delta
 		node.rotation.y += delta * 3.0
 		if node.position.y <= 0.4:
-			var cell := falling["cell"] as Vector2i
+			var cell := falling["cell"] as Vector2
 			var color_index := int(falling["color"])
 			node.queue_free()
 			falling_beans.remove_at(i)
