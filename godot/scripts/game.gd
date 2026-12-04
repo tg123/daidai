@@ -752,13 +752,16 @@ func _lose_life(at: Vector2) -> void:
 
 
 func can_change_mode() -> bool:
-	return not has_started or game_over
+	return paused or game_over
 
 
 func cycle_mode() -> void:
 	if not can_change_mode():
 		_show_effect(_t("hint.modeLocked"))
 		return
+	if has_started and not game_over and score > hi_score:
+		hi_score = score
+		_save_hi_score()
 	set_mode(MODES[(MODES.find(mode) + 1) % MODES.size()])
 
 

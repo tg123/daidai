@@ -328,8 +328,12 @@ func _run() -> void:
 		game._game_update()
 	_check(not game.game_over, "daidai mode never runs out of lives")
 	game.cycle_mode()
-	_check(game.mode == DaiDaiGame.MODE_DAIDAI, "mode is locked during a run")
-	game.set_mode(DaiDaiGame.MODE_NORMAL)
+	_check(game.mode == DaiDaiGame.MODE_DAIDAI, "mode is locked while playing")
+	game.score = 0
+	game.set_paused(true)
+	game.cycle_mode()
+	_check(game.mode == DaiDaiGame.MODE_NORMAL, "pausing allows switching mode mid-run")
+	_check(not game.has_started and game.paused, "switching mid-run returns to the start screen")
 	game.set_process(false)
 	_check(game.lives == DaiDaiGame.START_LIVES, "normal mode starts with three lives")
 
