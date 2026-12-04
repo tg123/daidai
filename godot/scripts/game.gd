@@ -21,6 +21,19 @@ const MAX_MOBILE_SCALE := 3.0
 const PROJECTILE_STEP_SECONDS := 1.0 / 60.0
 const VERSUS_ROUNDS_TO_WIN := 2
 const VERSUS_TICK_EPSILON_MS := 0.001
+const START_LIVES := 3
+const MAX_LIVES := 5
+const HIT_INVINCIBLE_MS := 2000.0
+const HIT_BLINK_MS := 120.0
+const MUSHROOM_EVERY_BEANS := 20
+const MUSHROOM_LIFE := 300
+const MUSHROOM_FULL_LIVES_SCORE := 50
+const MODE_DAIDAI := "daidai"
+const MODE_NORMAL := "normal"
+const MODE_HARD := "hard"
+const MODES: Array[String] = [MODE_NORMAL, MODE_HARD, MODE_DAIDAI]
+const MODE_LIVES := {MODE_DAIDAI: 1, MODE_NORMAL: START_LIVES, MODE_HARD: 1}
+const DEFAULT_SETTINGS_PATH := "user://settings.cfg"
 
 @onready var snake: DaiDaiSnake = $Snake
 @onready var bean_spawner: DaiDaiBeanSpawner = $BeanSpawner
@@ -31,10 +44,15 @@ const VERSUS_TICK_EPSILON_MS := 0.001
 var cols := 40
 var rows := 30
 var hi_score := 0
+var run_start_hi_score := 0
 var paused := true
 var game_over := false
 var has_started := false
 var god_mode := false
+var mode := MODE_NORMAL
+var settings_path := DEFAULT_SETTINGS_PATH
+var lives := START_LIVES
+var invincible_until_ms := 0.0
 var game_clock_ms := 0.0
 var elapsed_seconds := 0
 var players: Array[DaiDaiPlayer] = []
@@ -46,6 +64,7 @@ var round_number := 1
 var match_over := false
 var shed_skin: Array[Dictionary] = []
 var gold_beans: Array[Dictionary] = []
+var mushrooms: Array[Dictionary] = []
 var golden_projectiles: Array[Dictionary] = []
 var touch_start := Vector2.ZERO
 var touch_tracking := false
@@ -175,6 +194,7 @@ func _ready() -> void:
 	viewport_baseline = get_viewport().get_visible_rect().size
 	get_viewport().size_changed.connect(_on_viewport_size_changed)
 	_compute_grid()
+	mode = _load_mode()
 	hi_score = _load_hi_score()
 	bean_spawner.bean_landed.connect(_on_bean_landed)
 	effects.falling_bean_landed.connect(_on_falling_bean_landed)
@@ -223,14 +243,19 @@ func _on_web_visibility_changed(_args: Array) -> void:
 
 
 func reset_game(run_immediately: bool = false) -> void:
+	_record_hi_score()
 	var next_round := versus and run_immediately and game_over and not match_over
 	resize_generation += 1
 	_compute_grid()
 	hi_score = _load_hi_score()
+	run_start_hi_score = hi_score
 	game_over = false
 	paused = not run_immediately
 	has_started = run_immediately
 	god_mode = false
+	lives = int(MODE_LIVES[mode])
+	invincible_until_ms = 0.0
+	snake.visible = true
 	game_clock_ms = 0.0
 	elapsed_seconds = 0
 	if next_round:
@@ -246,6 +271,7 @@ func reset_game(run_immediately: bool = false) -> void:
 		player.reset_round(BASE_SPEED_MS)
 	shed_skin.clear()
 	gold_beans.clear()
+	mushrooms.clear()
 	golden_projectiles.clear()
 	projectile_accumulator = 0.0
 	gaze_accumulator = 0.0
@@ -308,6 +334,16 @@ func _process(delta: float) -> void:
 		_update_gaze()
 	for player in players:
 		player.snake.set_visual_state(player.boost_active, god_mode, _is_dead(player))
+	snake.visible = (
+		game_over
+		or paused
+		or not is_invincible()
+		or int(game_clock_ms / HIT_BLINK_MS) % 2 == 0
+	)
+
+
+func is_invincible() -> bool:
+	return game_clock_ms < invincible_until_ms
 
 
 func _is_dead(player: DaiDaiPlayer) -> bool:
@@ -365,15 +401,20 @@ func _step_players(movers: Array[DaiDaiPlayer]) -> void:
 	var victims: Array[DaiDaiPlayer] = []
 	for i in range(movers.size()):
 		var player := movers[i]
-		if not god_mode and (
+		if not god_mode and not is_invincible() and (
 			player.snake.would_hit_body(heads[i])
 			or _find_on_path(
 				shed_skin, previous_heads[i], heads[i],
 				DaiDaiSnake.HEAD_RADIUS + DaiDaiSnake.BODY_RADIUS,
 			) >= 0
 		):
-			victims.append(player)
-			continue
+			# Single-player hits cost a life; in versus every hit ends the round.
+			if not versus and mode != MODE_DAIDAI:
+				lives -= 1
+			if versus or lives <= 0:
+				victims.append(player)
+				continue
+			_lose_life(previous_heads[i])
 		if versus:
 			var opponent_moves := movers.has(_opponent(player))
 			for victim in _resolve_opponent_contact(
@@ -413,18 +454,33 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 		_spawn_particles(head, Color.GOLD, 12)
 		bean_spawner.spawn_bean()
 
+	for mushroom_index in range(mushrooms.size() - 1, -1, -1):
+		var mushroom := mushrooms[mushroom_index]
+		if not DaiDaiRules.movement_hits(
+			previous_head, head, Vector2(mushroom["x"], mushroom["y"]),
+			DaiDaiRules.PICKUP_RADIUS, cols, rows,
+		):
+			continue
+		mushrooms.remove_at(mushroom_index)
+		_collect_mushroom(head)
+
 	if player.growth_pending > 0:
 		player.growth_pending -= 1
 	else:
 		worm.cells.pop_back()
 
-	# Gold beans age on player one's ticks so versus does not expire them twice as fast.
+	# Gold beans and mushrooms age on player one's ticks so versus does not expire them twice as fast.
 	if player == player_one:
 		for gold in gold_beans:
 			gold["life"] = int(gold["life"]) - 1
 		for i in range(gold_beans.size() - 1, -1, -1):
 			if int(gold_beans[i]["life"]) <= 0:
 				gold_beans.remove_at(i)
+		for mushroom in mushrooms:
+			mushroom["life"] = int(mushroom["life"]) - 1
+		for i in range(mushrooms.size() - 1, -1, -1):
+			if int(mushrooms[i]["life"]) <= 0:
+				mushrooms.remove_at(i)
 
 	worm.sync_visuals()
 	_sync_effect_entities()
@@ -505,6 +561,8 @@ func _eat_bean(bean: Dictionary, player: DaiDaiPlayer = null) -> void:
 	_play_audio("eat")
 	worm.play_eat(color_index)
 	_spawn_particles(Vector2(bean["x"], bean["y"]), DaiDaiRules.COLORS[color_index], 8)
+	if player.beans_eaten % MUSHROOM_EVERY_BEANS == 0:
+		spawn_mushroom()
 
 	if color_index == player.combo_color:
 		player.combo_count += 1
@@ -627,6 +685,7 @@ func set_paused(value: bool) -> void:
 	if paused:
 		for player in players:
 			player.snake.hide_wrap_mirrors()
+		_record_hi_score()
 	_show_message(_t("paused") if paused else "")
 	_refresh_ui()
 
@@ -642,6 +701,7 @@ func set_versus(value: bool) -> void:
 		return
 	if value == versus or (not paused and not game_over):
 		return
+	_record_hi_score()
 	versus = value
 	if versus:
 		_ensure_player_two()
@@ -650,6 +710,8 @@ func set_versus(value: bool) -> void:
 	else:
 		players = [player_one]
 		effects.skin_palette = []
+		# The versus match score must not become a single-player record.
+		player_one.score = 0
 		# Cancel any pending rain waves P2 started before leaving versus.
 		player_two.reset_round(BASE_SPEED_MS)
 	player_two_visible(versus)
@@ -718,6 +780,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				toggle_versus()
 			get_viewport().set_input_as_handled()
 			return
+		if key_event.keycode == KEY_M and can_change_mode():
+			cycle_mode()
+			get_viewport().set_input_as_handled()
+			return
 		if key_event.keycode == KEY_SPACE:
 			if not game_over:
 				toggle_pause()
@@ -744,6 +810,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			JOY_BUTTON_Y:
 				cycle_language()
 			JOY_BUTTON_LEFT_SHOULDER:
+				if can_change_mode():
+					cycle_mode()
+			JOY_BUTTON_RIGHT_SHOULDER:
 				if paused or game_over:
 					toggle_versus()
 	elif event is InputEventScreenTouch:
@@ -1017,7 +1086,7 @@ func _projectile_cuts_opponent(projectile: Dictionary) -> bool:
 
 
 func _sync_effect_entities() -> void:
-	effects.sync_entities(shed_skin, gold_beans)
+	effects.sync_entities(shed_skin, gold_beans, mushrooms)
 
 
 func _update_gaze() -> void:
@@ -1048,16 +1117,76 @@ func _end_boost(player: DaiDaiPlayer) -> void:
 	_show_player_effect(player, _t("fx.boostEnd"))
 
 
+func _lose_life(at: Vector2) -> void:
+	invincible_until_ms = game_clock_ms + HIT_INVINCIBLE_MS
+	combo_color = -1
+	combo_count = 0
+	_play_audio("hit")
+	_spawn_particles(at, Color(1.0, 0.27, 0.4), 15)
+	if mode == MODE_DAIDAI:
+		_show_effect(_t("fx.daidaiHit"))
+	else:
+		_show_effect(_t("fx.hit", {"lives": lives}))
+
+
+## Difficulty modes (lives, 1UP mushrooms, per-mode records) are single-player only.
+func can_change_mode() -> bool:
+	return (paused or game_over) and not versus
+
+
+func cycle_mode() -> void:
+	if versus:
+		return
+	if not can_change_mode():
+		_show_effect(_t("hint.modeLocked"))
+		return
+	set_mode(MODES[(MODES.find(mode) + 1) % MODES.size()])
+
+
+func set_mode(value: String) -> void:
+	if not MODES.has(value):
+		return
+	_record_hi_score()
+	mode = value
+	_save_setting("mode", mode)
+	reset_game(false)
+	_show_effect(_t("mode." + mode))
+
+
+func spawn_mushroom() -> bool:
+	if versus or mode != MODE_NORMAL or not mushrooms.is_empty():
+		return false
+	var cell := _find_free_cell(50)
+	if cell.x < 0:
+		return false
+	mushrooms.append({"x": float(cell.x), "y": float(cell.y), "life": MUSHROOM_LIFE})
+	_play_audio("plop")
+	_spawn_particles(Vector2(cell), Color(0.9, 0.15, 0.15), 10)
+	_show_effect(_t("fx.mushroom"))
+	_sync_effect_entities()
+	return true
+
+
+func _collect_mushroom(at: Vector2) -> void:
+	_play_audio("oneup")
+	_spawn_particles(at, Color(0.3, 1.0, 0.4), 18)
+	if lives < MAX_LIVES:
+		lives += 1
+		_show_effect(_t("fx.oneup", {"lives": lives}))
+	else:
+		score += MUSHROOM_FULL_LIVES_SCORE
+		_show_effect("🍄 +%d" % MUSHROOM_FULL_LIVES_SCORE)
+
+
 func _finish_game() -> void:
 	game_over = true
 	snake.hide_wrap_mirrors()
 	snake.set_visual_state(boost_active, god_mode, true)
 	_play_audio("heartbeat_stop")
 	_play_audio("die")
-	var is_new := score > hi_score
-	if is_new:
-		hi_score = score
-		_save_hi_score()
+	# hi_score may already hold this run's score if it was recorded on pause.
+	var is_new := score > run_start_hi_score and score >= hi_score
+	_record_hi_score()
 	_show_message(
 		_t("over.new", {"score": score})
 		if is_new
@@ -1163,6 +1292,7 @@ func _is_occupied(cell: Vector2) -> bool:
 		bean_spawner.has_cell(cell)
 		or _array_has_cell(shed_skin, cell)
 		or _array_has_cell(gold_beans, cell)
+		or _array_has_cell(mushrooms, cell)
 	)
 
 
@@ -1321,6 +1451,9 @@ func _refresh_ui() -> void:
 			"hi_score": hi_score,
 			"elapsed_seconds": elapsed_seconds,
 			"length": snake.cells.size(),
+			"lives": -1 if mode == MODE_DAIDAI else lives,
+			"mode": mode,
+			"mode_selectable": can_change_mode(),
 			"combo_color": combo_color,
 			"combo_count": combo_count,
 			"boost_active": boost_active,
@@ -1364,18 +1497,45 @@ func _sync_web_e2e_state() -> void:
 	)
 
 
+func _hi_score_key() -> String:
+	return "hi_score" if mode == MODE_NORMAL else "hi_score_" + mode
+
+
 func _load_hi_score() -> int:
 	var config := ConfigFile.new()
-	if config.load("user://settings.cfg") != OK:
+	if config.load(settings_path) != OK:
 		return 0
-	return maxi(0, int(config.get_value("game", "hi_score", 0)))
+	return maxi(0, int(config.get_value("game", _hi_score_key(), 0)))
 
 
 func _save_hi_score() -> void:
+	_save_setting(_hi_score_key(), hi_score)
+
+
+func _record_hi_score() -> void:
+	# Versus scores are match points, not single-player records.
+	if versus:
+		return
+	if score > hi_score:
+		hi_score = score
+		_save_hi_score()
+
+
+func _load_mode() -> String:
 	var config := ConfigFile.new()
-	config.load("user://settings.cfg")
-	config.set_value("game", "hi_score", hi_score)
-	config.save("user://settings.cfg")
+	if config.load(settings_path) != OK:
+		return MODE_NORMAL
+	var saved := str(config.get_value("game", "mode", MODE_NORMAL))
+	return saved if MODES.has(saved) else MODE_NORMAL
+
+
+func _save_setting(key: String, value: Variant) -> void:
+	if OS.get_environment("DAIDAI_TEST") == "1" and settings_path == DEFAULT_SETTINGS_PATH:
+		return
+	var config := ConfigFile.new()
+	config.load(settings_path)
+	config.set_value("game", key, value)
+	config.save(settings_path)
 
 
 func _notification(what: int) -> void:
@@ -1383,6 +1543,8 @@ func _notification(what: int) -> void:
 		_set_application_focus(false)
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		_set_application_focus(true)
+	elif what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_record_hi_score()
 
 
 func _set_application_focus(active: bool) -> void:

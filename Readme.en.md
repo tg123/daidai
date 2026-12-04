@@ -27,7 +27,7 @@ The Xbox edition on Microsoft Store is now a native Godot build, not a PWA or We
 - Enter — Restart
 - Tab — Switch between single-player and two-player versus on the start / pause / game-over screen
 - Mobile: swipe to steer freely through 360°; pause is always available, with mute and language controls shown while paused
-- Gamepad: left stick steers freely through 360°, D-pad supports eight directions; A pause/start; B restart; LB switch 1P / 2P
+- Gamepad: left stick steers freely through 360°, D-pad supports eight directions; A pause/start; B restart; RB switch 1P / 2P
 
 Movement speed is the same in every direction. Releasing the stick or ending a swipe keeps the current heading; direct reversals are blocked.
 
@@ -44,7 +44,7 @@ Eating 5 beans of the same color in a row triggers a magic effect:
 
 ### 🆚 Two-Player Versus
 
-Desktop and console (keyboard or gamepad) support same-screen two-player versus. Press Tab on the start, pause, or game-over screen (LB on a gamepad, or the 1P / 2P button on the right) to switch modes; mobile / touch stays single-player.
+Desktop and console (keyboard or gamepad) support same-screen two-player versus. Press Tab on the start, pause, or game-over screen (RB on a gamepad, or the 1P / 2P button on the right) to switch; mobile / touch stays single-player. Lives, 1UP mushrooms and difficulty modes are single-player only; in versus every crash loses the round.
 
 - Controls: P1 uses WASD, P2 uses the arrow keys; with gamepads, the first pad controls P1 and the second controls P2. P2 is the pink worm.
 - Best of 3 rounds: hitting the opponent's body or the opponent's shed skin loses the round. In a head-on collision the longer worm wins; equal lengths knock each other out (a draw).
