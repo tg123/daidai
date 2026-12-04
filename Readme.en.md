@@ -25,8 +25,10 @@ The Xbox edition on Microsoft Store is now a native Godot build, not a PWA or We
 - Arrow keys / WASD — Move the worm (hold two direction keys at once to move diagonally)
 - Space — Pause
 - Enter — Restart
-- Mobile: swipe to steer (including diagonals); pause is always available, with mute and language controls shown while paused
-- Gamepad: left stick / D-pad to steer (full 8-way diagonal support); A pause/start; B restart
+- Mobile: swipe to steer freely through 360°; pause is always available, with mute and language controls shown while paused
+- Gamepad: left stick steers freely through 360°, D-pad supports eight directions; A pause/start; B restart
+
+Movement speed is the same in every direction. Releasing the stick or ending a swipe keeps the current heading; direct reversals are blocked.
 
 Each bean eaten grows you by one segment and gives 5 points; every 20 beans you molt.
 Eating 5 beans of the same color in a row triggers a magic effect:
