@@ -166,6 +166,85 @@ func _run() -> void:
 
 	game.reset_game(false)
 	game.set_process(false)
+	game.discovered_recipes.clear()
+	for color_index in [0, 3, 0, 3]:
+		game._eat_bean({"x": 0, "y": 0, "color": color_index})
+	_check(game.color_history == [0, 3, 0, 3], "eaten colors are queued for sequences")
+	game._eat_bean({"x": 0, "y": 0, "color": 0})
+	_check(
+		game.boost_active
+		and is_equal_approx(
+			game.boost_deadline_ms - game.game_clock_ms, game.BOOST_DURATION_MS * 0.5,
+		),
+		"duet fires red magic at half duration",
+	)
+	_check(
+		game.golden_projectiles.size() == 1
+		and int(game.golden_projectiles[0]["life"]) == 60,
+		"duet also fires the second color's magic at half range",
+	)
+	_check(
+		game.color_history.is_empty() and game.combo_count == 0,
+		"a sequence combo consumes the history and same-color counter",
+	)
+	_check(game.discovered_recipes == ["duet:0-3"], "a new recipe is discovered")
+	game._eat_bean({"x": 0, "y": 0, "color": 3})
+	_check(
+		game.color_history == [3] and game.discovered_recipes.size() == 1,
+		"beans from a finished sequence are not reused",
+	)
+
+	game.reset_game(false)
+	game.set_process(false)
+	for color_index in [3, 3, 3, 3]:
+		game._eat_bean({"x": 0, "y": 0, "color": color_index})
+	var projectiles_before := game.golden_projectiles.size()
+	game._eat_bean({"x": 0, "y": 0, "color": 3})
+	_check(
+		game.golden_projectiles.size() == projectiles_before + 1
+		and game.color_history.is_empty(),
+		"five of a kind still fires full magic and clears the sequence",
+	)
+
+	game.reset_game(false)
+	game.set_process(false)
+	game.discovered_recipes.clear()
+	for color_index in [4, 4, 4, 2]:
+		game._eat_bean({"x": 0, "y": 0, "color": color_index})
+	var mix_score := game.score
+	game._eat_bean({"x": 0, "y": 0, "color": 2})
+	_check(
+		game.score - mix_score == 5 + DaiDaiRules.MIX_BONUS,
+		"three plus two adds its bonus",
+	)
+	_check(not game.is_raining and game.discovered_recipes == ["mix:4-2"], "mix fires only A")
+
+	game.reset_game(false)
+	game.set_process(false)
+	game.discovered_recipes.clear()
+	var regular_beans := spawner.beans.size()
+	for color_index in [4, 3, 2, 1]:
+		game._eat_bean({"x": 0, "y": 0, "color": color_index})
+	game._eat_bean({"x": 0, "y": 0, "color": 0})
+	_check(game.score == 50, "rainbow doubles the five sequence beans' score")
+	_check(
+		spawner.beans.is_empty() and game.gold_beans.size() == regular_beans,
+		"rainbow turns every bean gold",
+	)
+	game.game_clock_ms += DaiDaiRules.RAINBOW_DURATION_MS
+	game._game_update()
+	_check(
+		game.gold_beans.is_empty() and spawner.beans.size() == regular_beans,
+		"rainbow gold beans revert after ten seconds",
+	)
+	_check(
+		game.hud.recipe_book_text(game.discovered_recipes).contains("🌈")
+		and game.hud.recipe_book_text([] as Array[String]).contains("???"),
+		"recipe book reveals only discovered recipes",
+	)
+
+	game.reset_game(false)
+	game.set_process(false)
 	snake.cells.clear()
 	for x in range(24):
 		snake.cells.append(Vector2(x, 2))

@@ -43,6 +43,9 @@ var base_speed_ms := BASE_SPEED_MS
 var growth_pending := 0
 var combo_color := -1
 var combo_count := 0
+var color_history: Array[int] = []
+var history_points: Array[int] = []
+var discovered_recipes: Array[String] = []
 var boost_active := false
 var boost_multiplier := 1
 var boost_deadline_ms := 0.0
@@ -116,6 +119,7 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_on_viewport_size_changed)
 	_compute_grid()
 	hi_score = _load_hi_score()
+	discovered_recipes = _load_recipes()
 	bean_spawner.bean_landed.connect(_on_bean_landed)
 	effects.falling_bean_landed.connect(_on_falling_bean_landed)
 	hud.bind_game(self)
@@ -180,6 +184,8 @@ func reset_game(run_immediately: bool = false) -> void:
 	growth_pending = 0
 	combo_color = -1
 	combo_count = 0
+	color_history.clear()
+	history_points.clear()
 	boost_active = false
 	boost_multiplier = 1
 	boost_deadline_ms = 0.0
@@ -285,8 +291,15 @@ func _game_update() -> void:
 	for gold in gold_beans:
 		gold["life"] = int(gold["life"]) - 1
 	for i in range(gold_beans.size() - 1, -1, -1):
-		if int(gold_beans[i]["life"]) <= 0:
-			gold_beans.remove_at(i)
+		var gold := gold_beans[i]
+		if gold.has("expires_ms"):
+			if game_clock_ms < float(gold["expires_ms"]):
+				continue
+		elif int(gold["life"]) > 0:
+			continue
+		gold_beans.remove_at(i)
+		if gold.has("revert_color"):
+			_revert_gold_bean(gold)
 
 	snake.sync_visuals()
 	_sync_effect_entities()
@@ -296,21 +309,38 @@ func _game_update() -> void:
 func _eat_bean(bean: Dictionary) -> void:
 	var color_index := int(bean["color"])
 	beans_eaten += 1
-	score += DaiDaiRules.eat_score(is_raining, boost_multiplier if boost_active else 1, god_mode)
+	var points := DaiDaiRules.eat_score(
+		is_raining, boost_multiplier if boost_active else 1, god_mode,
+	)
+	score += points
 	growth_pending += 1
 	_play_audio("eat")
 	snake.play_eat(color_index)
 	_spawn_particles(Vector2(bean["x"], bean["y"]), DaiDaiRules.COLORS[color_index], 8)
 
+	color_history.append(color_index)
+	history_points.append(points)
+	while color_history.size() > DaiDaiRules.SEQUENCE_LENGTH:
+		color_history.pop_front()
+		history_points.pop_front()
 	if color_index == combo_color:
 		combo_count += 1
 	else:
 		combo_color = color_index
 		combo_count = 1
+	# Each bean feeds at most one combo: any trigger consumes both the
+	# same-color counter and the sequence history.
 	if combo_count >= DaiDaiRules.COMBO_THRESHOLD:
-		combo_color = -1
-		combo_count = 0
+		_clear_combo_progress()
 		trigger_magic(color_index)
+	else:
+		var sequence := DaiDaiRules.match_sequence(color_history)
+		if not sequence.is_empty():
+			var sequence_points := 0
+			for value in history_points:
+				sequence_points += value
+			_clear_combo_progress()
+			trigger_sequence_combo(sequence, sequence_points)
 
 	var projected_length := snake.cells.size() + growth_pending
 	if projected_length >= 20 and projected_length < SHED_LENGTH:
@@ -329,25 +359,31 @@ func _eat_bean(bean: Dictionary) -> void:
 		speed_ms = base_speed_ms
 
 
-func trigger_magic(color_index: int) -> void:
-	_play_audio("combo")
+func trigger_magic(color_index: int, strength: float = 1.0, announce: bool = true) -> void:
+	if announce:
+		_play_audio("combo")
 	match color_index:
 		0:
 			_play_audio("magic_red")
 			speed_ms = maxf(MIN_SPEED_MS, base_speed_ms - 50.0)
+			var deadline := game_clock_ms + BOOST_DURATION_MS * strength
+			if boost_active:
+				deadline = maxf(deadline, boost_deadline_ms)
 			boost_active = true
 			boost_multiplier *= 2
-			boost_deadline_ms = game_clock_ms + BOOST_DURATION_MS
+			boost_deadline_ms = deadline
 			_spawn_particles(snake.cells[0], Color(1.0, 0.27, 0.27), 15)
-			_show_effect(_t("fx.boost", {"mult": boost_multiplier}))
+			if announce:
+				_show_effect(_t("fx.boost", {"mult": boost_multiplier}))
 		1:
 			_play_audio("magic_blue")
-			_start_heavy_rain()
+			_start_heavy_rain(maxi(1, ceili(5 * strength)))
 			hud.play_rain_filter()
-			_show_effect(_t("fx.rain"))
+			if announce:
+				_show_effect(_t("fx.rain"))
 		2:
 			_play_audio("magic_green")
-			var count := mini(5, shed_skin.size())
+			var count := mini(maxi(1, ceili(5 * strength)), shed_skin.size())
 			for _i in range(count):
 				var index := rng.randi_range(0, shed_skin.size() - 1)
 				var skin := shed_skin[index]
@@ -356,22 +392,119 @@ func trigger_magic(color_index: int) -> void:
 					Vector2(skin["x"], skin["y"]),
 					rng.randi_range(0, DaiDaiRules.COLORS.size() - 1),
 				)
-			_show_effect(_t("fx.green"))
+			if announce:
+				_show_effect(_t("fx.green"))
 		3:
 			_play_audio("magic_orange")
-			_spawn_projectile()
-			_show_effect(_t("fx.gold"))
+			_spawn_projectile(maxi(1, int(120 * strength)))
+			if announce:
+				_show_effect(_t("fx.gold"))
 		4:
 			_play_audio("magic_purple")
-			var half_length := maxi(3, int(floor(snake.cells.size() / 2.0)))
-			snake.cells.resize(half_length)
-			snake.trim_colors(half_length - 1)
-			if half_length + growth_pending < 20:
+			var kept_length := maxi(
+				3, int(floor(snake.cells.size() * (1.0 - 0.5 * strength))),
+			)
+			snake.cells.resize(kept_length)
+			snake.trim_colors(kept_length - 1)
+			if kept_length + growth_pending < 20:
 				_play_audio("heartbeat_stop")
 			snake.sync_visuals()
-			_show_effect(_t("fx.halve"))
+			if announce:
+				_show_effect(_t("fx.halve"))
 	_sync_effect_entities()
 	_refresh_ui()
+
+
+## Fire a color-sequence recipe matched by DaiDaiRules.match_sequence.
+## sequence_points is what the five beans in the sequence scored.
+func trigger_sequence_combo(
+	combo: Dictionary, sequence_points: int = 0, discover: bool = true,
+) -> void:
+	var kind := String(combo.get("kind", ""))
+	var colors: Array = combo.get("colors", [])
+	var text := ""
+	_play_audio("combo")
+	match kind:
+		"rainbow":
+			_play_audio("magic_orange")
+			score += sequence_points
+			_turn_beans_gold(DaiDaiRules.RAINBOW_DURATION_MS)
+			for i in range(DaiDaiRules.COLORS.size()):
+				_spawn_particles(snake.cells[0], DaiDaiRules.COLORS[i], 6)
+			text = _t("fx.rainbow", {"bonus": sequence_points})
+		"duet":
+			trigger_magic(int(colors[0]), DaiDaiRules.SEQUENCE_STRENGTH, false)
+			trigger_magic(int(colors[1]), DaiDaiRules.SEQUENCE_STRENGTH, false)
+			text = _t(
+				"fx.duet",
+				{
+					"a": DaiDaiRules.COLOR_EMOJI[int(colors[0])],
+					"b": DaiDaiRules.COLOR_EMOJI[int(colors[1])],
+				},
+			)
+		"mix":
+			score += DaiDaiRules.MIX_BONUS
+			trigger_magic(int(colors[0]), DaiDaiRules.SEQUENCE_STRENGTH, false)
+			text = _t(
+				"fx.mix",
+				{
+					"a": DaiDaiRules.COLOR_EMOJI[int(colors[0])],
+					"bonus": DaiDaiRules.MIX_BONUS,
+				},
+			)
+		_:
+			return
+	if discover and _discover_recipe(DaiDaiRules.recipe_id(combo)):
+		text = "📖✨ " + text
+	_show_effect(text)
+	_sync_effect_entities()
+	_refresh_ui()
+
+
+func toggle_recipe_book() -> void:
+	if not paused or game_over:
+		return
+	hud.toggle_recipe_book(discovered_recipes)
+
+
+func _clear_combo_progress() -> void:
+	combo_color = -1
+	combo_count = 0
+	color_history.clear()
+	history_points.clear()
+
+
+func _turn_beans_gold(duration_ms: float) -> void:
+	var expires_ms := game_clock_ms + duration_ms
+	for i in range(bean_spawner.beans.size() - 1, -1, -1):
+		var bean := bean_spawner.remove_at(i)
+		gold_beans.append(
+			{
+				"x": bean["x"],
+				"y": bean["y"],
+				"life": GOLD_LIFE,
+				"expires_ms": expires_ms,
+				"revert_color": int(bean["color"]),
+			},
+		)
+		_spawn_particles(Vector2(bean["x"], bean["y"]), Color.GOLD, 4)
+	_play_audio("gold")
+
+
+func _revert_gold_bean(gold: Dictionary) -> void:
+	var cell := Vector2(gold["x"], gold["y"])
+	if _is_occupied(cell):
+		bean_spawner.spawn_bean()
+	else:
+		bean_spawner.add_bean(cell, int(gold["revert_color"]), false)
+
+
+func _discover_recipe(recipe_id: String) -> bool:
+	if recipe_id.is_empty() or discovered_recipes.has(recipe_id):
+		return false
+	discovered_recipes.append(recipe_id)
+	_save_recipes()
+	return true
 
 
 func activate_god_mode() -> void:
@@ -449,6 +582,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			reset_game(true)
 			get_viewport().set_input_as_handled()
 			return
+		if key_event.keycode == KEY_R and paused and not game_over:
+			toggle_recipe_book()
+			get_viewport().set_input_as_handled()
+			return
 		if key_event.keycode == KEY_SPACE:
 			if not game_over:
 				toggle_pause()
@@ -474,6 +611,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				toggle_mute()
 			JOY_BUTTON_Y:
 				cycle_language()
+			JOY_BUTTON_LEFT_SHOULDER:
+				toggle_recipe_book()
 	elif event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
 		if touch.pressed:
@@ -559,21 +698,23 @@ func _try_debug_cheat(keycode: Key) -> bool:
 		KEY_6:
 			growth_pending += 1
 			_show_effect(_t("fx.lenPlus"))
+		KEY_7:
+			trigger_sequence_combo({"kind": "rainbow", "colors": []}, 0, false)
 		_:
 			return false
 	return true
 
 
-func _start_heavy_rain() -> void:
+func _start_heavy_rain(waves: int = 5) -> void:
 	rain_generation += 1
 	var generation := rain_generation
 	is_raining = true
 	effects.start_heavy_rain()
-	_rain_bean_waves(generation)
+	_rain_bean_waves(generation, waves)
 
 
-func _rain_bean_waves(generation: int) -> void:
-	for _wave in range(5):
+func _rain_bean_waves(generation: int, waves: int = 5) -> void:
+	for _wave in range(waves):
 		await get_tree().create_timer(0.5).timeout
 		if generation != rain_generation:
 			return
@@ -586,7 +727,7 @@ func _rain_bean_waves(generation: int) -> void:
 		is_raining = false
 
 
-func _spawn_projectile() -> void:
+func _spawn_projectile(life: int = 120) -> void:
 	if snake.cells.is_empty():
 		return
 	var node := effects.create_projectile(snake.cell_to_world(snake.cells[0]))
@@ -596,7 +737,7 @@ func _spawn_projectile() -> void:
 			"z": float(snake.cells[0].y),
 			"dx": snake.direction.x * 0.4,
 			"dz": snake.direction.y * 0.4,
-			"life": 120,
+			"life": life,
 			"node": node,
 		},
 	)
@@ -898,6 +1039,7 @@ func _refresh_ui() -> void:
 			"length": snake.cells.size(),
 			"combo_color": combo_color,
 			"combo_count": combo_count,
+			"color_history": color_history,
 			"boost_active": boost_active,
 			"boost_multiplier": boost_multiplier,
 			"boost_remaining": maxf(0.0, boost_deadline_ms - game_clock_ms) / 1000.0,
@@ -944,6 +1086,26 @@ func _save_hi_score() -> void:
 	var config := ConfigFile.new()
 	config.load("user://settings.cfg")
 	config.set_value("game", "hi_score", hi_score)
+	config.save("user://settings.cfg")
+
+
+func _load_recipes() -> Array[String]:
+	var result: Array[String] = []
+	var config := ConfigFile.new()
+	if config.load("user://settings.cfg") != OK:
+		return result
+	for recipe_id in config.get_value("recipes", "discovered", []):
+		if recipe_id is String and not result.has(recipe_id):
+			result.append(recipe_id)
+	return result
+
+
+func _save_recipes() -> void:
+	if OS.get_environment("DAIDAI_TEST") == "1":
+		return
+	var config := ConfigFile.new()
+	config.load("user://settings.cfg")
+	config.set_value("recipes", "discovered", Array(discovered_recipes))
 	config.save("user://settings.cfg")
 
 
