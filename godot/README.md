@@ -10,7 +10,7 @@
 - Gold beans, falling beans, random sky drops, particles, ripples, rain, boost expiry, god mode, `daidai` meteor shower, Konami code, and heart-sequence tribute
 - Distinct animated head/body visuals with eyes, blinking, bean gaze, hands, toss/chew animation, death eyes, boost tint, and rainbow god mode
 - Advanced native 3D pond with smooth terrain, organic animated caustics with drifting sun pools, a sun-glinting wave surface, instanced shaded ripples and rain-splash rings, refraction, depth fog, filmic grading with glow, curved ribbon-grass clusters, floating long leaves, notched pond leaves, flower buds, pebbles, rim-lit wobbling bubbles, bean bubble trails, drifting suspended particles, and underwater color grading
-- Keyboard, swipe/tap, Xbox/PlayStation gamepad controls and glyphs, responsive HUD, pause/restart/mute/language controls
+- Keyboard, mouse, swipe/tap, Xbox/PlayStation gamepad controls and glyphs, responsive HUD, pause/restart/mute/language controls
 - All 13 web locales with the same fallback and placeholder rules
 - Original music and sound effects, with persisted mute state
 
@@ -55,6 +55,7 @@ godot/
 Controls are consistent across targets:
 
 - Keyboard: arrows/WASD steer, including diagonals; Space pauses; Enter restarts
+- Mouse: hold the left button to start and steer toward the cursor through 360°; release to keep the current heading. Keyboard/gamepad direction input takes priority. Use Space to resume a mid-game pause.
 - Touch: tap or swipe starts; swipes steer freely through 360°; on-screen buttons pause, mute, and change language
 - Gamepad: left stick steers freely through 360°, D-pad supports eight directions; A/Cross or Start pauses; B/Circle or Back restarts; X/Square mutes; Y/Triangle opens languages
 
