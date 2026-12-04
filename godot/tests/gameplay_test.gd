@@ -340,6 +340,7 @@ func _run() -> void:
 	_check(not game.has_started and game.paused, "switching mid-run returns to the start screen")
 	game.set_process(false)
 	_check(game.lives == DaiDaiGame.START_LIVES, "normal mode starts with three lives")
+	_test_mode_records_are_isolated(game)
 
 	game.reset_game(false)
 	game.set_process(false)
@@ -440,6 +441,48 @@ func _run() -> void:
 		for failure in failures:
 			push_error(failure)
 		quit(1)
+
+
+func _test_mode_records_are_isolated(game: DaiDaiGame) -> void:
+	var settings_path := "user://test_mode_records.cfg"
+	var absolute_path := ProjectSettings.globalize_path(settings_path)
+	var previous_path := game.settings_path
+	DirAccess.remove_absolute(absolute_path)
+	var records := ConfigFile.new()
+	records.set_value("game", "hi_score", 100)
+	records.set_value("game", "hi_score_hard", 200)
+	records.set_value("game", "hi_score_daidai", 300)
+	records.save(settings_path)
+	game.settings_path = settings_path
+
+	game.set_mode(DaiDaiGame.MODE_DAIDAI)
+	game.set_process(false)
+	_check(game.hi_score == 300, "daidai mode loads its own record")
+	game.set_paused(false)
+	game.set_paused(true)
+	# Raise the score after pausing so the record is saved by the mode switch itself.
+	game.score = 450
+	game.cycle_mode()
+	game.set_process(false)
+	_check(game.mode == DaiDaiGame.MODE_NORMAL, "paused daidai run cycles to normal mode")
+	_check(game.hi_score == 100, "normal mode loads its own record after switching")
+	var saved := ConfigFile.new()
+	saved.load(settings_path)
+	_check(
+		int(saved.get_value("game", "hi_score_daidai", 0)) == 450,
+		"switching mode saves the outgoing daidai record",
+	)
+	_check(int(saved.get_value("game", "hi_score", 0)) == 100, "switching mode keeps the normal record")
+	_check(int(saved.get_value("game", "hi_score_hard", 0)) == 200, "switching mode keeps the hard record")
+	_check(str(saved.get_value("game", "mode", "")) == DaiDaiGame.MODE_NORMAL, "switching mode saves the mode")
+	game.cycle_mode()
+	game.set_process(false)
+	_check(game.hi_score == 200, "hard mode loads its own record")
+
+	game.settings_path = previous_path
+	DirAccess.remove_absolute(absolute_path)
+	game.set_mode(DaiDaiGame.MODE_NORMAL)
+	game.set_process(false)
 
 
 func _test_analog_movement(game: DaiDaiGame) -> void:

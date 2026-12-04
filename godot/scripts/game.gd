@@ -31,6 +31,7 @@ const MODE_NORMAL := "normal"
 const MODE_HARD := "hard"
 const MODES: Array[String] = [MODE_NORMAL, MODE_HARD, MODE_DAIDAI]
 const MODE_LIVES := {MODE_DAIDAI: 1, MODE_NORMAL: START_LIVES, MODE_HARD: 1}
+const DEFAULT_SETTINGS_PATH := "user://settings.cfg"
 
 @onready var snake: DaiDaiSnake = $Snake
 @onready var bean_spawner: DaiDaiBeanSpawner = $BeanSpawner
@@ -49,6 +50,7 @@ var game_over := false
 var has_started := false
 var god_mode := false
 var mode := MODE_NORMAL
+var settings_path := DEFAULT_SETTINGS_PATH
 var lives := START_LIVES
 var invincible_until_ms := 0.0
 var game_accumulator_ms := 0.0
@@ -1063,7 +1065,7 @@ func _hi_score_key() -> String:
 
 func _load_hi_score() -> int:
 	var config := ConfigFile.new()
-	if config.load("user://settings.cfg") != OK:
+	if config.load(settings_path) != OK:
 		return 0
 	return maxi(0, int(config.get_value("game", _hi_score_key(), 0)))
 
@@ -1080,19 +1082,19 @@ func _record_hi_score() -> void:
 
 func _load_mode() -> String:
 	var config := ConfigFile.new()
-	if config.load("user://settings.cfg") != OK:
+	if config.load(settings_path) != OK:
 		return MODE_NORMAL
 	var saved := str(config.get_value("game", "mode", MODE_NORMAL))
 	return saved if MODES.has(saved) else MODE_NORMAL
 
 
 func _save_setting(key: String, value: Variant) -> void:
-	if OS.get_environment("DAIDAI_TEST") == "1":
+	if OS.get_environment("DAIDAI_TEST") == "1" and settings_path == DEFAULT_SETTINGS_PATH:
 		return
 	var config := ConfigFile.new()
-	config.load("user://settings.cfg")
+	config.load(settings_path)
 	config.set_value("game", key, value)
-	config.save("user://settings.cfg")
+	config.save(settings_path)
 
 
 func _notification(what: int) -> void:
