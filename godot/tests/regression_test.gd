@@ -96,6 +96,7 @@ func _test_neck_swept_collision(game: DaiDaiGame) -> void:
 		var turn := Vector2.RIGHT.rotated(deg_to_rad(angle))
 		game._steer(turn)
 		_check(snake.next_direction.is_equal_approx(turn), "a 120-degree turn is permitted")
+		game.lives = 1
 		game._game_update()
 		_check(game.game_over, "a 120-degree turn collides with the neck along the swept path")
 		_check(snake.cells[0] == Vector2(5, 5), "a neck collision does not advance the head")

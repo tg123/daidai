@@ -212,8 +212,86 @@ func _run() -> void:
 	]
 	snake.direction = Vector2.RIGHT
 	snake.next_direction = snake.direction
+	game.lives = 1
 	game._game_update()
 	_check(game.game_over, "moving into the body ends the game")
+
+	game.reset_game(false)
+	game.set_process(false)
+	_check(game.lives == DaiDaiGame.START_LIVES, "reset restores starting lives")
+	snake.cells = [
+		Vector2(5, 5),
+		Vector2(6, 5),
+		Vector2(6, 6),
+		Vector2(5, 6),
+		Vector2(4, 6),
+	]
+	snake.direction = Vector2.RIGHT
+	snake.next_direction = snake.direction
+	game._game_update()
+	_check(not game.game_over, "a hit with spare lives does not end the game")
+	_check(game.lives == DaiDaiGame.START_LIVES - 1, "a hit costs one life")
+	_check(game.is_invincible(), "a hit grants temporary invincibility")
+	var lives_after_hit := game.lives
+	snake.cells = [
+		snake.cells[0],
+		snake.cells[0] + Vector2.RIGHT,
+		snake.cells[0] + Vector2(1, 1),
+		snake.cells[0] + Vector2(0, 1),
+		snake.cells[0] + Vector2(-1, 1),
+	]
+	snake.direction = Vector2.RIGHT
+	snake.next_direction = snake.direction
+	game._game_update()
+	_check(game.lives == lives_after_hit, "invincibility passes through the body for free")
+	game.game_clock_ms = game.invincible_until_ms
+	_check(not game.is_invincible(), "invincibility expires")
+	snake.cells = [
+		snake.cells[0],
+		snake.cells[0] + Vector2.RIGHT,
+		snake.cells[0] + Vector2(1, 1),
+		snake.cells[0] + Vector2(0, 1),
+		snake.cells[0] + Vector2(-1, 1),
+	]
+	snake.direction = Vector2.RIGHT
+	snake.next_direction = snake.direction
+	game._game_update()
+	_check(game.lives == lives_after_hit - 1, "hits after invincibility cost a life again")
+
+	game.reset_game(false)
+	game.set_process(false)
+	while not spawner.beans.is_empty():
+		spawner.remove_at(0)
+	game.lives = 1
+	_check(game.spawn_mushroom(), "a 1UP mushroom spawns on a free cell")
+	_check(not game.spawn_mushroom(), "only one mushroom is on the board at a time")
+	game.mushrooms[0]["x"] = snake.cells[0].x + snake.direction.x
+	game.mushrooms[0]["y"] = snake.cells[0].y + snake.direction.y
+	game._game_update()
+	_check(game.mushrooms.is_empty(), "eating the mushroom removes it")
+	_check(game.lives == 2, "the mushroom grants an extra life")
+	game.lives = DaiDaiGame.MAX_LIVES
+	var score_before_full := game.score
+	game.spawn_mushroom()
+	game.mushrooms[0]["x"] = snake.cells[0].x + snake.direction.x
+	game.mushrooms[0]["y"] = snake.cells[0].y + snake.direction.y
+	game._game_update()
+	_check(game.lives == DaiDaiGame.MAX_LIVES, "lives are capped")
+	_check(
+		game.score == score_before_full + DaiDaiGame.MUSHROOM_FULL_LIVES_SCORE,
+		"a mushroom at full lives awards bonus score",
+	)
+	game.spawn_mushroom()
+	game.mushrooms[0]["life"] = 1
+	game.mushrooms[0]["x"] = snake.cells[0].x - snake.direction.x * 3.0
+	game.mushrooms[0]["y"] = snake.cells[0].y + 5.0
+	game._game_update()
+	_check(game.mushrooms.is_empty(), "uncollected mushrooms expire")
+	game.reset_game(false)
+	game.set_process(false)
+	game.beans_eaten = DaiDaiGame.MUSHROOM_EVERY_BEANS - 1
+	game._eat_bean({"x": 0.0, "y": 0.0, "color": 0})
+	_check(game.mushrooms.size() == 1, "eating enough beans spawns a 1UP mushroom")
 
 	game.reset_game(false)
 	game.set_process(false)
@@ -238,6 +316,7 @@ func _run() -> void:
 		game.rows,
 	)
 	game.shed_skin = [{"x": skin_target.x, "y": skin_target.y, "life": 100}]
+	game.lives = 1
 	game._game_update()
 	_check(game.game_over, "moving into shed skin ends the game")
 
@@ -426,6 +505,7 @@ func _test_analog_movement(game: DaiDaiGame) -> void:
 
 	var skin_position := snake.cells[0] + heading * 0.5
 	game.shed_skin = [{"x": skin_position.x, "y": skin_position.y, "life": 600}]
+	game.lives = 1
 	game._game_update()
 	_check(game.game_over, "swept movement collides with fractional shed skin")
 
@@ -448,6 +528,7 @@ func _test_analog_movement(game: DaiDaiGame) -> void:
 	var crossing := Vector2(5, 5) + heading * 0.5 + heading.orthogonal() * 0.8
 	snake.cells = [Vector2(5, 5), Vector2(4, 5), crossing, Vector2(3, 3), Vector2(2, 3)]
 	snake.next_direction = heading
+	game.lives = 1
 	game._game_update()
 	_check(game.game_over, "swept movement detects body contact between fractional endpoints")
 

@@ -31,6 +31,7 @@ var hi_label: Label
 var score_label: Label
 var timer_label: Label
 var length_label: Label
+var lives_label: Label
 var combo_label: Label
 var boost_label: Label
 var top_panel: PanelContainer
@@ -108,6 +109,7 @@ func update_state(state: Dictionary) -> void:
 	var elapsed := int(state["elapsed_seconds"])
 	timer_label.text = "⏱️  %02d:%02d" % [elapsed / 60, elapsed % 60]
 	length_label.text = "📏  %d" % int(state["length"])
+	lives_label.text = "❤️ ×%d" % int(state.get("lives", 0))
 	var color_index := int(state["combo_color"])
 	var count := int(state["combo_count"])
 	combo_label.text = "● ×%d" % count if count > 0 else ""
@@ -251,10 +253,14 @@ func _build_hud() -> void:
 	score_label = _info_label()
 	timer_label = _info_label()
 	length_label = _info_label()
+	lives_label = _info_label()
+	lives_label.add_theme_color_override("font_color", Color8(255, 110, 130))
 	combo_label = _info_label()
 	boost_label = _info_label()
 	boost_label.add_theme_color_override("font_color", Color8(255, 102, 68))
-	for label in [hi_label, score_label, timer_label, length_label, combo_label, boost_label]:
+	for label in [
+		hi_label, score_label, timer_label, lives_label, length_label, combo_label, boost_label,
+	]:
 		info_container.add_child(label)
 
 	github_button = Button.new()
@@ -595,7 +601,9 @@ func _apply_responsive_layout() -> void:
 	utility_container.position = Vector2(width - 58.0, 54.0)
 	language_menu.position = Vector2(width - 260.0, 54.0)
 	hi_label.visible = not mobile
-	for label in [hi_label, score_label, timer_label, length_label, combo_label, boost_label]:
+	for label in [
+		hi_label, score_label, timer_label, lives_label, length_label, combo_label, boost_label,
+	]:
 		if label != null:
 			label.add_theme_font_size_override("font_size", font_size)
 	if message_label != null:
