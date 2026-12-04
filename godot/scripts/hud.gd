@@ -682,25 +682,55 @@ func _layout_center_overlay() -> void:
 	var bottom_limit := instructions.position.y - 8.0
 	var show_restart := restart_button.visible
 	var show_mode := mode_button.visible
+	var available_width := width - 24.0
 	var restart_size := RESTART_SIZE
 	var mode_size := MODE_SIZE
+	var restart_natural := Vector2.ZERO
+	var mode_natural := Vector2.ZERO
+	if show_restart:
+		restart_natural = _single_line_button_size(restart_button)
+		restart_size = _fit_overlay_button(
+			restart_button, RESTART_SIZE, restart_natural, available_width
+		)
+	if show_mode:
+		mode_natural = _single_line_button_size(mode_button)
+		mode_size = _fit_overlay_button(mode_button, MODE_SIZE, mode_natural, available_width)
 	var side_by_side := false
 	var buttons_height := 0.0
 	if show_restart and show_mode:
-		buttons_height = RESTART_SIZE.y + OVERLAY_GAP + MODE_SIZE.y
-		side_by_side = preferred_top + buttons_height > bottom_limit
-		if side_by_side:
+		buttons_height = restart_size.y + OVERLAY_GAP + mode_size.y
+		if preferred_top + buttons_height > bottom_limit:
 			var row_scale := minf(
 				1.0,
-				(width - 24.0 - OVERLAY_GAP) / (RESTART_SIZE.x + MODE_SIZE.x),
+				(available_width - OVERLAY_GAP) / (RESTART_SIZE.x + MODE_SIZE.x),
 			)
-			restart_size.x *= row_scale
-			mode_size.x *= row_scale
-			buttons_height = RESTART_SIZE.y
+			var row_restart := Vector2(
+				maxf(RESTART_SIZE.x * row_scale, restart_natural.x),
+				maxf(RESTART_SIZE.y, restart_natural.y),
+			)
+			var row_mode := _fit_overlay_button(
+				mode_button,
+				Vector2(MODE_SIZE.x * row_scale, MODE_SIZE.y),
+				_single_line_button_size(mode_button),
+				available_width - OVERLAY_GAP - row_restart.x,
+			)
+			# Share a row only when the mode label fits beside restart without growing it.
+			side_by_side = (
+				row_restart.x + OVERLAY_GAP + row_mode.x <= available_width
+				and row_mode.y <= row_restart.y
+			)
+			if side_by_side:
+				restart_size = row_restart
+				mode_size = row_mode
+				buttons_height = row_restart.y
+			else:
+				mode_size = _fit_overlay_button(
+					mode_button, MODE_SIZE, _single_line_button_size(mode_button), available_width
+				)
 	elif show_restart:
-		buttons_height = RESTART_SIZE.y
+		buttons_height = restart_size.y
 	elif show_mode:
-		buttons_height = MODE_SIZE.y
+		buttons_height = mode_size.y
 	var buttons_top := maxf(
 		TOP_BAR_HEIGHT + 4.0,
 		minf(preferred_top, bottom_limit - buttons_height),
@@ -710,10 +740,13 @@ func _layout_center_overlay() -> void:
 	if side_by_side:
 		var row_width := restart_button.size.x + OVERLAY_GAP + mode_button.size.x
 		var row_left := (width - row_width) / 2.0
-		restart_button.position = Vector2(row_left, buttons_top)
+		restart_button.position = Vector2(
+			row_left,
+			buttons_top + (buttons_height - restart_button.size.y) / 2.0,
+		)
 		mode_button.position = Vector2(
 			row_left + restart_button.size.x + OVERLAY_GAP,
-			buttons_top + (restart_button.size.y - mode_button.size.y) / 2.0,
+			buttons_top + (buttons_height - mode_button.size.y) / 2.0,
 		)
 	else:
 		restart_button.position = Vector2((width - restart_button.size.x) / 2.0, buttons_top)
@@ -725,6 +758,49 @@ func _layout_center_overlay() -> void:
 	var message_top := maxf(TOP_BAR_HEIGHT + 4.0, message_bottom - 180.0)
 	message_label.position.y = message_top
 	message_label.size.y = message_bottom - message_top
+
+
+# Restores a button's label to one line and returns the size Godot requires for it.
+func _single_line_button_size(button: Button) -> Vector2:
+	button.text = button.text.replace("\n", " ")
+	return button.get_combined_minimum_size()
+
+
+# Sizes an overlay button to its preferred size within max_width; a label that does not
+# fit on one line is wrapped at spaces so the button grows taller instead of wider.
+func _fit_overlay_button(
+	button: Button,
+	preferred: Vector2,
+	natural: Vector2,
+	max_width: float,
+) -> Vector2:
+	var required := natural
+	if natural.x > max_width:
+		var font := button.get_theme_font("font")
+		var font_size := button.get_theme_font_size("font_size")
+		var padding := (
+			natural.x
+			- font.get_string_size(button.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		)
+		var lines := PackedStringArray()
+		var current := ""
+		for word in button.text.split(" "):
+			var candidate := word if current.is_empty() else current + " " + word
+			var line_width := font.get_string_size(
+				candidate, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size
+			).x
+			if current.is_empty() or word.is_empty() or line_width + padding <= max_width:
+				current = candidate
+			else:
+				lines.append(current)
+				current = word
+		lines.append(current)
+		button.text = "\n".join(lines)
+		required = button.get_combined_minimum_size()
+	return Vector2(
+		minf(maxf(preferred.x, required.x), maxf(max_width, required.x)),
+		maxf(preferred.y, required.y),
+	)
 
 
 func _resize_ui_root() -> void:

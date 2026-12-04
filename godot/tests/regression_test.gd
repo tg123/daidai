@@ -32,7 +32,7 @@ func _run() -> void:
 	_test_touch_start_guard(game)
 	_test_game_over_pause_guard(game)
 	_test_tribute_sequence(game)
-	_test_short_screen_overlay(game)
+	await _test_short_screen_overlay(game)
 	_test_web_distribution_contract()
 
 	game.free()
@@ -253,8 +253,53 @@ func _test_short_screen_overlay(game: DaiDaiGame) -> void:
 					and mode_rect.position == Vector2(490, 520),
 					"normal screens keep the stacked restart and mode layout",
 				)
+	await _test_narrow_portrait_overlay(game)
 	hud._on_viewport_size_changed()
 	game._refresh_ui()
+
+
+func _test_narrow_portrait_overlay(game: DaiDaiGame) -> void:
+	var hud := game.hud
+	var previous_locale := hud.i18n.get_locale()
+	game.set_mode(DaiDaiGame.MODE_DAIDAI)
+	game.set_process(false)
+	for locale in ["ru-ru", "pl-pl", "it-it"]:
+		hud.set_locale(locale)
+		for screen in [Vector2(320, 568), Vector2(320, 640), Vector2(360, 640), Vector2(568, 320)]:
+			hud.ui_root.size = screen
+			hud._apply_responsive_layout()
+			for show_restart in [true, false]:
+				game.paused = true
+				game.game_over = show_restart
+				game._refresh_ui()
+				await process_frame
+				var bounds := Rect2(Vector2.ZERO, screen)
+				var legend_rect := hud.instructions.get_rect()
+				var label := "%s %dx%d restart=%s" % [locale, screen.x, screen.y, show_restart]
+				var buttons: Array[Button] = [hud.mode_button]
+				if show_restart:
+					buttons.append(hud.restart_button)
+				for button in buttons:
+					var rect := button.get_rect()
+					var minimum := button.get_combined_minimum_size()
+					_check(button.visible, "%s: %s is shown" % [label, button.name])
+					_check(
+						rect.size.x >= minimum.x and rect.size.y >= minimum.y,
+						"%s: %s keeps its minimum size" % [label, button.name],
+					)
+					_check(bounds.encloses(rect), "%s: %s stays on screen" % [label, button.name])
+					_check(
+						not rect.intersects(legend_rect),
+						"%s: %s clears the instructions" % [label, button.name],
+					)
+				if show_restart:
+					_check(
+						not hud.restart_button.get_rect().intersects(hud.mode_button.get_rect()),
+						"%s: restart and mode selector do not overlap" % label,
+					)
+	game.set_mode(DaiDaiGame.MODE_NORMAL)
+	game.set_process(false)
+	hud.set_locale(previous_locale)
 
 
 func _test_web_distribution_contract() -> void:
