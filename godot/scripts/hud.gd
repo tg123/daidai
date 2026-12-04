@@ -39,6 +39,7 @@ var info_container: HBoxContainer
 var message_label: Label
 var effect_label: Label
 var restart_button: Button
+var mode_button: Button
 var pause_button: Button
 var mute_button: Button
 var language_button: Button
@@ -68,6 +69,7 @@ func _ready() -> void:
 func bind_game(value: Node) -> void:
 	game = value
 	restart_button.pressed.connect(func() -> void: game.call("reset_game", true))
+	mode_button.pressed.connect(func() -> void: game.call("cycle_mode"))
 	pause_button.pressed.connect(func() -> void: game.call("toggle_pause"))
 	mute_button.pressed.connect(func() -> void: game.call("toggle_mute"))
 	language_button.pressed.connect(func() -> void: game.call("cycle_language"))
@@ -109,7 +111,8 @@ func update_state(state: Dictionary) -> void:
 	var elapsed := int(state["elapsed_seconds"])
 	timer_label.text = "⏱️  %02d:%02d" % [elapsed / 60, elapsed % 60]
 	length_label.text = "📏  %d" % int(state["length"])
-	lives_label.text = "❤️ ×%d" % int(state.get("lives", 0))
+	var lives := int(state.get("lives", 0))
+	lives_label.text = "❤️ ∞" if lives < 0 else "❤️ ×%d" % lives
 	var color_index := int(state["combo_color"])
 	var count := int(state["combo_count"])
 	combo_label.text = "● ×%d" % count if count > 0 else ""
@@ -125,6 +128,12 @@ func update_state(state: Dictionary) -> void:
 	var is_paused := bool(state["paused"])
 	var is_game_over := bool(state["game_over"])
 	restart_button.visible = is_game_over
+	mode_button.visible = bool(state.get("mode_selectable", false)) and (is_paused or is_game_over)
+	if mode_button.visible:
+		var mode_text := translate("mode." + str(state.get("mode", "normal")))
+		var shortcut := _gamepad_glyph("LB") if _has_gamepad() else "M"
+		mode_button.text = "%s ⇄  %s" % [shortcut, mode_text]
+		_position_mode_button()
 	instructions.visible = is_paused or is_game_over
 	var visibility := _utility_visibility(
 		is_paused,
@@ -337,6 +346,28 @@ func _build_hud() -> void:
 	restart_button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	restart_button.visible = false
 	ui_root.add_child(restart_button)
+
+	mode_button = Button.new()
+	mode_button.name = "ModeToggle"
+	mode_button.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	mode_button.size = Vector2(300.0, 44.0)
+	mode_button.focus_mode = Control.FOCUS_NONE
+	mode_button.add_theme_font_size_override("font_size", 16)
+	mode_button.add_theme_stylebox_override(
+		"normal",
+		_round_style(Color(0.1, 0.42, 0.37, 0.94), 22, Color(0.82, 1.0, 0.94, 0.9), 2),
+	)
+	mode_button.add_theme_stylebox_override(
+		"hover",
+		_round_style(Color(0.16, 0.55, 0.47, 0.98), 22, Color(0.9, 1.0, 0.97, 1.0), 2),
+	)
+	mode_button.add_theme_stylebox_override(
+		"pressed",
+		_round_style(Color(0.06, 0.28, 0.25, 0.98), 22, Color(0.72, 1.0, 0.9, 0.95), 2),
+	)
+	mode_button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	mode_button.visible = false
+	ui_root.add_child(mode_button)
 
 	instructions = Label.new()
 	instructions.name = "Instructions"
@@ -623,6 +654,7 @@ func _apply_responsive_layout() -> void:
 			(width - restart_button.size.x) / 2.0,
 			viewport_size.y / 2.0 + 90.0,
 		)
+	_position_mode_button()
 	if instructions != null:
 		instructions.add_theme_font_size_override("font_size", 10 if mobile else 12)
 		var legend_width := minf(820.0, width - 16.0)
@@ -639,6 +671,16 @@ func _apply_responsive_layout() -> void:
 func _on_viewport_size_changed() -> void:
 	_resize_ui_root()
 	_apply_responsive_layout()
+
+
+func _position_mode_button() -> void:
+	if mode_button == null or ui_root == null:
+		return
+	var offset := 160.0 if restart_button != null and restart_button.visible else 90.0
+	mode_button.position = Vector2(
+		(ui_root.size.x - mode_button.size.x) / 2.0,
+		ui_root.size.y / 2.0 + offset,
+	)
 
 
 func _resize_ui_root() -> void:
@@ -683,6 +725,7 @@ func _release_control_focus() -> void:
 		or focus_owner == mute_button
 		or focus_owner == language_button
 		or focus_owner == restart_button
+		or focus_owner == mode_button
 		or language_menu.is_ancestor_of(focus_owner)
 	):
 		focus_owner.release_focus()
@@ -704,5 +747,5 @@ func _gamepad_glyph(button: String) -> String:
 		or "054c" in name
 	)
 	if is_playstation:
-		return {"A": "✕", "B": "◯", "X": "☐", "Y": "△"}.get(button, button)
+		return {"A": "✕", "B": "◯", "X": "☐", "Y": "△", "LB": "L1"}.get(button, button)
 	return {"A": "Ⓐ", "B": "Ⓑ", "X": "Ⓧ", "Y": "Ⓨ"}.get(button, button)

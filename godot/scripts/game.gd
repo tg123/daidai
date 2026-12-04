@@ -26,6 +26,11 @@ const HIT_BLINK_MS := 120.0
 const MUSHROOM_EVERY_BEANS := 20
 const MUSHROOM_LIFE := 300
 const MUSHROOM_FULL_LIVES_SCORE := 50
+const MODE_DAIDAI := "daidai"
+const MODE_NORMAL := "normal"
+const MODE_HARD := "hard"
+const MODES: Array[String] = [MODE_NORMAL, MODE_HARD, MODE_DAIDAI]
+const MODE_LIVES := {MODE_DAIDAI: 1, MODE_NORMAL: START_LIVES, MODE_HARD: 1}
 
 @onready var snake: DaiDaiSnake = $Snake
 @onready var bean_spawner: DaiDaiBeanSpawner = $BeanSpawner
@@ -42,6 +47,7 @@ var paused := true
 var game_over := false
 var has_started := false
 var god_mode := false
+var mode := MODE_NORMAL
 var lives := START_LIVES
 var invincible_until_ms := 0.0
 var game_accumulator_ms := 0.0
@@ -125,6 +131,7 @@ func _ready() -> void:
 	viewport_baseline = get_viewport().get_visible_rect().size
 	get_viewport().size_changed.connect(_on_viewport_size_changed)
 	_compute_grid()
+	mode = _load_mode()
 	hi_score = _load_hi_score()
 	bean_spawner.bean_landed.connect(_on_bean_landed)
 	effects.falling_bean_landed.connect(_on_falling_bean_landed)
@@ -182,7 +189,7 @@ func reset_game(run_immediately: bool = false) -> void:
 	paused = not run_immediately
 	has_started = run_immediately
 	god_mode = false
-	lives = START_LIVES
+	lives = int(MODE_LIVES[mode])
 	invincible_until_ms = 0.0
 	snake.visible = true
 	game_accumulator_ms = 0.0
@@ -275,7 +282,8 @@ func _game_update() -> void:
 			shed_skin, previous_head, head, DaiDaiSnake.HEAD_RADIUS + DaiDaiSnake.BODY_RADIUS,
 		) >= 0
 	):
-		lives -= 1
+		if mode != MODE_DAIDAI:
+			lives -= 1
 		if lives <= 0:
 			_finish_game()
 			return
@@ -492,6 +500,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			reset_game(true)
 			get_viewport().set_input_as_handled()
 			return
+		if key_event.keycode == KEY_M and can_change_mode():
+			cycle_mode()
+			get_viewport().set_input_as_handled()
+			return
 		if key_event.keycode == KEY_SPACE:
 			if not game_over:
 				toggle_pause()
@@ -517,6 +529,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				toggle_mute()
 			JOY_BUTTON_Y:
 				cycle_language()
+			JOY_BUTTON_LEFT_SHOULDER:
+				if can_change_mode():
+					cycle_mode()
 	elif event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
 		if touch.pressed:
@@ -730,11 +745,34 @@ func _lose_life(at: Vector2) -> void:
 	combo_count = 0
 	_play_audio("hit")
 	_spawn_particles(at, Color(1.0, 0.27, 0.4), 15)
-	_show_effect(_t("fx.hit", {"lives": lives}))
+	if mode == MODE_DAIDAI:
+		_show_effect(_t("fx.daidaiHit"))
+	else:
+		_show_effect(_t("fx.hit", {"lives": lives}))
+
+
+func can_change_mode() -> bool:
+	return not has_started or game_over
+
+
+func cycle_mode() -> void:
+	if not can_change_mode():
+		_show_effect(_t("hint.modeLocked"))
+		return
+	set_mode(MODES[(MODES.find(mode) + 1) % MODES.size()])
+
+
+func set_mode(value: String) -> void:
+	if not MODES.has(value):
+		return
+	mode = value
+	_save_setting("mode", mode)
+	reset_game(false)
+	_show_effect(_t("mode." + mode))
 
 
 func spawn_mushroom() -> bool:
-	if not mushrooms.is_empty():
+	if mode != MODE_NORMAL or not mushrooms.is_empty():
 		return false
 	var cell := _find_free_cell(50)
 	if cell.x < 0:
@@ -974,7 +1012,9 @@ func _refresh_ui() -> void:
 			"hi_score": hi_score,
 			"elapsed_seconds": elapsed_seconds,
 			"length": snake.cells.size(),
-			"lives": lives,
+			"lives": -1 if mode == MODE_DAIDAI else lives,
+			"mode": mode,
+			"mode_selectable": can_change_mode(),
 			"combo_color": combo_color,
 			"combo_count": combo_count,
 			"boost_active": boost_active,
@@ -1012,17 +1052,35 @@ func _sync_web_e2e_state() -> void:
 	)
 
 
+func _hi_score_key() -> String:
+	return "hi_score" if mode == MODE_NORMAL else "hi_score_" + mode
+
+
 func _load_hi_score() -> int:
 	var config := ConfigFile.new()
 	if config.load("user://settings.cfg") != OK:
 		return 0
-	return maxi(0, int(config.get_value("game", "hi_score", 0)))
+	return maxi(0, int(config.get_value("game", _hi_score_key(), 0)))
 
 
 func _save_hi_score() -> void:
+	_save_setting(_hi_score_key(), hi_score)
+
+
+func _load_mode() -> String:
+	var config := ConfigFile.new()
+	if config.load("user://settings.cfg") != OK:
+		return MODE_NORMAL
+	var saved := str(config.get_value("game", "mode", MODE_NORMAL))
+	return saved if MODES.has(saved) else MODE_NORMAL
+
+
+func _save_setting(key: String, value: Variant) -> void:
+	if OS.get_environment("DAIDAI_TEST") == "1" and key == "mode":
+		return
 	var config := ConfigFile.new()
 	config.load("user://settings.cfg")
-	config.set_value("game", "hi_score", hi_score)
+	config.set_value("game", key, value)
 	config.save("user://settings.cfg")
 
 

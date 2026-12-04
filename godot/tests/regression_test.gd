@@ -20,6 +20,7 @@ func _run() -> void:
 	await process_frame
 	game.set_process(false)
 	game.audio.set_muted(true)
+	game.set_mode(DaiDaiGame.MODE_NORMAL)
 	_check(not game.web_e2e_enabled, "native and production runs do not expose Web E2E state")
 
 	_test_locale_titles(game)

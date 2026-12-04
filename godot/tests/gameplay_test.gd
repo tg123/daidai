@@ -22,6 +22,7 @@ func _run() -> void:
 	var game := main as DaiDaiGame
 	game.set_process(false)
 	(game.audio as DaiDaiAudio).set_muted(true)
+	game.set_mode(DaiDaiGame.MODE_NORMAL)
 	var snake := game.snake
 	var spawner := game.bean_spawner
 
@@ -292,6 +293,45 @@ func _run() -> void:
 	game.beans_eaten = DaiDaiGame.MUSHROOM_EVERY_BEANS - 1
 	game._eat_bean({"x": 0.0, "y": 0.0, "color": 0})
 	_check(game.mushrooms.size() == 1, "eating enough beans spawns a 1UP mushroom")
+
+	game.set_mode(DaiDaiGame.MODE_HARD)
+	game.set_process(false)
+	_check(game.lives == 1, "hard mode starts with one life")
+	_check(not game.spawn_mushroom(), "hard mode never spawns 1UP mushrooms")
+	snake.cells = [
+		Vector2(5, 5),
+		Vector2(6, 5),
+		Vector2(6, 6),
+		Vector2(5, 6),
+		Vector2(4, 6),
+	]
+	snake.direction = Vector2.RIGHT
+	snake.next_direction = snake.direction
+	game._game_update()
+	_check(game.game_over, "hard mode ends on the first hit")
+	game.cycle_mode()
+	_check(game.mode == DaiDaiGame.MODE_DAIDAI, "mode can be cycled after game over")
+	game.set_process(false)
+	_check(not game.game_over and not game.has_started, "switching mode starts a fresh run")
+	game.set_paused(false)
+	for _i in range(3):
+		snake.cells = [
+			snake.cells[0],
+			snake.cells[0] + Vector2.RIGHT,
+			snake.cells[0] + Vector2(1, 1),
+			snake.cells[0] + Vector2(0, 1),
+			snake.cells[0] + Vector2(-1, 1),
+		]
+		snake.direction = Vector2.RIGHT
+		snake.next_direction = snake.direction
+		game.game_clock_ms = game.invincible_until_ms
+		game._game_update()
+	_check(not game.game_over, "daidai mode never runs out of lives")
+	game.cycle_mode()
+	_check(game.mode == DaiDaiGame.MODE_DAIDAI, "mode is locked during a run")
+	game.set_mode(DaiDaiGame.MODE_NORMAL)
+	game.set_process(false)
+	_check(game.lives == DaiDaiGame.START_LIVES, "normal mode starts with three lives")
 
 	game.reset_game(false)
 	game.set_process(false)
