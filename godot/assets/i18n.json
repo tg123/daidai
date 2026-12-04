@@ -39,6 +39,9 @@
 	"fx.halve": "💜 长度减半！",
 	"fx.godmode": "🌈 樊一鹏模式！无敌 + 彩虹 + 10×",
 	"fx.meteor": "☄️ 流星雨！",
+	"fx.frog": "🐸 青蛙抢走了一颗豆子！",
+	"fx.turtle": "🐢 乌龟过塘！别撞上它！",
+	"fx.dragonfly": "🪰 蜻蜓豆！额外 +{bonus}！",
 	"fx.lenPlus": "➕ 长度 +1",
 	"subtitle": "❤️  致樊一鹏 —— 谢谢你写出我们的童年  ❤️"
   },
@@ -82,6 +85,9 @@
 	"fx.halve": "💜 長度減半！",
 	"fx.godmode": "🌈 樊一鵬模式！無敵 + 彩虹 + 10×",
 	"fx.meteor": "☄️ 流星雨！",
+	"fx.frog": "🐸 青蛙搶走了一顆豆子！",
+	"fx.turtle": "🐢 烏龜過塘！別撞上牠！",
+	"fx.dragonfly": "🪰 蜻蜓豆！額外 +{bonus}！",
 	"fx.lenPlus": "➕ 長度 +1",
 	"subtitle": "❤️  致樊一鵬 —— 謝謝你寫出我們的童年  ❤️"
   },
@@ -125,6 +131,9 @@
 	"fx.halve": "💜 Length halved!",
 	"fx.godmode": "🌈 Fan Yipeng mode! Invincible + 10×",
 	"fx.meteor": "☄️ Meteor shower!",
+	"fx.frog": "🐸 A frog snatched a bean!",
+	"fx.turtle": "🐢 Turtle crossing! Don't bump into it!",
+	"fx.dragonfly": "🪰 Dragonfly bean! +{bonus} bonus!",
 	"fx.lenPlus": "➕ Length +1",
 	"subtitle": "❤️  For Fan Yipeng — thanks for our childhood  ❤️"
   },
@@ -168,6 +177,9 @@
 	"fx.halve": "💜 長さ半減！",
 	"fx.godmode": "🌈 樊一鵬モード！無敵 + 10×",
 	"fx.meteor": "☄️ 流星雨！",
+	"fx.frog": "🐸 カエルに豆を取られた！",
+	"fx.turtle": "🐢 カメが横断中！ぶつかるな！",
+	"fx.dragonfly": "🪰 トンボ豆！ボーナス +{bonus}！",
 	"fx.lenPlus": "➕ 長さ +1",
 	"subtitle": "❤️  樊一鵬様へ — 子供時代をありがとう  ❤️"
   },
@@ -211,6 +223,9 @@
 	"fx.halve": "💜 길이 반감!",
 	"fx.godmode": "🌈 판이펑 모드! 무적 + 10×",
 	"fx.meteor": "☄️ 유성우!",
+	"fx.frog": "🐸 개구리가 콩을 낚아챘어요!",
+	"fx.turtle": "🐢 거북이 지나가요! 부딪치지 마세요!",
+	"fx.dragonfly": "🪰 잠자리 콩! 보너스 +{bonus}!",
 	"fx.lenPlus": "➕ 길이 +1",
 	"subtitle": "❤️  판이펑 님께 — 어린 시절을 감사합니다  ❤️"
   },
@@ -254,6 +269,9 @@
 	"fx.halve": "💜 ¡Longitud a la mitad!",
 	"fx.godmode": "🌈 ¡Modo Fan Yipeng! Invencible + 10×",
 	"fx.meteor": "☄️ ¡Lluvia de meteoros!",
+	"fx.frog": "🐸 ¡Una rana atrapó un frijol!",
+	"fx.turtle": "🐢 ¡Cruza una tortuga! ¡No la choques!",
+	"fx.dragonfly": "🪰 ¡Frijol de libélula! ¡+{bonus} extra!",
 	"fx.lenPlus": "➕ Longitud +1",
 	"subtitle": "❤️  Para Fan Yipeng — gracias por nuestra infancia  ❤️"
   },
@@ -297,6 +315,9 @@
 	"fx.halve": "💜 Longueur divisée par deux !",
 	"fx.godmode": "🌈 Mode Fan Yipeng ! Invincible + 10×",
 	"fx.meteor": "☄️ Pluie de météores !",
+	"fx.frog": "🐸 Une grenouille a chipé une graine !",
+	"fx.turtle": "🐢 Une tortue traverse ! Ne la percute pas !",
+	"fx.dragonfly": "🪰 Graine à libellule ! +{bonus} bonus !",
 	"fx.lenPlus": "➕ Longueur +1",
 	"subtitle": "❤️  Pour Fan Yipeng — merci pour notre enfance  ❤️"
   },
@@ -340,6 +361,9 @@
 	"fx.halve": "💜 Lunghezza dimezzata!",
 	"fx.godmode": "🌈 Modalità Fan Yipeng! Invincibile + 10×",
 	"fx.meteor": "☄️ Pioggia di meteore!",
+	"fx.frog": "🐸 Una rana ha rubato un fagiolo!",
+	"fx.turtle": "🐢 Passa una tartaruga! Non urtarla!",
+	"fx.dragonfly": "🪰 Fagiolo con libellula! +{bonus} bonus!",
 	"fx.lenPlus": "➕ Lunghezza +1",
 	"subtitle": "❤️  Per Fan Yipeng — grazie per la nostra infanzia  ❤️"
   },
@@ -383,6 +407,9 @@
 	"fx.halve": "💜 Länge halbiert!",
 	"fx.godmode": "🌈 Fan-Yipeng-Modus! Unverwundbar + 10×",
 	"fx.meteor": "☄️ Meteoritenschauer!",
+	"fx.frog": "🐸 Ein Frosch hat eine Bohne geschnappt!",
+	"fx.turtle": "🐢 Schildkröte quert! Nicht anstoßen!",
+	"fx.dragonfly": "🪰 Libellen-Bohne! +{bonus} Bonus!",
 	"fx.lenPlus": "➕ Länge +1",
 	"subtitle": "❤️  Für Fan Yipeng — danke für unsere Kindheit  ❤️"
   },
@@ -426,6 +453,9 @@
 	"fx.halve": "💜 Comprimento pela metade!",
 	"fx.godmode": "🌈 Modo Fan Yipeng! Invencível + 10×",
 	"fx.meteor": "☄️ Chuva de meteoros!",
+	"fx.frog": "🐸 Um sapo roubou um feijão!",
+	"fx.turtle": "🐢 Tartaruga passando! Não bata nela!",
+	"fx.dragonfly": "🪰 Feijão da libélula! +{bonus} de bônus!",
 	"fx.lenPlus": "➕ Comprimento +1",
 	"subtitle": "❤️  Para Fan Yipeng — obrigado pela nossa infância  ❤️"
   },
@@ -469,6 +499,9 @@
 	"fx.halve": "💜 Długość o połowę!",
 	"fx.godmode": "🌈 Tryb Fan Yipeng! Nieśmiertelność + 10×",
 	"fx.meteor": "☄️ Deszcz meteorów!",
+	"fx.frog": "🐸 Żaba porwała fasolkę!",
+	"fx.turtle": "🐢 Żółw przechodzi! Nie wpadnij na niego!",
+	"fx.dragonfly": "🪰 Fasolka z ważką! +{bonus} premii!",
 	"fx.lenPlus": "➕ Długość +1",
 	"subtitle": "❤️  Dla Fan Yipeng — dziękujemy za nasze dzieciństwo  ❤️"
   },
@@ -512,6 +545,9 @@
 	"fx.halve": "💜 Длина пополам!",
 	"fx.godmode": "🌈 Режим Фань Ипэна! Бессмертие + 10×",
 	"fx.meteor": "☄️ Метеоритный дождь!",
+	"fx.frog": "🐸 Лягушка утащила боб!",
+	"fx.turtle": "🐢 Черепаха переходит пруд! Не врежься!",
+	"fx.dragonfly": "🪰 Боб со стрекозой! Бонус +{bonus}!",
 	"fx.lenPlus": "➕ Длина +1",
 	"subtitle": "❤️  Для Фань Ипэна — спасибо за наше детство  ❤️"
   },
@@ -555,6 +591,9 @@
 	"fx.halve": "💜 ลดความยาวลงครึ่ง!",
 	"fx.godmode": "🌈 โหมดฟ่านอี้เผิง! อมตะ + 10×",
 	"fx.meteor": "☄️ ฝนดาวตก!",
+	"fx.frog": "🐸 กบฉกเมล็ดถั่วไปแล้ว!",
+	"fx.turtle": "🐢 เต่ากำลังข้าม! อย่าชนนะ!",
+	"fx.dragonfly": "🪰 ถั่วแมลงปอ! โบนัส +{bonus}!",
 	"fx.lenPlus": "➕ ความยาว +1",
 	"subtitle": "❤️  เพื่อฟ่านอี้เผิง — ขอบคุณสำหรับวัยเด็กของพวกเรา  ❤️"
   }

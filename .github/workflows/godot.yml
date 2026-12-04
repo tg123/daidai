@@ -73,6 +73,16 @@ jobs:
             throw "Godot integration tests failed with exit code $($process.ExitCode)."
           }
 
+      - name: Run pond creature tests
+        shell: pwsh
+        run: |
+          $process = Start-Process -FilePath $env:GODOT `
+            -ArgumentList @("--headless", "--path", "godot", "--script", "res://tests/creatures_test.gd") `
+            -NoNewWindow -Wait -PassThru
+          if ($process.ExitCode -ne 0) {
+            throw "Godot pond creature tests failed with exit code $($process.ExitCode)."
+          }
+
       - name: Run migrated E2E regressions
         shell: pwsh
         run: |
