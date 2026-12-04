@@ -76,7 +76,7 @@ The remake keeps the core 1999 gameplay intact, with some extensions and modern 
 
 ## Local Development
 
-The canonical implementation requires Godot 4.6 or newer. Import `godot/project.godot` and press **F5** to run it.
+The canonical implementation requires Godot 4.7 or newer. Import `godot/project.godot` and press **F5** to run it.
 
 Export the browser build:
 
