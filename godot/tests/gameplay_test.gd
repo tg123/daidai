@@ -237,6 +237,28 @@ func _run() -> void:
 		game.gold_beans.is_empty() and spawner.beans.size() == regular_beans,
 		"rainbow gold beans revert after ten seconds",
 	)
+
+	game.reset_game(false)
+	game.set_process(false)
+	var rainbow_target := DaiDaiRules.wrap_position(
+		snake.cells[0] + snake.direction, game.cols, game.rows,
+	)
+	while spawner.has_cell(rainbow_target):
+		spawner.remove_at(spawner.index_at(rainbow_target))
+	game.gold_beans = [
+		{
+			"x": rainbow_target.x,
+			"y": rainbow_target.y,
+			"life": game.GOLD_LIFE,
+			"expires_ms": game.game_clock_ms,
+			"revert_color": 2,
+		},
+	]
+	game._game_update()
+	_check(
+		game.score == 5 and game.color_history == [2] and game.gold_beans.is_empty(),
+		"an expired rainbow gold bean is eaten as its original color",
+	)
 	_check(
 		game.hud.recipe_book_text(game.discovered_recipes).contains("🌈")
 		and game.hud.recipe_book_text([] as Array[String]).contains("???"),

@@ -247,6 +247,7 @@ func _process(delta: float) -> void:
 func _game_update() -> void:
 	if boost_active and game_clock_ms >= boost_deadline_ms:
 		_end_boost()
+	_revert_expired_rainbow_gold()
 
 	snake.begin_step()
 	snake.direction = snake.next_direction.normalized()
@@ -292,14 +293,9 @@ func _game_update() -> void:
 		gold["life"] = int(gold["life"]) - 1
 	for i in range(gold_beans.size() - 1, -1, -1):
 		var gold := gold_beans[i]
-		if gold.has("expires_ms"):
-			if game_clock_ms < float(gold["expires_ms"]):
-				continue
-		elif int(gold["life"]) > 0:
+		if gold.has("expires_ms") or int(gold["life"]) > 0:
 			continue
 		gold_beans.remove_at(i)
-		if gold.has("revert_color"):
-			_revert_gold_bean(gold)
 
 	snake.sync_visuals()
 	_sync_effect_entities()
@@ -489,6 +485,15 @@ func _turn_beans_gold(duration_ms: float) -> void:
 		)
 		_spawn_particles(Vector2(bean["x"], bean["y"]), Color.GOLD, 4)
 	_play_audio("gold")
+
+
+func _revert_expired_rainbow_gold() -> void:
+	for i in range(gold_beans.size() - 1, -1, -1):
+		var gold := gold_beans[i]
+		if not gold.has("expires_ms") or game_clock_ms < float(gold["expires_ms"]):
+			continue
+		gold_beans.remove_at(i)
+		_revert_gold_bean(gold)
 
 
 func _revert_gold_bean(gold: Dictionary) -> void:
