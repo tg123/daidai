@@ -1,0 +1,306 @@
+extends SceneTree
+
+const TEMP_CONFIG := "user://progression_test.cfg"
+
+var failures: Array[String] = []
+
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func _check(condition: bool, message: String) -> void:
+	if not condition:
+		failures.append(message)
+
+
+func _run() -> void:
+	OS.set_environment("DAIDAI_TEST", "1")
+	_test_daily_rules()
+	_test_daily_records()
+	_test_achievement_persistence()
+	_test_translations()
+
+	var packed_scene := load("res://scenes/Main.tscn") as PackedScene
+	var main := packed_scene.instantiate()
+	root.add_child(main)
+	await process_frame
+	var game := main as DaiDaiGame
+	game.set_process(false)
+	(game.audio as DaiDaiAudio).set_muted(true)
+	_check(game.progress.path.is_empty(), "headless tests never write real progress")
+	_test_menu(game)
+	_test_daily_game(game)
+	_test_achievement_hooks(game)
+
+	# Let the heartbeat loop's fade-out finish so its playback is released.
+	await create_timer(0.3).timeout
+	main.free()
+	packed_scene = null
+	await process_frame
+	if failures.is_empty():
+		print("Godot progression test passed")
+		quit()
+	else:
+		for failure in failures:
+			push_error(failure)
+		quit(1)
+
+
+func _day_with(modifier: String) -> int:
+	for offset in range(400):
+		var key := DaiDaiDailyChallenge.date_key(
+			Time.get_date_dict_from_unix_time(1767268800 + offset * 86400)
+		)
+		if DaiDaiDailyChallenge.modifier_for(key) == modifier:
+			return key
+	return 0
+
+
+func _test_daily_rules() -> void:
+	_check(
+		DaiDaiDailyChallenge.date_key({"year": 2026, "month": 12, "day": 4}) == 20261204,
+		"daily key is YYYYMMDD",
+	)
+	_check(DaiDaiDailyChallenge.previous_day(20260301) == 20260228, "previous day crosses months")
+	_check(DaiDaiDailyChallenge.previous_day(20250101) == 20241231, "previous day crosses years")
+	_check(
+		DaiDaiDailyChallenge.modifier_for(20261204) == DaiDaiDailyChallenge.modifier_for(20261204),
+		"modifier is deterministic per date",
+	)
+	for modifier in DaiDaiDailyChallenge.MODIFIERS:
+		_check(_day_with(modifier) > 0, "every modifier is reachable from some date: %s" % modifier)
+	var challenge := DaiDaiDailyChallenge.new(20261204)
+	_check(challenge.date_label() == "12/04", "share date label is MM/DD")
+	_check(
+		challenge.seed_for("beans") == DaiDaiDailyChallenge.new(20261204).seed_for("beans")
+		and challenge.seed_for("beans") != DaiDaiDailyChallenge.new(20261205).seed_for("beans"),
+		"seeds are shared per day and differ between days",
+	)
+	challenge.modifier = "duo"
+	_check(challenge.allowed_colors() == [0, 1], "duo day only allows red and blue")
+	challenge.modifier = "no_purple"
+	_check(not 4 in challenge.allowed_colors(), "no-purple day removes purple")
+	challenge.modifier = "long"
+	_check(
+		challenge.start_length() == 30 and challenge.shed_length() == 50,
+		"long day starts at 30 and sheds 20 beans later",
+	)
+	challenge.modifier = "fast_shed"
+	_check(challenge.shed_length() == DaiDaiRules.START_LENGTH + 10, "fast-shed day sheds every 10 beans")
+	challenge.modifier = "rain"
+	_check(challenge.endless_rain(), "rain day rains all game")
+	var magics: Array[int] = [0, 0, 3, 2]
+	_check(
+		DaiDaiDailyChallenge.magic_emojis(magics) == "🔴🔴🟠🟢",
+		"share text lists triggered magics as color emoji",
+	)
+
+
+func _test_daily_records() -> void:
+	var store := DaiDaiProgressStore.new("")
+	var day1 := DaiDaiDailyChallenge.new(20261130)
+	var first := day1.record_result(store, 100)
+	_check(
+		bool(first["is_new_best"]) and int(first["best"]) == 100 and int(first["streak"]) == 1,
+		"first daily result starts a streak",
+	)
+	var replay := day1.record_result(store, 50)
+	_check(
+		not bool(replay["is_new_best"]) and int(replay["best"]) == 100 and int(replay["streak"]) == 1,
+		"replaying the same day keeps the best and the streak",
+	)
+	var day2 := DaiDaiDailyChallenge.new(20261201)
+	_check(int(day2.read_record(store)["streak"]) == 1, "yesterday's streak is still alive")
+	_check(int(day2.record_result(store, 10)["streak"]) == 2, "consecutive days extend the streak")
+	var day4 := DaiDaiDailyChallenge.new(20261203)
+	_check(int(day4.read_record(store)["streak"]) == 0, "a missed day breaks the displayed streak")
+	var restarted := day4.record_result(store, 10)
+	_check(
+		int(restarted["streak"]) == 1 and int(restarted["best_streak"]) == 2,
+		"a missed day restarts the streak but keeps the best streak",
+	)
+
+
+func _test_achievement_persistence() -> void:
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEMP_CONFIG))
+	var config := ConfigFile.new()
+	config.set_value("game", "hi_score", 123)
+	config.save(TEMP_CONFIG)
+	var tracker := DaiDaiAchievements.new(DaiDaiProgressStore.new(TEMP_CONFIG))
+	var unlocked: Array[String] = []
+	tracker.unlocked.connect(func(id: String) -> void: unlocked.append(id))
+	tracker.start_run()
+	tracker.record_magic(0, {"multiplier": 4})
+	_check(not tracker.is_unlocked("red_x8"), "red x4 does not unlock red x8")
+	tracker.record_magic(0, {"multiplier": 8})
+	tracker.record_magic(0, {"multiplier": 16})
+	_check(
+		unlocked == ["first_magic", "red_x8"],
+		"achievements unlock once each and in order: %s" % [unlocked],
+	)
+	for i in range(3):
+		tracker.record_bean(false)
+	tracker.flush()
+	var reloaded := DaiDaiAchievements.new(DaiDaiProgressStore.new(TEMP_CONFIG))
+	_check(reloaded.is_unlocked("red_x8"), "unlocked achievements persist")
+	_check(reloaded.progress_value("beans_1000") == 3, "lifetime progress persists")
+	var verify := ConfigFile.new()
+	verify.load(TEMP_CONFIG)
+	_check(int(verify.get_value("game", "hi_score", 0)) == 123, "saving progress keeps the hi score")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEMP_CONFIG))
+
+	var ids := {}
+	for definition in DaiDaiAchievements.DEFINITIONS:
+		ids[definition["id"]] = true
+	_check(ids.size() == DaiDaiAchievements.DEFINITIONS.size(), "achievement IDs are unique")
+	_check(ids.size() >= 20, "about twenty achievements are defined")
+
+
+func _test_translations() -> void:
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string("res://assets/i18n.json"))
+	var keys: Array[String] = [
+		"menu.daily", "menu.classic", "menu.achievements", "menu.copy", "menu.copied",
+		"daily.banner", "daily.share", "over.daily", "over.dailyNew", "ach.unlocked", "ach.secret",
+	]
+	for modifier in DaiDaiDailyChallenge.MODIFIERS:
+		keys.append("daily.mod.%s" % modifier)
+	for definition in DaiDaiAchievements.DEFINITIONS:
+		keys.append("ach.%s.name" % definition["id"])
+		keys.append("ach.%s.desc" % definition["id"])
+	for locale in parsed:
+		for key in keys:
+			_check((parsed[locale] as Dictionary).has(key), "%s has %s" % [locale, key])
+
+
+func _test_menu(game: DaiDaiGame) -> void:
+	var meta := game.meta_ui
+	game.reset_game(false)
+	_check(meta.menu_row.visible and meta.daily_button.visible, "start screen shows the meta menu")
+	meta.open_wall()
+	_check(meta.wall_list.get_child_count() == DaiDaiAchievements.DEFINITIONS.size(), "wall lists every achievement")
+	_check(not meta.menu_row.visible, "wall hides the menu row")
+	game._steer(Vector2.RIGHT)
+	_check(game.paused and not game.has_started, "steering does not start a run behind the wall")
+	meta.close_wall()
+	_check(meta.menu_row.visible, "closing the wall restores the menu")
+	game.set_paused(false)
+	_check(not meta.menu_row.visible, "menu is hidden while playing")
+	game.toggle_daily_mode()
+	_check(game.daily == null and game.has_started, "daily toggle never interrupts a running game")
+	game.reset_game(false)
+
+
+func _test_daily_game(game: DaiDaiGame) -> void:
+	var spawner := game.bean_spawner
+	game.set_daily_mode(true, _day_with("duo"))
+	_check(game.meta_ui.daily_banner.visible, "daily mode shows the daily banner")
+	var layout := _bean_layout(spawner)
+	var first_drop := game.next_sky_drop_ms
+	for bean in spawner.beans:
+		_check(int(bean["color"]) in [0, 1], "duo day spawns only red and blue beans")
+	_check(spawner.allowed_color(4) in [0, 1], "duo day remaps falling bean colors")
+	game.reset_game(false)
+	_check(_bean_layout(spawner) == layout, "daily bean layout is reproducible")
+	_check(is_equal_approx(game.next_sky_drop_ms, first_drop), "daily sky-drop timing is reproducible")
+
+	game.set_daily_mode(true, _day_with("long"))
+	_check(
+		game.growth_pending == 25 and game.shed_length == 50,
+		"long day grows to length 30 from the start",
+	)
+
+	game.set_daily_mode(true, _day_with("rain"))
+	game.score = 0
+	game._eat_bean({"x": 1.0, "y": 1.0, "color": 0})
+	_check(game.score == 15, "rain day gives the rain bonus all game")
+
+	game.set_daily_mode(true, _day_with("fast_shed"))
+	for i in range(10):
+		game._eat_bean({"x": 1.0, "y": 1.0, "color": i % 4})
+	_check(game.growth_pending == 1, "fast-shed day sheds after 10 beans")
+
+	game.set_daily_mode(true, 20261204)
+	game.set_paused(false)
+	game.score = 380
+	var magics: Array[int] = [0, 0, 3, 2]
+	game.achievements.run_magics = magics
+	game._finish_game()
+	var share := game.meta_ui.share_text
+	_check(
+		"12/04" in share and "380" in share and share.ends_with("🔴🔴🟠🟢"),
+		"daily game over builds share text: %s" % share,
+	)
+	_check(
+		game.meta_ui.copy_button.visible and game.meta_ui.share_label.visible,
+		"daily game over offers the copyable share text",
+	)
+	_check(game.daily_best == 380, "daily best is tracked")
+	_check(game.achievements.is_unlocked("first_daily"), "finishing a daily unlocks first_daily")
+	game.toggle_daily_mode()
+	_check(game.daily == null, "game over allows switching back to classic")
+	_check(
+		spawner.allowed_colors.is_empty()
+		and game.shed_length == DaiDaiGame.SHED_LENGTH
+		and game.growth_pending == 0
+		and not game.seeded_run
+		and not game.endless_rain,
+		"classic mode restores the normal rules",
+	)
+	_check(not game.meta_ui.daily_banner.visible, "classic mode hides the daily banner")
+	for i in range(10):
+		game._eat_bean({"x": 1.0, "y": 1.0, "color": i % 4})
+	_check(game.growth_pending == 10, "classic mode does not shed after 10 beans")
+	game.reset_game(false)
+
+
+func _test_achievement_hooks(game: DaiDaiGame) -> void:
+	var tracker := game.achievements
+	game.reset_game(false)
+	for _i in range(3):
+		game.trigger_magic(0)
+	_check(tracker.is_unlocked("red_x8"), "stacking red to x8 unlocks red_x8")
+	var toasts: Array[String] = [game.meta_ui.toast_label.text]
+	toasts.append_array(game.meta_ui.toast_queue)
+	var red_name := game._t("ach.red_x8.name")
+	_check(
+		toasts.any(func(text: String) -> bool: return red_name in text),
+		"unlocking shows a toast",
+	)
+
+	var projectile := {}
+	for _i in range(10):
+		game._count_laser_hit(projectile)
+	_check(tracker.is_unlocked("laser_10"), "one laser converting 10 objects unlocks laser_10")
+
+	game.game_clock_ms = 5000.0
+	game._eat_bean({"x": 1.0, "y": 1.0, "color": 1, "sky_landed_ms": 3000.0})
+	_check(not tracker.is_unlocked("sky_catch"), "late sky-drop catches do not count")
+	var cell := game._find_free_cell(100)
+	game.sky_drop_cells.append(Vector2(cell))
+	game._on_falling_bean_landed(Vector2(cell), 1)
+	var landed: Dictionary = game.bean_spawner.beans.back()
+	_check(landed.has("sky_landed_ms"), "sky-dropped beans remember when they landed")
+	game.game_clock_ms = float(landed["sky_landed_ms"]) + 600.0
+	game._eat_bean(landed)
+	_check(tracker.is_unlocked("sky_catch"), "eating a sky drop within 1s unlocks sky_catch")
+
+	game.activate_god_mode()
+	for _i in range(10):
+		tracker.record_gold()
+	_check(not tracker.is_unlocked("gold_10"), "god mode suspends achievements")
+	game.reset_game(false)
+	_check(not tracker.suspended, "a new run lifts the god-mode suspension")
+
+	game.reset_game(false)
+	game.score = 200
+	game._game_update()
+	_check(tracker.is_unlocked("pacifist_200"), "200 points without magic unlocks pacifist_200")
+	game.reset_game(false)
+
+
+func _bean_layout(spawner: DaiDaiBeanSpawner) -> Array:
+	var layout := []
+	for bean in spawner.beans:
+		layout.append([bean["x"], bean["y"], bean["color"]])
+	return layout

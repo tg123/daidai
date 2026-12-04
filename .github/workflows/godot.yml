@@ -83,6 +83,16 @@ jobs:
             throw "Godot migrated E2E regressions failed with exit code $($process.ExitCode)."
           }
 
+      - name: Run daily challenge and achievement tests
+        shell: pwsh
+        run: |
+          $process = Start-Process -FilePath $env:GODOT `
+            -ArgumentList @("--headless", "--path", "godot", "--script", "res://tests/progression_test.gd") `
+            -NoNewWindow -Wait -PassThru
+          if ($process.ExitCode -ne 0) {
+            throw "Godot progression tests failed with exit code $($process.ExitCode)."
+          }
+
       - name: Run performance tests
         shell: pwsh
         run: |

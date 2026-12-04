@@ -13,6 +13,8 @@ var beans: Array[Dictionary] = []
 var cols := 40
 var rows := 30
 var target_count := DaiDaiRules.BEAN_COUNT
+## Optional colour whitelist (daily-challenge modifiers); empty means all colours.
+var allowed_colors: Array[int] = []
 var occupied_check: Callable
 var rng := RandomNumberGenerator.new()
 var bean_shader: Shader
@@ -73,12 +75,24 @@ func spawn_bean() -> bool:
 		var cell := Vector2i(rng.randi_range(0, cols - 1), rng.randi_range(0, rows - 1))
 		if occupied_check.is_valid() and occupied_check.call(cell):
 			continue
-		add_bean(cell, rng.randi_range(0, DaiDaiRules.COLORS.size() - 1), true)
+		var color_index := (
+			rng.randi_range(0, DaiDaiRules.COLORS.size() - 1)
+			if allowed_colors.is_empty()
+			else allowed_colors[rng.randi_range(0, allowed_colors.size() - 1)]
+		)
+		add_bean(cell, color_index, true)
 		return true
 	return false
 
 
+func allowed_color(color_index: int) -> int:
+	if allowed_colors.is_empty() or color_index in allowed_colors:
+		return color_index
+	return allowed_colors[color_index % allowed_colors.size()]
+
+
 func add_bean(cell: Vector2, color_index: int, drop_in: bool = true) -> void:
+	color_index = allowed_color(color_index)
 	var node := _create_bean(color_index)
 	node.position = Vector3(cell.x, 22.4 if drop_in else 0.4, cell.y)
 	add_child(node)

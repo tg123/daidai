@@ -41,6 +41,26 @@ Eating 5 beans of the same color in a row triggers a magic effect:
 | 🔵 Blue   | Rain       | Sudden downpour; +10 per bean          |
 | 🟣 Purple | Shrink     | Length halved                          |
 
+### 📅 Daily Challenge
+
+Press **📅 Daily Challenge** (gamepad LB) on the start or game-over screen. The run is seeded with your local date (e.g. `20261204`), so everyone gets the same starting bean layout and sky-drop timings that day, plus one rule modifier picked from the date:
+
+| Modifier | Effect |
+| -------- | ------ |
+| 🔴🔵 Duo | Only red and blue beans |
+| 📏 Long | Start at length 30 (molting also returns you to 30) |
+| 🌧️ Rain all game | Every bean scores the rain bonus (+10) |
+| 🐍 Fast molt | Molt every 10 beans |
+| 🚫🟣 No purple | No purple beans — no halving to save yourself |
+
+Your best score per day and your consecutive-day streak are tracked locally (no online leaderboard). Game over produces a copyable share line such as `DaiDai Worm 12/04 daily: 380 pts 🔴🔴🟠🟢` (the emoji are the magics you triggered, in order). Press **🐛 Classic** to return to the normal game.
+
+### 🏆 Achievements
+
+20 local achievements cover onboarding (first molt, first magic), skill (stack red to ×8, convert 10+ objects with one laser, turn 5 skins back into beans with one green magic, halve with purple while your heart is racing, eat a sky-dropped bean within 1s of landing, score 200 without any magic, …) and collection (trigger all five magics, eat 1000 beans in total, a 7-day daily streak), plus one secret. A toast pops up on unlock, and **🏆 Achievements** (gamepad RB) on the start/pause/game-over screen opens the achievements wall with progress. IDs are stable strings so they can later map onto Google Play Games / Xbox / Microsoft Store achievements. Achievements are suspended while the god-mode cheat is active.
+
+Daily records and achievement progress are stored next to the high score in `user://settings.cfg`.
+
 ## Differences from the Original
 
 The remake keeps the core 1999 gameplay intact, with some extensions and modern touches:
@@ -86,6 +106,7 @@ godot --headless --path godot --script res://tests/rules_test.gd
 godot --headless --path godot --script res://tests/gameplay_test.gd
 godot --headless --path godot --script res://tests/integration_test.gd
 godot --headless --path godot --script res://tests/regression_test.gd
+godot --headless --path godot --script res://tests/progression_test.gd
 godot --headless --path godot --script res://tests/performance_test.gd
 godot --headless --path godot --quit-after 120
 ```
