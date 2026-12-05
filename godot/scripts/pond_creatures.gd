@@ -71,6 +71,10 @@ var schedule_seed := 0
 var schedule_rngs := {}
 ## Multiplies every spawn delay; below 1.0 creatures visit more often.
 var schedule_scale := 1.0
+## Per-kind multipliers on top of schedule_scale (the dragonfly lure upgrade).
+var kind_scale := {}
+## Frogs still come but their tongues slip off the beans (frog guard upgrade).
+var frog_guard := false
 var reduced_quality := false
 var snake: DaiDaiSnake
 var spawner: DaiDaiBeanSpawner
@@ -134,6 +138,8 @@ func reset(new_cols: int, new_rows: int) -> void:
 	creatures.clear()
 	slides.clear()
 	clock = 0.0
+	kind_scale.clear()
+	frog_guard = false
 	schedule_rngs.clear()
 	for kind in SCHEDULE:
 		if schedule_seed != 0:
@@ -400,7 +406,16 @@ func _update_schedule() -> void:
 			continue
 		# Seeded streams draw on every decision so their sequence never depends on the route.
 		var delay := source.randf_range(float(timing[2]), float(timing[3])) * schedule_scale
+		delay *= float(kind_scale.get(kind, 1.0))
 		next_spawn[kind] = clock + (delay if spawned else RETRY_DELAY)
+
+
+## Rescales `kind`'s spawn delays; the visit already scheduled moves too.
+func set_kind_scale(kind: int, scale: float) -> void:
+	var previous := float(kind_scale.get(kind, 1.0))
+	kind_scale[kind] = scale
+	if next_spawn.has(kind) and float(next_spawn[kind]) > clock:
+		next_spawn[kind] = clock + (float(next_spawn[kind]) - clock) * scale / previous
 
 
 func _schedule_source(kind: int) -> RandomNumberGenerator:
@@ -592,7 +607,10 @@ func _update_frog(creature: Dictionary, delta: float) -> bool:
 			_set_tongue(creature, reach * progress)
 			if progress >= 1.0:
 				if _bean_alive(bean) and reach <= FROG_REACH + 1.0:
-					_frog_snatch(creature, bean)
+					if frog_guard:
+						_frog_slip(bean)
+					else:
+						_frog_snatch(creature, bean)
 				_set_frog_state(creature, "tongue_in")
 				creature["reach"] = reach
 		"tongue_in":
@@ -687,6 +705,17 @@ func _frog_snatch(creature: Dictionary, bean: Dictionary) -> void:
 	if hud != null:
 		hud.show_effect(hud.translate("fx.frog"))
 	frog_snatched_bean.emit(cell)
+
+
+## Frog guard: the tongue slides off and the frog leaves empty-mouthed.
+func _frog_slip(bean: Dictionary) -> void:
+	var cell := _bean_cell(bean)
+	if effects != null:
+		effects.spawn_ripple(Vector3(cell.x, 0.0, cell.y), 1.2, 0.5, 0.6)
+	if audio != null:
+		audio.play("plop")
+	if hud != null:
+		hud.show_effect(hud.translate("fx.frogGuard"))
 
 
 func _set_tongue(creature: Dictionary, length: float) -> void:

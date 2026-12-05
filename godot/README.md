@@ -14,6 +14,7 @@
 - All 13 web locales with the same fallback and placeholder rules
 - Original music and sound effects, with persisted mute state
 - Date-seeded daily challenge (shared layout/sky drops/pond creatures, one daily rule modifier, local best/streak, copyable share text) and 27 local achievements with toasts and an achievements wall
+- Shed upgrades: every single-player shed pauses for a pick of 3 weighted cards (11 stackable passives, 2 rare), with keyboard/gamepad/mouse/touch picking, a 10s auto-pick, a bottom-left build strip, and daily offers drawn from the date seed
 
 The same Godot scenes and scripts power WebAssembly and every native export.
 
@@ -39,6 +40,8 @@ godot/
 │   ├── daily_challenge.gd   # Date seeds, daily modifiers, best/streak records
 │   ├── achievements.gd      # Achievement definitions, tracking, persistence
 │   ├── progress_store.gd    # Shared user://settings.cfg section storage
+│   ├── upgrades.gd          # Shed-upgrade card pool, offers, picked levels
+│   ├── upgrade_picker.gd    # Shed-upgrade card picker and owned-upgrade strip
 │   └── meta_ui.gd           # Daily/achievement menu, toasts, achievements wall
 ├── assets/
 │   ├── i18n.json
@@ -51,6 +54,7 @@ godot/
 	├── creatures_test.gd
 	├── regression_test.gd
 	├── progression_test.gd
+	├── upgrades_test.gd
 	└── performance_test.gd
 ```
 
@@ -150,6 +154,7 @@ godot --headless --path godot --script res://tests/integration_test.gd
 godot --headless --path godot --script res://tests/creatures_test.gd
 godot --headless --path godot --script res://tests/regression_test.gd
 godot --headless --path godot --script res://tests/progression_test.gd
+godot --headless --path godot --script res://tests/upgrades_test.gd
 godot --headless --path godot --script res://tests/performance_test.gd
 godot --headless --path godot --quit-after 120
 ```

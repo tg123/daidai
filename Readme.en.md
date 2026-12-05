@@ -66,6 +66,30 @@ A few neighbours share the pond. Most are harmless and just keep things lively:
 
 A turtle stops and waits when the worm blocks its way, so it never walks into you.
 
+### 🎴 Shed Upgrades (pick 1 of 3)
+
+Every time you shed, the game stops and deals 3 random upgrade cards. Pick one and it lasts for the rest of the run, so every run grows a different build:
+
+| Card | Effect | Max level |
+| ---- | ------ | --------- |
+| 🧲 Magnet | Pulls in beans beside your path; reaches further each level | 2 |
+| 🛡️ Hard shell (rare) | Shrugs off one crash (shed skin, your own body or a turtle); regrows after every shed | 1 |
+| 🔥 Afterburner | 🔴 Boost lasts 5s longer | 3 |
+| 🌧️ Monsoon | 🔵 Rain drops 2 more waves of beans | 2 |
+| 💫 Long laser | 🟠 The holy laser flies 50% farther | 2 |
+| 🌿 Green thumb | 🟢 Regrowth turns 3 more skins into beans | 2 |
+| 🍯 Sweet tooth | +2 base points per bean (before boost multipliers) | 3 |
+| 🐸 Slippery beans | Frog tongues slip off, so frogs can't snatch your beans | 1 |
+| 🪰 Dragonfly lure | Dragonflies visit much more often (×0.55 wait per level) | 2 |
+| 🐌 Steady pace | Shedding no longer speeds you up | 1 |
+| ✨ Quick magic (rare) | Same-color magic needs only 4 in a row | 1 |
+
+Picking a card again levels it up (★ shows the level) until it is maxed and leaves the pool; rare cards show up less often. Choose with ←/→ (or A/D) and Enter, or press 1/2/3; on a gamepad use the D-pad or left stick and A; with a mouse or touch screen just tap a card. If nothing is picked within 10 seconds the highlighted card (the middle one by default) is taken; Space still pauses, which also pauses the countdown. Owned upgrades are listed in the bottom-left corner (🛡️💤 means the shell is regrowing).
+
+- Daidai Mode has unlimited lives, so it never offers the shell; Normal and Hard share the same pool (in Hard the shell is your only second chance).
+- In the daily challenge the cards come from the date seed: the same picks always see the same cards, so scores stay comparable.
+- Two-player versus has no shed upgrades.
+
 ### 📅 Daily Challenge
 
 Press **📅 Daily Challenge** (keyboard Q / gamepad L3) on the start or game-over screen. The run is seeded with your local date (e.g. `20261204`), so everyone gets the same starting bean layout, sky-drop timings and pond creature (fish, dragonfly, frog, turtle) appearances that day, plus one rule modifier picked from the date. To keep scores comparable, daily runs always have 1 life and no 1UP mushrooms, whatever mode is selected:
@@ -89,7 +113,7 @@ Daily records and achievement progress are stored next to the high score in `use
 
 ### 🆚 Two-Player Versus
 
-Desktop and console (keyboard, gamepad or mouse) support same-screen two-player versus. Press Tab on the start, pause, or game-over screen (the Select / View button on a gamepad, or the 1P / 2P button on the right) to switch; phones and other small screens (720 px wide or less, or under 480 px tall) and touch devices are single-player only, and shrinking the window to that size returns to single-player. Lives, 1UP mushrooms, difficulty modes, pond creatures, the daily challenge and achievements are single-player only: in versus every crash loses the round, and the 2P screens hide the daily challenge and achievements buttons (Q / E and gamepad L3 / R3 do nothing in versus) so nothing there drops you back to single-player.
+Desktop and console (keyboard, gamepad or mouse) support same-screen two-player versus. Press Tab on the start, pause, or game-over screen (the Select / View button on a gamepad, or the 1P / 2P button on the right) to switch; phones and other small screens (720 px wide or less, or under 480 px tall) and touch devices are single-player only, and shrinking the window to that size returns to single-player. Lives, 1UP mushrooms, difficulty modes, pond creatures, shed upgrades, the daily challenge and achievements are single-player only: in versus every crash loses the round, and the 2P screens hide the daily challenge and achievements buttons (Q / E and gamepad L3 / R3 do nothing in versus) so nothing there drops you back to single-player.
 
 - Controls: each player picks their own input device — keyboard WASD, keyboard arrow keys, gamepad 1, gamepad 2 or the mouse (hold the left button to steer toward the cursor). P1 starts on WASD and P2 on the arrow keys. On the start / pause / game-over screen, click the P1 / P2 button (or press F1 / F2) to cycle to the next device; both players can never hold the same one, and the choice is saved locally. Each player steers only with their own device, and a chosen gamepad that is not connected shows ⚠ on its button. Controllers alone work too: on those screens, press LB (L1 on PlayStation) to claim that gamepad — an unclaimed pad goes to P1 (or to P2 when P1 already uses a gamepad), and pressing it again hands it to the other player, swapping their devices; two players pressing LB once each get P1 = gamepad 1 and P2 = gamepad 2. Menu buttons such as A / B / Select work from any gamepad. P2 is the pink worm.
 - Best of 3 rounds: hitting the opponent's body or the opponent's shed skin loses the round. In a head-on collision the longer worm wins; equal lengths knock each other out (a draw).
@@ -120,6 +144,7 @@ The remake keeps the core 1999 gameplay intact, with some extensions and modern 
 - **🌈 Mixed-color chains + recipe book** — The original only had five-of-a-kind combos. This version adds color-order recipes (Rainbow / Duet / Three + Two) that reward planning a route, and a recipe book in the pause menu that records the ones you've discovered.
 - **🌧️ Rain of beans** — Replaces the original "delete a random bean every 60s" rule. Starting 60–120s in, 0–3 beans drop from the sky at random times (at most once every 60s), complete with splash ripples.
 - **🐍 Molting** — Every 20 beans you molt; shed skin stays on the map permanently and kills you on contact (same as the original). The orange holy light/laser can convert shed into gold beans, and the green vitality magic can convert up to 5 random shed segments back into normal beans (both match the original).
+- **🎴 Shed upgrades** — New: every molt offers a pick of 3 upgrade cards, so each run builds a different combination.
 - **🐸 Pond creatures** — New fish, dragonflies, frogs, and turtles visit at random intervals of play time (they freeze while paused). Fish move beans, frogs steal them, and dragonfly beans pay a bonus; only turtles are lethal, and their entry is always telegraphed.
 - **🎵 Audio / music** — Fully rebuilt with Godot's audio system and played through the Web Audio API in browsers.
 - **🎮 Multi-input** — Keyboard / mouse / touch swipe / Xbox & PlayStation gamepads all supported, with automatic detection and matching on-screen prompts.
@@ -156,6 +181,7 @@ godot --headless --path godot --script res://tests/integration_test.gd
 godot --headless --path godot --script res://tests/creatures_test.gd
 godot --headless --path godot --script res://tests/regression_test.gd
 godot --headless --path godot --script res://tests/progression_test.gd
+godot --headless --path godot --script res://tests/upgrades_test.gd
 godot --headless --path godot --script res://tests/performance_test.gd
 godot --headless --path godot --quit-after 120
 ```
