@@ -27,6 +27,7 @@ const START_LIVES := 3
 const MAX_LIVES := 5
 const HIT_INVINCIBLE_MS := 2000.0
 const HIT_BLINK_MS := 120.0
+const DOWNED_BLINK_MS := 250.0
 const MUSHROOM_EVERY_BEANS := 20
 const MUSHROOM_LIFE := 300
 const MUSHROOM_FULL_LIVES_SCORE := 50
@@ -63,6 +64,8 @@ var players: Array[DaiDaiPlayer] = []
 var player_one: DaiDaiPlayer
 var player_two: DaiDaiPlayer
 var versus := false
+## Two-player sub-mode (versus / co-op / territory); `versus` means 2P is active.
+var duo: DaiDaiDuoModes
 var round_wins: Array[int] = [0, 0]
 var round_number := 1
 var match_over := false
@@ -218,6 +221,7 @@ func _ready() -> void:
 	rng.randomize()
 	player_one = DaiDaiPlayer.new(0, snake)
 	players = [player_one]
+	duo = DaiDaiDuoModes.new(self)
 	_install_web_focus_handlers()
 	if OS.has_feature("web"):
 		web_e2e_enabled = (
@@ -239,6 +243,11 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_on_viewport_size_changed)
 	_compute_grid()
 	mode = _load_mode()
+	var duo_config := ConfigFile.new()
+	# Tests never save settings to the default file, so they never read a saved 2P mode either.
+	if OS.get_environment("DAIDAI_TEST") != "1":
+		duo_config.load(settings_path)
+	duo.load_mode(duo_config)
 	hi_score = _load_hi_score()
 	discovered_recipes = _load_recipes()
 	load_input_devices()
@@ -352,6 +361,7 @@ func reset_game(run_immediately: bool = false) -> void:
 	bean_spawner.gameplay_driven_drops = seeded_run
 	growth_pending = start_length - DaiDaiRules.START_LENGTH
 	creatures.reset(cols, rows)
+	duo.on_reset()
 	_fit_camera()
 	_show_message("" if run_immediately else _start_prompt())
 	if run_immediately:
@@ -367,6 +377,7 @@ func _process(delta: float) -> void:
 			player.accumulator_ms += delta_ms
 		if versus:
 			_run_versus_timeline(delta)
+			duo.update()
 		else:
 			while player_one.accumulator_ms >= player_one.speed_ms:
 				player_one.accumulator_ms -= player_one.speed_ms
@@ -403,12 +414,19 @@ func _process(delta: float) -> void:
 		_update_gaze()
 	for player in players:
 		player.snake.set_visual_state(player.boost_active, god_mode, _is_dead(player))
-	snake.visible = (
+	var blink_visible := (
 		game_over
 		or paused
 		or not is_invincible()
 		or int(game_clock_ms / HIT_BLINK_MS) % 2 == 0
 	)
+	for player in players:
+		# Downed co-op / territory worms blink while they wait to come back.
+		var downed_blink := (
+			versus and not player.alive and not game_over and not paused
+			and int(game_clock_ms / DOWNED_BLINK_MS) % 2 == 1
+		)
+		player.snake.visible = blink_visible and not downed_blink
 
 
 func is_invincible() -> bool:
@@ -509,7 +527,16 @@ func _step_players(movers: Array[DaiDaiPlayer]) -> void:
 					victims.append(victim)
 	if not victims.is_empty():
 		_kill_players(victims)
-		return
+		if game_over:
+			return
+		# Co-op and territory keep the worms that did not crash moving.
+		for i in range(movers.size() - 1, -1, -1):
+			if victims.has(movers[i]):
+				movers.remove_at(i)
+				previous_heads.remove_at(i)
+				heads.remove_at(i)
+		if movers.is_empty():
+			return
 
 	# Simultaneous movers hold effects on the opponent or the shared board, and
 	# replacement beans, until everyone has moved so mover order cannot matter.
@@ -591,8 +618,9 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 	else:
 		worm.cells.pop_back()
 
-	# Gold beans and mushrooms age on player one's ticks so versus does not expire them twice as fast.
-	if player == player_one:
+	# Gold beans and mushrooms age on player one's ticks so versus does not expire them
+	# twice as fast; player two takes over while player one is down in co-op or territory.
+	if player == player_one or (versus and not player_one.alive):
 		for gold in gold_beans:
 			gold["life"] = int(gold["life"]) - 1
 		for i in range(gold_beans.size() - 1, -1, -1):
@@ -661,7 +689,16 @@ func _tail_vacates(player: DaiDaiPlayer) -> bool:
 	return not bean_spawner.has_bean_along(worm.cells[0], head)
 
 
+## The rival worm: null in single-player and in co-op, where partners never
+## hurt or target each other.
 func _opponent(player: DaiDaiPlayer) -> DaiDaiPlayer:
+	if duo.is_coop():
+		return null
+	return _partner(player)
+
+
+## The other worm in any two-player mode.
+func _partner(player: DaiDaiPlayer) -> DaiDaiPlayer:
 	if not versus or player == null:
 		return null
 	return player_two if player == player_one else player_one
@@ -671,7 +708,8 @@ func _kill_players(victims: Array[DaiDaiPlayer]) -> void:
 	for victim in victims:
 		victim.alive = false
 	if versus:
-		_finish_round()
+		if not duo.handle_downed(victims):
+			_finish_round()
 	else:
 		_finish_game()
 
@@ -714,7 +752,8 @@ func _eat_bean(bean: Dictionary, bonus: int = 0, player: DaiDaiPlayer = null) ->
 	# same-color counter and the sequence history.
 	if player.combo_count >= DaiDaiRules.COMBO_THRESHOLD:
 		_clear_combo_progress(player)
-		trigger_magic(color_index, 1.0, true, player)
+		if not duo.try_revive(player):
+			trigger_magic(color_index, 1.0, true, player)
 	else:
 		var sequence := DaiDaiRules.match_sequence(player.color_history)
 		if not sequence.is_empty():
@@ -732,8 +771,10 @@ func _eat_bean(bean: Dictionary, bonus: int = 0, player: DaiDaiPlayer = null) ->
 	if projected_length >= shed_length:
 		_play_audio("heartbeat_stop")
 		_play_audio("freeze")
+		var shed_cells: Array[Vector2] = []
 		while worm.cells.size() > start_length:
 			var tail: Vector2 = worm.cells.pop_back()
+			shed_cells.append(tail)
 			shed_skin.append(
 				{"x": tail.x, "y": tail.y, "life": SHED_VISUAL_LIFE, "owner": player.index},
 			)
@@ -741,6 +782,7 @@ func _eat_bean(bean: Dictionary, bonus: int = 0, player: DaiDaiPlayer = null) ->
 		player.growth_pending = 1
 		achievements.record_shed()
 		_show_player_effect(player, _t("fx.shed"))
+		_apply_shared_effect(duo.on_shed.bind(player, shed_cells))
 		player.base_speed_ms = maxf(80.0, player.base_speed_ms - 5.0)
 		player.speed_ms = player.base_speed_ms
 
@@ -771,6 +813,7 @@ func trigger_magic(
 		1:
 			_play_audio("magic_blue")
 			_start_heavy_rain(maxi(1, ceili(5 * strength)), player)
+			duo.share_rain(player, maxi(1, ceili(5 * strength)))
 			hud.play_rain_filter()
 			if announce:
 				_show_player_effect(player, _t("fx.rain"))
@@ -825,6 +868,7 @@ func _regrow_shed_skin(opponent: DaiDaiPlayer, strength: float) -> int:
 	for _i in range(count):
 		var skin: Dictionary = candidates.pop_at(rng.randi_range(0, candidates.size() - 1))
 		shed_skin.erase(skin)
+		duo.on_regrow(opponent, Vector2(skin["x"], skin["y"]))
 		_spawn_falling_bean(
 			Vector2(skin["x"], skin["y"]),
 			rng.randi_range(0, DaiDaiRules.COLORS.size() - 1),
@@ -1054,6 +1098,18 @@ func toggle_versus() -> void:
 	set_versus(not versus)
 
 
+## Moves 2P on to the next sub-mode (versus → co-op → territory) from a menu,
+## starting a fresh, paused match.
+func cycle_duo_mode() -> void:
+	if not versus or not (paused or game_over):
+		return
+	_record_hi_score()
+	duo.cycle()
+	reset_game(false)
+	_play_audio("plop")
+	_show_effect(duo.label())
+
+
 func player_two_visible(value: bool) -> void:
 	if player_two == null:
 		return
@@ -1103,7 +1159,7 @@ func cycle_input_device(index: int) -> void:
 	if not versus or not (paused or game_over) or index < 0 or index >= players.size():
 		return
 	var player := players[index]
-	var taken := _opponent(player).input_device
+	var taken := _partner(player).input_device
 	var devices := DaiDaiPlayer.INPUT_DEVICES
 	var next := devices.find(player.input_device)
 	for _i in range(devices.size()):
@@ -1130,10 +1186,10 @@ func claim_gamepad(joy_device: int) -> void:
 	var holder := _input_holder(pad)
 	var target := player_one
 	if holder != null:
-		target = _opponent(holder)
+		target = _partner(holder)
 	elif _joypad_for(player_one.input_device) >= 0:
 		target = player_two
-	var other := _opponent(target)
+	var other := _partner(target)
 	if other.input_device == pad:
 		other.input_device = target.input_device
 	target.input_device = pad
@@ -1240,6 +1296,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			toggle_recipe_book()
 			get_viewport().set_input_as_handled()
 			return
+		if key_event.keycode == KEY_M and versus:
+			# 2P has no difficulty modes, so M picks versus / co-op / territory instead.
+			cycle_duo_mode()
+			get_viewport().set_input_as_handled()
+			return
 		if key_event.keycode == KEY_M and can_change_mode():
 			cycle_mode()
 			get_viewport().set_input_as_handled()
@@ -1288,8 +1349,12 @@ func _unhandled_input(event: InputEvent) -> void:
 					claim_gamepad(button.device)
 				elif can_change_mode():
 					cycle_mode()
+			# The daily challenge is single-player, so L3 picks the 2P mode in 2P menus.
 			JOY_BUTTON_LEFT_STICK:
-				toggle_daily_mode()
+				if versus:
+					cycle_duo_mode()
+				else:
+					toggle_daily_mode()
 			JOY_BUTTON_RIGHT_SHOULDER:
 				toggle_recipe_book()
 	elif event is InputEventMouseButton:
@@ -2030,10 +2095,12 @@ func _is_direction_key(keycode: Key) -> bool:
 
 func _start_prompt() -> String:
 	if versus:
-		return _t(
-			"start.versus",
-			{"p1": input_device_text(player_one), "p2": input_device_text(player_two)},
-		)
+		var duo_key := "L3" if not Input.get_connected_joypads().is_empty() else "M"
+		return "%s\n%s ⇄  %s" % [
+			duo.start_prompt(input_device_text(player_one), input_device_text(player_two)),
+			duo_key,
+			"  ".join(PackedStringArray(DaiDaiDuoModes.ICONS.values())),
+		]
 	if not Input.get_connected_joypads().is_empty():
 		return _t("start.gamepad")
 	if _has_touch_controls():
@@ -2096,7 +2163,7 @@ func _refresh_ui() -> void:
 			"hi_score": daily_best if daily != null else hi_score,
 			"elapsed_seconds": elapsed_seconds,
 			"length": snake.cells.size(),
-			"lives": -1 if has_unlimited_lives() else lives,
+			"lives": -1 if has_unlimited_lives() and not versus else lives,
 			"mode": mode,
 			"mode_selectable": can_change_mode(),
 			"combo_color": combo_color,
@@ -2113,6 +2180,7 @@ func _refresh_ui() -> void:
 			"players": player_states,
 			"round_wins": round_wins,
 			"next_round": versus and game_over and not match_over,
+			"duo": duo.hud_state(),
 		},
 	)
 	meta_ui.update_state(
@@ -2169,8 +2237,11 @@ func _save_hi_score() -> void:
 
 func _record_hi_score() -> void:
 	# Versus match points and daily runs (which keep a per-day best) never feed
-	# the mode high score.
-	if versus or daily != null:
+	# the mode high score; co-op keeps its own team best.
+	if versus:
+		duo.record_best()
+		return
+	if daily != null:
 		return
 	if score > hi_score:
 		hi_score = score

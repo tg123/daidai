@@ -23,13 +23,14 @@ The Xbox edition on Microsoft Store is now a native Godot build, not a PWA or We
 ## How to Play
 
 - Arrow keys / WASD — Move the worm (hold two direction keys at once to move diagonally)
-- Mouse — Hold the left button to start and steer toward the cursor; release to keep the current heading (in versus, only for the player who picked the mouse)
+- Mouse — Hold the left button to start and steer toward the cursor; release to keep the current heading (in two-player, only for the player who picked the mouse)
 - Space — Pause
 - Enter — Restart
-- Tab — Switch between single-player and two-player versus on the start / pause / game-over screen
-- F1 / F2 — Change P1's / P2's input device on the versus start / pause / game-over screen
+- Tab — Switch between single-player and two-player on the start / pause / game-over screen
+- M — Change difficulty in single-player; in two-player, switch the mode on the start / pause / game-over screen: ⚔️ Versus / 🤝 Co-op / 🗺️ Territory
+- F1 / F2 — Change P1's / P2's input device on the two-player start / pause / game-over screen
 - Mobile: swipe to steer freely through 360°; pause is always available, with mute and language controls shown while paused
-- Gamepad: left stick steers freely through 360°, D-pad supports eight directions; A pause/start; B restart; Select / View switch 1P / 2P; LB claims the gamepad on versus menus
+- Gamepad: left stick steers freely through 360°, D-pad supports eight directions; A pause/start; B restart; Select / View switch 1P / 2P; on two-player menus LB claims the gamepad and L3 switches the two-player mode
 
 Movement speed is the same in every direction. Releasing the stick or ending a swipe keeps the current heading; direct reversals are blocked.
 
@@ -83,16 +84,17 @@ Your best score per day and your consecutive-day streak are tracked locally (no 
 
 ### 🏆 Achievements
 
-27 local achievements cover onboarding (first molt, first magic, first mixed-color chain), skill (stack red to ×8, convert 10+ objects with one laser, turn 5 skins back into beans with one green magic, halve with purple while your heart is racing, eat a sky-dropped bean within 1s of landing, score 200 without any magic or chain, 500 in Hard mode, …), the pond (eat a bean a dragonfly is perched on, scare off a frog, collect a 1UP mushroom) and collection (trigger all five magics, a rainbow chain, discover 10 recipes, eat 1000 beans in total, a 7-day daily streak), plus one secret. A toast pops up on unlock, and **🏆 Achievements** (keyboard E / gamepad R3) on the start/pause/game-over screen opens the achievements wall with progress. IDs are stable strings so they can later map onto Google Play Games / Xbox / Microsoft Store achievements. Achievements are suspended while the god-mode cheat is active, and score/length/survival goals do not count in Daidai Mode (unlimited lives).
+29 local achievements cover onboarding (first molt, first magic, first mixed-color chain), skill (stack red to ×8, convert 10+ objects with one laser, turn 5 skins back into beans with one green magic, halve with purple while your heart is racing, eat a sky-dropped bean within 1s of landing, score 200 without any magic or chain, 500 in Hard mode, …), the pond (eat a bean a dragonfly is perched on, scare off a frog, collect a 1UP mushroom), collection (trigger all five magics, a rainbow chain, discover 10 recipes, eat 1000 beans in total, a 7-day daily streak) and two-player play (revive your partner in Co-op, own more than half the pond in Territory), plus one secret. A toast pops up on unlock, and **🏆 Achievements** (keyboard E / gamepad R3) on the start/pause/game-over screen opens the achievements wall with progress. IDs are stable strings so they can later map onto Google Play Games / Xbox / Microsoft Store achievements. Achievements are suspended while the god-mode cheat is active, and score/length/survival goals do not count in Daidai Mode (unlimited lives).
 
 Daily records and achievement progress are stored next to the high score in `user://settings.cfg`.
 
-### 🆚 Two-Player Versus
+### 🆚 Two-Player Modes
 
-Desktop and console (keyboard, gamepad or mouse) support same-screen two-player versus. Press Tab on the start, pause, or game-over screen (the Select / View button on a gamepad, or the 1P / 2P button on the right) to switch; phones and other small screens (720 px wide or less, or under 480 px tall) and touch devices are single-player only, and shrinking the window to that size returns to single-player. Lives, 1UP mushrooms, difficulty modes, pond creatures, the daily challenge and achievements are single-player only: in versus every crash loses the round, and the 2P screens hide the daily challenge and achievements buttons (Q / E and gamepad L3 / R3 do nothing in versus) so nothing there drops you back to single-player.
+Desktop and console (keyboard, gamepad or mouse) support same-screen two-player. Press Tab on the start, pause, or game-over screen (the Select / View button on a gamepad, or the 1P / 2P button on the right) to switch between one and two players; phones and other small screens (720 px wide or less, or under 480 px tall) and touch devices are single-player only, and shrinking the window to that size returns to single-player. Two-player has three modes — ⚔️ Versus, 🤝 Co-op and 🗺️ Territory. Press M on the two-player start, pause, or game-over screen (L3 on a gamepad, or the ⚔️ / 🤝 / 🗺️ button on the right) to cycle through them; the choice is saved locally. Lives, 1UP mushrooms, difficulty modes, pond creatures and the daily challenge are single-player only, and single-player achievements make no progress in two-player (only the Co-op and Territory achievements unlock there). The 2P screens hide the daily challenge and achievements buttons (Q / E and gamepad R3 do nothing in two-player, and L3 switches the two-player mode) so nothing there drops you back to single-player.
 
+#### ⚔️ Versus
 - Controls: each player picks their own input device — keyboard WASD, keyboard arrow keys, gamepad 1, gamepad 2 or the mouse (hold the left button to steer toward the cursor). P1 starts on WASD and P2 on the arrow keys. On the start / pause / game-over screen, click the P1 / P2 button (or press F1 / F2) to cycle to the next device; both players can never hold the same one, and the choice is saved locally. Each player steers only with their own device, and a chosen gamepad that is not connected shows ⚠ on its button. Controllers alone work too: on those screens, press LB (L1 on PlayStation) to claim that gamepad — an unclaimed pad goes to P1 (or to P2 when P1 already uses a gamepad), and pressing it again hands it to the other player, swapping their devices; two players pressing LB once each get P1 = gamepad 1 and P2 = gamepad 2. Menu buttons such as A / B / Select work from any gamepad. P2 is the pink worm.
-- Best of 3 rounds: hitting the opponent's body or the opponent's shed skin loses the round. In a head-on collision the longer worm wins; equal lengths knock each other out (a draw).
+- Best of 3 rounds: any crash loses the round, including hitting the opponent's body or the opponent's shed skin. In a head-on collision the longer worm wins; equal lengths knock each other out (a draw).
 - Shed skin still stays in the pond as a wall (your own skin kills you too), so you can use it to trap your opponent; each player's skin has its own color.
 - Scores add up over the whole match and never touch the single-player high score. The top bar shows both players' scores, lengths, same-color combo progress, color sequences, and the round score.
 - Mixed-color chains track each player's own eaten colors, and the magic they fire targets the opponent too; a rainbow turns every bean gold for whoever eats them first.
@@ -106,6 +108,22 @@ In versus, magic targets your opponent:
 | 🟢 Green  | Turns the opponent's shed skin back into beans                              |
 | 🔵 Blue   | The rain bonus applies only to the caster                                   |
 | 🟣 Purple | Halves the opponent's length                                                |
+
+#### 🤝 Co-op
+
+- Both players share one score and 3 lives and chase the best team score together. The top bar shows the team score, the co-op best and the lives left; the co-op best is saved separately and never touches the single-player high score.
+- The two worms pass through each other (bodies and heads), but your own body and any shed skin still knock you down.
+- A downed worm costs no life and its partner keeps playing: eat 5 beans of the same color in a row to revive it (that combo revives instead of casting its magic). The revived worm returns at its start position (or a clear spot if that is blocked) at the starting length.
+- When both worms are down, the team spends a life and both restart from their start positions with 2 seconds of invincibility; the run ends when the last life is gone.
+- Magic helps the team instead of targeting your partner: 🔴 speeds up only the caster; 🟠 the laser never cuts your partner; 🟢 turns anyone's shed skin back into beans; 🔵 the rain bonus applies to both players; 🟣 halves the caster, as in single-player (an emergency shrink).
+
+#### 🗺️ Territory
+
+- A 120-second match (the top bar counts down). Every piece of shed skin paints the pond within 2.5 cells around it in its owner's color, and newer paint takes over the other player's ground; paint wraps around the pond edges just like the worms. To keep the map moving, worms molt at length 15 in Territory.
+- When time runs out, whoever owns more of the pond wins; equal ground is a draw. The top bar shows both players' share, and the tug-of-war bar below it marks 50% in the middle.
+- Collisions work as in versus but never end the match: a downed worm comes back after 3 seconds at its start position (or a clear spot) at the starting length, keeping its score but losing its boost and combo progress. Painted ground stays.
+- Magic works as in versus (it targets the opponent); in addition, 🟢 turning the opponent's skin back into beans also paints the ground under that skin in the caster's color.
+- Territory is drawn as translucent tiles on the pond bed; the reduced web quality profile skips the tiles' pop-in animation.
 
 ## Differences from the Original
 
@@ -156,6 +174,7 @@ godot --headless --path godot --script res://tests/integration_test.gd
 godot --headless --path godot --script res://tests/creatures_test.gd
 godot --headless --path godot --script res://tests/regression_test.gd
 godot --headless --path godot --script res://tests/progression_test.gd
+godot --headless --path godot --script res://tests/duo_modes_test.gd
 godot --headless --path godot --script res://tests/performance_test.gd
 godot --headless --path godot --quit-after 120
 ```

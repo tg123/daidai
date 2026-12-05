@@ -1256,9 +1256,16 @@ func _test_versus(game: DaiDaiGame) -> void:
 	m_key.pressed = true
 	var mode_before := game.mode
 	game._unhandled_input(m_key)
+	_check(
+		game.duo.mode == DaiDaiDuoModes.COOP and game.mode == mode_before,
+		"M picks the 2P mode instead of the difficulty in 2P",
+	)
+	game._unhandled_input(m_key)
+	game._unhandled_input(m_key)
 	game.cycle_mode()
 	_check(
 		game.versus
+		and game.duo.mode == DaiDaiDuoModes.VERSUS
 		and game.mode == mode_before
 		and not game.hud.mode_button.visible
 		and not game.hud.lives_label.visible,

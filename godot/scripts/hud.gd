@@ -63,6 +63,9 @@ var pause_button: Button
 var mute_button: Button
 var language_button: Button
 var players_button: Button
+## 2P sub-mode picker (versus / co-op / territory); shown on 2P menus.
+var duo_button: Button
+var territory_bar: DaiDaiTerritoryBar
 var recipes_button: Button
 var github_button: Button
 var instructions: Label
@@ -104,6 +107,7 @@ func bind_game(value: Node) -> void:
 	mute_button.pressed.connect(func() -> void: game.call("toggle_mute"))
 	language_button.pressed.connect(func() -> void: game.call("cycle_language"))
 	players_button.pressed.connect(func() -> void: game.call("toggle_versus"))
+	duo_button.pressed.connect(func() -> void: game.call("cycle_duo_mode"))
 	recipes_button.pressed.connect(func() -> void: game.call("toggle_recipe_book"))
 	github_button.pressed.connect(
 		func() -> void: OS.shell_open("https://github.com/tg123/daidai")
@@ -171,6 +175,7 @@ func update_state(state: Dictionary) -> void:
 		var lives := int(state.get("lives", 0))
 		lives_label.text = "❤️ ∞" if lives < 0 else "❤️ ×%d" % lives
 		_update_combo_labels(state, combo_label, sequence_label, boost_label)
+	_update_duo_labels(state, is_versus)
 	var is_paused := bool(state["paused"])
 	var is_game_over := bool(state["game_over"])
 	restart_button.visible = is_game_over
@@ -192,17 +197,20 @@ func update_state(state: Dictionary) -> void:
 		is_game_over,
 		_has_touch_controls(),
 		bool(state.get("versus_supported", false)),
+		is_versus,
 	)
 	pause_button.visible = visibility["pause"]
 	mute_button.visible = visibility["mute"]
 	language_button.visible = visibility["language"]
 	players_button.visible = visibility["players"]
+	duo_button.visible = visibility["duo"]
 	recipes_button.visible = visibility["recipes"]
 	utility_container.visible = (
 		pause_button.visible
 		or mute_button.visible
 		or language_button.visible
 		or players_button.visible
+		or duo_button.visible
 		or recipes_button.visible
 	)
 	# The centre overlay checks which utility buttons it must clear.
@@ -215,6 +223,7 @@ func update_state(state: Dictionary) -> void:
 	_set_utility_button(language_button, ICON_LANGUAGE, "Y")
 	_set_utility_button(players_button, null, "SELECT")
 	players_button.text = "2P" if is_versus else "1P"
+	_set_utility_button(duo_button, null, "L3")
 	_set_utility_button(recipes_button, ICON_RECIPES, "RB")
 	if not language_button.visible:
 		_close_language_menu()
@@ -238,6 +247,33 @@ func _update_combo_labels(
 		boost.visible = true
 	else:
 		boost.visible = false
+
+
+## Co-op and territory reuse the versus top bar: the round slot shows the team
+## score or the territory shares, co-op shows the shared lives, and territory
+## counts its timer down and shows the tug-of-war bar.
+func _update_duo_labels(state: Dictionary, is_versus: bool) -> void:
+	var duo: Dictionary = state.get("duo", {})
+	var duo_mode := str(duo.get("mode", "")) if is_versus else ""
+	if duo_mode == DaiDaiDuoModes.COOP:
+		round_label.text = "🤝  %05d   🏆 %05d" % [
+			int(duo.get("team_score", 0)), int(duo.get("best", 0)),
+		]
+		lives_label.text = "❤️ ×%d" % int(state.get("lives", 0))
+	elif duo_mode == DaiDaiDuoModes.TERRITORY:
+		var shares: Array = duo.get("territory", [0.0, 0.0])
+		round_label.text = "🗺️  %d%% : %d%%" % [roundi(shares[0]), roundi(shares[1])]
+		var left := int(duo.get("time_left", 0))
+		timer_label.text = "⏳  %02d:%02d" % [left / 60, left % 60]
+		territory_bar.set_shares(float(shares[0]), float(shares[1]))
+	lives_label.visible = not is_versus or duo_mode == DaiDaiDuoModes.COOP
+	territory_bar.visible = duo_mode == DaiDaiDuoModes.TERRITORY
+	duo_button.text = str(duo.get("icon", ""))
+	duo_button.tooltip_text = "%s: %s (%s)" % [
+		translate("btn.duoMode"),
+		str(duo.get("label", "")),
+		_gamepad_glyph("L3") if _has_gamepad() else "M",
+	]
 
 
 ## Shows the versus input-device pickers for `player_states`; an empty array hides them.
@@ -311,6 +347,7 @@ func _utility_visibility(
 	is_game_over: bool,
 	has_touch: bool,
 	versus_supported: bool = false,
+	is_versus: bool = false,
 ) -> Dictionary:
 	var is_playing := not is_paused and not is_game_over
 	return {
@@ -318,6 +355,7 @@ func _utility_visibility(
 		"mute": not is_playing,
 		"language": is_paused and not is_game_over,
 		"players": versus_supported and not is_playing,
+		"duo": is_versus and versus_supported and not is_playing,
 		"recipes": is_paused and not is_game_over,
 	}
 
@@ -685,8 +723,18 @@ func _build_hud() -> void:
 	players_button.add_theme_font_size_override("font_size", 16)
 	players_button.text = "1P"
 	players_button.visible = false
-	for button in [pause_button, mute_button, language_button, recipes_button, players_button]:
+	duo_button = _utility_button(null)
+	duo_button.name = "DuoMode"
+	duo_button.visible = false
+	for button in [
+		pause_button, mute_button, language_button, recipes_button, players_button, duo_button,
+	]:
 		utility_container.add_child(button)
+
+	territory_bar = DaiDaiTerritoryBar.new()
+	territory_bar.name = "TerritoryBar"
+	territory_bar.visible = false
+	ui_root.add_child(territory_bar)
 
 	language_menu = PanelContainer.new()
 	language_menu.name = "LanguageMenu"
@@ -971,6 +1019,10 @@ func _apply_responsive_layout() -> void:
 	top_panel.position = Vector2.ZERO
 	top_panel.size = Vector2(width, 42.0)
 	utility_container.position = Vector2(width - UTILITY_COLUMN, 54.0)
+	if territory_bar != null:
+		var bar_width := clampf(width - 2.0 * (UTILITY_COLUMN + 8.0), 120.0, 360.0)
+		territory_bar.position = Vector2((width - bar_width) / 2.0, TOP_BAR_HEIGHT + 4.0)
+		territory_bar.size = Vector2(bar_width, DaiDaiTerritoryBar.HEIGHT)
 	language_menu.position = Vector2(width - 260.0, 54.0)
 	if recipe_book != null:
 		var book_width := minf(420.0, width - 84.0)

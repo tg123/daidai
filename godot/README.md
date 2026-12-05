@@ -13,7 +13,8 @@
 - Keyboard, mouse, swipe/tap, Xbox/PlayStation gamepad controls and glyphs, responsive HUD, pause/restart/mute/language controls
 - All 13 web locales with the same fallback and placeholder rules
 - Original music and sound effects, with persisted mute state
-- Date-seeded daily challenge (shared layout/sky drops/pond creatures, one daily rule modifier, local best/streak, copyable share text) and 27 local achievements with toasts and an achievements wall
+- Date-seeded daily challenge (shared layout/sky drops/pond creatures, one daily rule modifier, local best/streak, copyable share text) and 29 local achievements with toasts and an achievements wall
+- Local two-player on one screen with per-player input devices and three modes: best-of-3 versus, co-op (shared score and lives, revive a downed partner with a five-of-a-kind combo, separate co-op best) and a 120-second territory match where shed skin paints the pond
 
 The same Godot scenes and scripts power WebAssembly and every native export.
 
@@ -39,6 +40,10 @@ godot/
 │   ├── daily_challenge.gd   # Date seeds, daily modifiers, best/streak records
 │   ├── achievements.gd      # Achievement definitions, tracking, persistence
 │   ├── progress_store.gd    # Shared user://settings.cfg section storage
+│   ├── player_state.gd      # Per-worm state and two-player input devices
+│   ├── duo_modes.gd         # Two-player co-op and territory rules
+│   ├── territory_map.gd     # Territory paint grid and pond-bed tiles
+│   ├── territory_bar.gd     # Territory tug-of-war HUD bar
 │   └── meta_ui.gd           # Daily/achievement menu, toasts, achievements wall
 ├── assets/
 │   ├── i18n.json
@@ -51,6 +56,7 @@ godot/
 	├── creatures_test.gd
 	├── regression_test.gd
 	├── progression_test.gd
+	├── duo_modes_test.gd
 	└── performance_test.gd
 ```
 
@@ -150,6 +156,7 @@ godot --headless --path godot --script res://tests/integration_test.gd
 godot --headless --path godot --script res://tests/creatures_test.gd
 godot --headless --path godot --script res://tests/regression_test.gd
 godot --headless --path godot --script res://tests/progression_test.gd
+godot --headless --path godot --script res://tests/duo_modes_test.gd
 godot --headless --path godot --script res://tests/performance_test.gd
 godot --headless --path godot --quit-after 120
 ```

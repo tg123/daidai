@@ -35,6 +35,8 @@ const DEFINITIONS: Array[Dictionary] = [
 	{"id": "hard_500", "icon": "💀", "goal": 500},
 	{"id": "beans_1000", "icon": "🏅", "goal": 1000},
 	{"id": "daily_streak_7", "icon": "🗓️", "goal": 7},
+	{"id": "coop_revive", "icon": "🤝", "goal": 1},
+	{"id": "territory_half", "icon": "🗺️", "goal": 1},
 	{"id": "secret_meteor", "icon": "🌠", "goal": 1, "secret": true},
 ]
 
@@ -194,6 +196,12 @@ func record_daily_finished(streak: int) -> void:
 
 func record_secret(id: String) -> void:
 	record_event(id)
+
+
+## Two-player goals (coop_revive, territory_half). Single-player tracking is
+## suspended during 2P, but these only happen there; the god-mode cheat is 1P-only.
+func record_duo_event(id: String) -> void:
+	_advance(id, goal(id))
 
 
 func flush() -> void:

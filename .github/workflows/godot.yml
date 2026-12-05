@@ -103,6 +103,16 @@ jobs:
             throw "Godot progression tests failed with exit code $($process.ExitCode)."
           }
 
+      - name: Run two-player co-op and territory tests
+        shell: pwsh
+        run: |
+          $process = Start-Process -FilePath $env:GODOT `
+            -ArgumentList @("--headless", "--path", "godot", "--script", "res://tests/duo_modes_test.gd") `
+            -NoNewWindow -Wait -PassThru
+          if ($process.ExitCode -ne 0) {
+            throw "Godot two-player mode tests failed with exit code $($process.ExitCode)."
+          }
+
       - name: Run performance tests
         shell: pwsh
         run: |
