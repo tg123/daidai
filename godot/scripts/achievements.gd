@@ -25,7 +25,14 @@ const DEFINITIONS: Array[Dictionary] = [
 	{"id": "sky_catch", "icon": "🎯", "goal": 1},
 	{"id": "pacifist_200", "icon": "🕊️", "goal": 200},
 	{"id": "gold_10", "icon": "💰", "goal": 10},
-	{"id": "all_magics", "icon": "🌈", "goal": 5},
+	{"id": "all_magics", "icon": "🎨", "goal": 5},
+	{"id": "first_chain", "icon": "🎶", "goal": 1},
+	{"id": "rainbow_chain", "icon": "🌈", "goal": 1},
+	{"id": "recipes_10", "icon": "📖", "goal": 10},
+	{"id": "dragonfly_snack", "icon": "🪰", "goal": 1},
+	{"id": "frog_scare", "icon": "🐸", "goal": 1},
+	{"id": "oneup", "icon": "🍄", "goal": 1},
+	{"id": "hard_500", "icon": "💀", "goal": 500},
 	{"id": "beans_1000", "icon": "🏅", "goal": 1000},
 	{"id": "daily_streak_7", "icon": "🗓️", "goal": 7},
 	{"id": "secret_meteor", "icon": "🌠", "goal": 1, "secret": true},
@@ -36,6 +43,9 @@ var store: DaiDaiProgressStore
 var suspended := false
 ## Daidai mode never dies, so score/length/survival goals do not count there.
 var unlimited_lives := false
+## Hard mode (one life, outside the daily challenge) for hard_500.
+var hard_mode := false
+## This run's combo log for the daily share text: see DaiDaiDailyChallenge.MAGIC_EMOJI.
 var run_magics: Array[int] = []
 var _unlocked: Dictionary = {}
 var _progress: Dictionary = {}
@@ -111,9 +121,11 @@ func record_shed() -> void:
 
 
 ## detail keys: "multiplier" (red), "converted" (green), "racing" (purple used
-## while the shed heartbeat is racing).
-func record_magic(color_index: int, detail: Dictionary = {}) -> void:
-	run_magics.append(color_index)
+## while the shed heartbeat is racing). log is false for the half-strength
+## magics a mixed-color chain fires; the chain itself is logged instead.
+func record_magic(color_index: int, detail: Dictionary = {}, log: bool = true) -> void:
+	if log:
+		run_magics.append(color_index)
 	if suspended:
 		return
 	_advance("first_magic", 1)
@@ -142,6 +154,24 @@ func record_laser_hits(count: int) -> void:
 	_advance("laser_10", count)
 
 
+## kind is a DaiDaiRules.match_sequence kind; discovered is the recipe-book size.
+func record_chain(kind: String, discovered: int) -> void:
+	run_magics.append(int(DaiDaiDailyChallenge.CHAIN_CODES.get(kind, 5)))
+	if suspended:
+		return
+	_advance("first_chain", 1)
+	if kind == "rainbow":
+		_advance("rainbow_chain", 1)
+	_advance("recipes_10", discovered)
+
+
+## One-shot events from other systems: dragonfly_snack, frog_scare, oneup.
+func record_event(id: String) -> void:
+	if suspended:
+		return
+	_advance(id, goal(id))
+
+
 func record_state(score: int, length: int, elapsed_seconds: int) -> void:
 	if suspended or unlimited_lives:
 		return
@@ -149,6 +179,8 @@ func record_state(score: int, length: int, elapsed_seconds: int) -> void:
 	_advance("score_2000", score)
 	_advance("length_40", length)
 	_advance("survive_5min", elapsed_seconds)
+	if hard_mode:
+		_advance("hard_500", score)
 	if run_magics.is_empty():
 		_advance("pacifist_200", score)
 
@@ -161,9 +193,7 @@ func record_daily_finished(streak: int) -> void:
 
 
 func record_secret(id: String) -> void:
-	if suspended:
-		return
-	_advance(id, goal(id))
+	record_event(id)
 
 
 func flush() -> void:

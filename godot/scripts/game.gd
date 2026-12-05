@@ -109,6 +109,7 @@ var daily_best := 0
 var seeded_run := false
 var sky_rng := RandomNumberGenerator.new()
 var fall_rng := RandomNumberGenerator.new()
+var creature_schedule_rng := RandomNumberGenerator.new()
 var start_length := DaiDaiRules.START_LENGTH
 var shed_length := SHED_LENGTH
 var endless_rain := false
@@ -521,7 +522,7 @@ func trigger_magic(color_index: int, strength: float = 1.0, announce: bool = tru
 			snake.sync_visuals()
 			if announce:
 				_show_effect(_t("fx.halve"))
-	achievements.record_magic(color_index, detail)
+	achievements.record_magic(color_index, detail, announce)
 	_sync_effect_entities()
 	_refresh_ui()
 
@@ -567,6 +568,7 @@ func trigger_sequence_combo(
 			return
 	if discover and _discover_recipe(DaiDaiRules.recipe_id(combo)):
 		text = "📖✨ " + text
+	achievements.record_chain(kind, discovered_recipes.size())
 	_show_effect(text)
 	_sync_effect_entities()
 	_refresh_ui()
@@ -1123,6 +1125,7 @@ func spawn_mushroom() -> bool:
 func _collect_mushroom(at: Vector2) -> void:
 	_play_audio("oneup")
 	_spawn_particles(at, Color(0.3, 1.0, 0.4), 18)
+	achievements.record_event("oneup")
 	if lives < MAX_LIVES:
 		lives += 1
 		_show_effect(_t("fx.oneup", {"lives": lives}))
@@ -1504,6 +1507,12 @@ func _setup_meta() -> void:
 	meta_ui.setup(hud, achievements)
 	meta_ui.daily_pressed.connect(toggle_daily_mode)
 	meta_ui.wall_toggled.connect(func(_open: bool) -> void: _refresh_ui())
+	creatures.dragonfly_bonus.connect(
+		func(_cell: Vector2, _bonus: int) -> void: achievements.record_event("dragonfly_snack")
+	)
+	creatures.frog_scared.connect(
+		func(_pos: Vector2) -> void: achievements.record_event("frog_scare")
+	)
 
 
 func toggle_daily_mode() -> void:
@@ -1539,12 +1548,16 @@ func _apply_run_rules() -> void:
 	bean_spawner.allowed_colors.clear()
 	achievements.start_run()
 	achievements.unlimited_lives = has_unlimited_lives()
+	achievements.hard_mode = mode == MODE_HARD and daily == null
 	meta_ui.set_share_text("")
+	creatures.schedule_scale = 1.0
 	if daily == null:
 		if seeded_run:
 			seeded_run = false
 			rng.randomize()
 			bean_spawner.rng.randomize()
+			creatures.rng.randomize()
+			creatures.schedule_rng = null
 			next_sky_drop_ms = Time.get_ticks_msec() + rng.randf_range(60000.0, 120000.0)
 		_update_daily_banner()
 		return
@@ -1558,6 +1571,11 @@ func _apply_run_rules() -> void:
 	bean_spawner.rng.seed = daily.seed_for("beans")
 	sky_rng.seed = daily.seed_for("sky")
 	fall_rng.seed = daily.seed_for("fall")
+	# Turtles are lethal and frogs/fish move beans, so creatures must match too.
+	creatures.rng.seed = daily.seed_for("creatures")
+	creature_schedule_rng.seed = daily.seed_for("creature_schedule")
+	creatures.schedule_rng = creature_schedule_rng
+	creatures.schedule_scale = daily.creature_schedule_scale()
 	next_sky_drop_ms = sky_rng.randf_range(60000.0, 120000.0)
 	_update_daily_banner()
 

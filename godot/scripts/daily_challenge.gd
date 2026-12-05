@@ -3,20 +3,26 @@ class_name DaiDaiDailyChallenge
 
 ## Rules, seeds and local records for the date-seeded daily challenge.
 ## Everyone playing on the same local date gets the same modifier, the same
-## seeded bean/sky-drop streams and therefore a comparable score.
+## seeded bean/sky-drop/creature streams and therefore a comparable score.
 
 const SECTION := "daily"
 const MAX_STORED_DAYS := 62
 const DEFAULT_SHED_EVERY := 20
-const MODIFIERS: Array[String] = ["duo", "long", "rain", "fast_shed", "no_purple"]
+const MODIFIERS: Array[String] = [
+	"duo", "long", "rain", "fast_shed", "no_purple", "pond_party",
+]
 const MODIFIER_ICONS := {
 	"duo": "🔴🔵",
 	"long": "📏",
 	"rain": "🌧️",
 	"fast_shed": "🐍",
 	"no_purple": "🚫🟣",
+	"pond_party": "🐸",
 }
-const MAGIC_EMOJI: Array[String] = ["🔴", "🔵", "🟢", "🟠", "🟣"]
+## Share-text log codes: 0-4 are same-color magics (DaiDaiRules color order),
+## followed by the mixed-color chains.
+const MAGIC_EMOJI: Array[String] = ["🔴", "🔵", "🟢", "🟠", "🟣", "🌈", "🎶", "🎲"]
+const CHAIN_CODES := {"rainbow": 5, "duet": 6, "mix": 7}
 const MAX_SHARE_MAGICS := 12
 
 var day_key := 0
@@ -101,6 +107,11 @@ func shed_length() -> int:
 
 func endless_rain() -> bool:
 	return modifier == "rain"
+
+
+## Multiplier for pond-creature spawn delays (pond party halves them).
+func creature_schedule_scale() -> float:
+	return 0.5 if modifier == "pond_party" else 1.0
 
 
 func read_record(store: DaiDaiProgressStore) -> Dictionary:

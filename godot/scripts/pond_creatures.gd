@@ -12,6 +12,7 @@ class_name DaiDaiPondCreatures
 signal fish_bumped_bean(cell: Vector2)
 signal dragonfly_bonus(cell: Vector2, bonus: int)
 signal frog_snatched_bean(cell: Vector2)
+signal frog_scared(pos: Vector2)
 signal turtle_incoming(entry: Vector2)
 
 enum Kind { FISH, DRAGONFLY, FROG, TURTLE }
@@ -64,6 +65,10 @@ var next_spawn := {}
 var creatures: Array[Dictionary] = []
 var slides: Array[Dictionary] = []
 var rng := RandomNumberGenerator.new()
+## Optional separate stream for spawn timing (daily challenge); null reuses rng.
+var schedule_rng: RandomNumberGenerator = null
+## Multiplies every spawn delay; below 1.0 creatures visit more often.
+var schedule_scale := 1.0
 var reduced_quality := false
 var snake: DaiDaiSnake
 var spawner: DaiDaiBeanSpawner
@@ -129,7 +134,9 @@ func reset(new_cols: int, new_rows: int) -> void:
 	clock = 0.0
 	for kind in SCHEDULE:
 		var timing: Array = SCHEDULE[kind]
-		next_spawn[kind] = rng.randf_range(float(timing[0]), float(timing[1]))
+		next_spawn[kind] = _schedule_source().randf_range(
+			float(timing[0]), float(timing[1])
+		) * schedule_scale
 
 
 ## Advance every creature by delta seconds of active play.
@@ -381,8 +388,14 @@ func _update_schedule() -> void:
 					spawned = spawn_turtle()
 		var timing: Array = SCHEDULE[kind]
 		next_spawn[kind] = clock + (
-			rng.randf_range(float(timing[2]), float(timing[3])) if spawned else RETRY_DELAY
+			_schedule_source().randf_range(float(timing[2]), float(timing[3])) * schedule_scale
+			if spawned
+			else RETRY_DELAY
 		)
+
+
+func _schedule_source() -> RandomNumberGenerator:
+	return schedule_rng if schedule_rng != null else rng
 
 
 # ── Fish ─────────────────────────────────────────────────────────────────────
@@ -534,6 +547,7 @@ func _update_frog(creature: Dictionary, delta: float) -> bool:
 			if not _bean_alive(bean):
 				_frog_leave(creature)
 			elif _worm_distance(creature["pos"] as Vector2) < FROG_SCARE_RADIUS:
+				frog_scared.emit(creature["pos"] as Vector2)
 				_frog_leave(creature)
 			else:
 				var target := _bean_cell(bean)

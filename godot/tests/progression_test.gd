@@ -33,6 +33,7 @@ func _run() -> void:
 	_test_daily_game(game)
 	_test_daily_shed_bean_count(game)
 	_test_daily_with_modes(game)
+	_test_recent_systems(game)
 	_test_achievement_hooks(game)
 	await _test_daily_sky_streams(game)
 	_test_daily_drops_follow_gameplay_clock(game)
@@ -447,6 +448,71 @@ func _test_daily_with_modes(game: DaiDaiGame) -> void:
 	fresh.unlimited_lives = game.achievements.unlimited_lives
 	fresh.record_state(5000, 50, 600)
 	_check(not fresh.is_unlocked("score_2000"), "Daidai mode cannot farm score achievements")
+	game.mode = DaiDaiGame.MODE_NORMAL
+	game.reset_game(false)
+
+
+func _test_recent_systems(game: DaiDaiGame) -> void:
+	var creatures := game.creatures
+	var tracker := game.achievements
+	# Creatures are seeded per day: lethal turtles and bean-moving frogs/fish must match.
+	game.set_daily_mode(true, _day_with("duo"))
+	var schedule: Dictionary = creatures.next_spawn.duplicate()
+	game.creatures.rng.randomize()
+	game.reset_game(false)
+	_check(
+		creatures.next_spawn == schedule
+		and creatures.rng.seed == game.daily.seed_for("creatures"),
+		"daily creature schedule and stream are reproducible",
+	)
+	_check(creatures.schedule_rng != null, "daily creatures keep timing on their own stream")
+	game.set_daily_mode(true, _day_with("pond_party"))
+	var fish_first: Array = DaiDaiPondCreatures.SCHEDULE[DaiDaiPondCreatures.Kind.FISH]
+	_check(
+		is_equal_approx(creatures.schedule_scale, 0.5)
+		and float(creatures.next_spawn[DaiDaiPondCreatures.Kind.FISH]) <= float(fish_first[1]) * 0.5,
+		"pond party brings creatures twice as often",
+	)
+	game.set_daily_mode(false)
+	_check(
+		creatures.schedule_rng == null and is_equal_approx(creatures.schedule_scale, 1.0),
+		"classic restores the normal creature schedule",
+	)
+
+	# Mixed-color chains are logged once (not as their half-strength magics).
+	game.reset_game(false)
+	game.trigger_sequence_combo({"kind": "duet", "colors": [0, 1]}, 0, false)
+	_check(tracker.run_magics == [6], "a duet logs one chain entry: %s" % [tracker.run_magics])
+	_check(tracker.is_unlocked("first_chain"), "any mixed chain unlocks first_chain")
+	game.trigger_sequence_combo({"kind": "rainbow", "colors": [0, 1, 2, 3, 4]}, 25, false)
+	_check(tracker.is_unlocked("rainbow_chain"), "a rainbow chain unlocks rainbow_chain")
+	_check(
+		DaiDaiDailyChallenge.magic_emojis(tracker.run_magics) == "🎶🌈",
+		"share text shows chains as their own emoji",
+	)
+	var fresh := DaiDaiAchievements.new(DaiDaiProgressStore.new(""))
+	fresh.record_chain("mix", 10)
+	fresh.record_state(250, 5, 10)
+	_check(
+		fresh.is_unlocked("recipes_10") and not fresh.is_unlocked("pacifist_200"),
+		"recipe discoveries count and chains break the no-magic run",
+	)
+
+	# Creature and lives events.
+	creatures.dragonfly_bonus.emit(Vector2.ZERO, DaiDaiPondCreatures.DRAGONFLY_BONUS)
+	_check(tracker.is_unlocked("dragonfly_snack"), "eating a dragonfly's bean unlocks dragonfly_snack")
+	creatures.frog_scared.emit(Vector2.ZERO)
+	_check(tracker.is_unlocked("frog_scare"), "scaring a frog unlocks frog_scare")
+	game._collect_mushroom(game.snake.cells[0])
+	_check(tracker.is_unlocked("oneup"), "collecting a 1UP mushroom unlocks oneup")
+
+	game.mode = DaiDaiGame.MODE_HARD
+	game.set_daily_mode(true, 20261204)
+	_check(not tracker.hard_mode, "daily runs never count as Hard mode")
+	game.set_daily_mode(false)
+	_check(tracker.hard_mode, "Hard mode runs track hard_500")
+	tracker.record_state(500, 5, 30)
+	_check(tracker.is_unlocked("hard_500"), "500 points in Hard mode unlocks hard_500")
 	game.mode = DaiDaiGame.MODE_NORMAL
 	game.reset_game(false)
 
