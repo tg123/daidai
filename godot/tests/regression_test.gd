@@ -362,10 +362,10 @@ func _test_versus_input_overlay(game: DaiDaiGame) -> void:
 				for button in hud.utility_container.get_children():
 					if (button as Control).visible:
 						others[String(button.name)] = (button as Control).get_global_rect()
-				if game.meta_ui.menu_row.visible:
-					for button in game.meta_ui.menu_row.get_children():
-						if (button as Control).visible:
-							others[String(button.name)] = (button as Control).get_global_rect()
+				_check(
+					not game.meta_ui.menu_row.visible,
+					"%s: versus hides the daily and achievements row" % label,
+				)
 				_check(
 					hud.restart_button.visible == (state == "round over"),
 					"%s: restart is shown only between rounds" % label,

@@ -1116,6 +1116,33 @@ func cycle_input_device(index: int) -> void:
 	_refresh_input_prompt()
 
 
+## Gives the gamepad with device id `joy_device` to a versus player: an unclaimed
+## pad goes to P1 unless P1 already steers with a connected pad, and a claimed pad
+## moves to the other player. Players swap devices so they never share one.
+func claim_gamepad(joy_device: int) -> void:
+	if not versus or not (paused or game_over):
+		return
+	var slot := (connected_joypads.call() as Array).find(joy_device)
+	var pads := [DaiDaiPlayer.INPUT_PAD1, DaiDaiPlayer.INPUT_PAD2]
+	if slot < 0 or slot >= pads.size():
+		return
+	var pad: String = pads[slot]
+	var holder := _input_holder(pad)
+	var target := player_one
+	if holder != null:
+		target = _opponent(holder)
+	elif _joypad_for(player_one.input_device) >= 0:
+		target = player_two
+	var other := _opponent(target)
+	if other.input_device == pad:
+		other.input_device = target.input_device
+	target.input_device = pad
+	for i in range(players.size()):
+		_save_setting("p%d_input" % (i + 1), players[i].input_device, "versus")
+	_play_audio("plop")
+	_refresh_input_prompt()
+
+
 ## Device id of the gamepad a versus input device names, or -1 when that pad is
 ## not a gamepad or not connected.
 func _joypad_for(device: String) -> int:
@@ -1255,8 +1282,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				toggle_mute()
 			JOY_BUTTON_Y:
 				cycle_language()
+			# Versus has no difficulty, so LB claims the pressing gamepad instead.
 			JOY_BUTTON_LEFT_SHOULDER:
-				if can_change_mode():
+				if versus:
+					claim_gamepad(button.device)
+				elif can_change_mode():
 					cycle_mode()
 			JOY_BUTTON_LEFT_STICK:
 				toggle_daily_mode()
@@ -2091,6 +2121,7 @@ func _refresh_ui() -> void:
 			"game_over": game_over,
 			"has_started": has_started,
 			"daily_active": daily != null,
+			"versus": versus,
 		},
 	)
 	_sync_web_e2e_state()
@@ -2198,7 +2229,8 @@ func _setup_meta() -> void:
 
 
 func toggle_daily_mode() -> void:
-	if has_started and not game_over:
+	# The daily challenge is single-player; 2P menus do not offer it.
+	if versus or (has_started and not game_over):
 		return
 	set_daily_mode(daily == null)
 

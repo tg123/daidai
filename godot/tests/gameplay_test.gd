@@ -576,6 +576,7 @@ func _run() -> void:
 	_test_versus(game)
 	_test_versus_with_main_features(game)
 	_test_versus_input_devices(game)
+	_test_versus_gamepad_claims(game)
 
 	main.free()
 	packed_scene = null
@@ -1748,6 +1749,36 @@ func _test_versus_with_main_features(game: DaiDaiGame) -> void:
 	)
 
 	game.reset_game(false)
+	var meta := game.meta_ui
+	var l3 := InputEventJoypadButton.new()
+	l3.button_index = JOY_BUTTON_LEFT_STICK
+	l3.pressed = true
+	var r3 := InputEventJoypadButton.new()
+	r3.button_index = JOY_BUTTON_RIGHT_STICK
+	r3.pressed = true
+	var q_key := InputEventKey.new()
+	q_key.keycode = KEY_Q
+	q_key.pressed = true
+	var e_key := InputEventKey.new()
+	e_key.keycode = KEY_E
+	e_key.pressed = true
+	for state in ["start", "paused", "round over"]:
+		game.paused = true
+		game.has_started = state != "start"
+		game.game_over = state == "round over"
+		game._refresh_ui()
+		_check(
+			not meta.menu_row.visible,
+			"the versus %s screen hides the daily and achievements buttons" % state,
+		)
+		game._unhandled_input(l3)
+		for event in [l3, r3, q_key, e_key]:
+			meta._unhandled_input(event)
+			_check(
+				game.versus and game.daily == null and not meta.is_wall_open(),
+				"%s does nothing on the versus %s screen" % [event.as_text(), state],
+			)
+	game.reset_game(false)
 	game.set_daily_mode(true)
 	_check(
 		game.daily != null
@@ -1755,8 +1786,23 @@ func _test_versus_with_main_features(game: DaiDaiGame) -> void:
 		and game.players.size() == 1
 		and not p2.snake.visible
 		and not game.achievements.suspended,
-		"choosing the daily challenge from 2P returns to a single-player daily run",
+		"starting a daily run directly still returns to single-player",
 	)
+	_check(
+		meta.menu_row.visible and meta.daily_button.visible and meta.achievements_button.visible,
+		"single-player keeps the daily and achievements buttons",
+	)
+	meta._unhandled_input(q_key)
+	_check(game.daily == null and not game.versus, "Q still toggles the daily challenge in 1P")
+	game._unhandled_input(l3)
+	_check(game.daily != null, "L3 still toggles the daily challenge in 1P")
+	meta._unhandled_input(e_key)
+	_check(meta.is_wall_open(), "E still opens the achievements wall in 1P")
+	meta._unhandled_input(e_key)
+	meta._unhandled_input(r3)
+	_check(meta.is_wall_open(), "R3 still opens the achievements wall in 1P")
+	meta._unhandled_input(r3)
+	_check(not meta.is_wall_open(), "R3 closes the achievements wall")
 	game._unhandled_input(select)
 	_check(game.versus and game.daily == null, "switching to 2P leaves the daily challenge")
 
@@ -1982,6 +2028,134 @@ func _test_versus_input_devices(game: DaiDaiGame) -> void:
 	)
 	game._unhandled_input(f1)
 	_check(p1.input_device == DaiDaiPlayer.INPUT_WASD, "F1 does nothing in single-player")
+	game.connected_joypads = previous_joypads
+	game.settings_path = previous_path
+	DirAccess.remove_absolute(absolute_path)
+	game.reset_game(false)
+
+
+func _joy_button(device: int, button: JoyButton) -> InputEventJoypadButton:
+	var event := InputEventJoypadButton.new()
+	event.device = device
+	event.button_index = button
+	event.pressed = true
+	return event
+
+
+## Controller-only players: Select enters versus and LB on each pad claims it.
+func _test_versus_gamepad_claims(game: DaiDaiGame) -> void:
+	var settings_path := "user://test_versus_pad_claims.cfg"
+	var absolute_path := ProjectSettings.globalize_path(settings_path)
+	var previous_path := game.settings_path
+	var previous_joypads := game.connected_joypads
+	DirAccess.remove_absolute(absolute_path)
+	game.settings_path = settings_path
+	game.connected_joypads = func() -> Array: return [5, 6]
+	game.set_versus(false)
+	game.reset_game(false)
+	var hud := game.hud
+	var lb_a := _joy_button(5, JOY_BUTTON_LEFT_SHOULDER)
+	var lb_b := _joy_button(6, JOY_BUTTON_LEFT_SHOULDER)
+	var mode_before := game.mode
+	game._unhandled_input(lb_a)
+	_check(game.mode != mode_before, "single-player LB still cycles the difficulty")
+	game.set_mode(mode_before)
+
+	game._unhandled_input(_joy_button(5, JOY_BUTTON_BACK))
+	game.load_input_devices()
+	var p1 := game.player_one
+	var p2 := game.player_two
+	_check(
+		game.versus
+		and p1.input_device == DaiDaiPlayer.INPUT_WASD
+		and p2.input_device == DaiDaiPlayer.INPUT_ARROWS,
+		"a gamepad's Select enters versus with the default keyboard devices",
+	)
+	var hint := hud._claim_pad_hint()
+	_check(
+		hud.instructions.text.contains(hint)
+		and hud.input_buttons[0].tooltip_text.contains(hint)
+		and hud.input_buttons[1].tooltip_text.contains(hint),
+		"the versus menu shows how to claim a gamepad",
+	)
+	game._unhandled_input(lb_a)
+	_check(
+		p1.input_device == DaiDaiPlayer.INPUT_PAD1 and p2.input_device == DaiDaiPlayer.INPUT_ARROWS,
+		"the first gamepad to press LB goes to P1",
+	)
+	game._unhandled_input(lb_b)
+	_check(
+		p1.input_device == DaiDaiPlayer.INPUT_PAD1 and p2.input_device == DaiDaiPlayer.INPUT_PAD2,
+		"the second gamepad to press LB goes to P2",
+	)
+	_check(game.mode == mode_before, "LB does not change the difficulty in versus")
+	var saved := ConfigFile.new()
+	saved.load(settings_path)
+	_check(
+		str(saved.get_value("versus", "p1_input", "")) == DaiDaiPlayer.INPUT_PAD1
+		and str(saved.get_value("versus", "p2_input", "")) == DaiDaiPlayer.INPUT_PAD2,
+		"claimed gamepads are saved",
+	)
+
+	game.reset_game(false)
+	_joy_axis(6, JOY_AXIS_LEFT_Y, -1.0)
+	game._poll_direction()
+	_joy_axis(6, JOY_AXIS_LEFT_Y, 0.0)
+	_check(
+		not game.paused
+		and p2.snake.next_direction == Vector2.UP
+		and p1.snake.next_direction == Vector2.RIGHT,
+		"the second gamepad starts the round and steers only P2",
+	)
+	_joy_axis(5, JOY_AXIS_LEFT_Y, 1.0)
+	game._poll_direction()
+	_joy_axis(5, JOY_AXIS_LEFT_Y, 0.0)
+	_check(
+		p1.snake.next_direction == Vector2.DOWN and p2.snake.next_direction == Vector2.UP,
+		"the first gamepad steers only P1",
+	)
+	game._unhandled_input(lb_a)
+	_check(p1.input_device == DaiDaiPlayer.INPUT_PAD1, "LB does nothing during active play")
+
+	game.set_paused(true)
+	game._unhandled_input(lb_a)
+	_check(
+		p1.input_device == DaiDaiPlayer.INPUT_PAD2 and p2.input_device == DaiDaiPlayer.INPUT_PAD1,
+		"LB on a claimed gamepad hands it to the other player, swapping devices",
+	)
+	saved.load(settings_path)
+	_check(
+		str(saved.get_value("versus", "p1_input", "")) == DaiDaiPlayer.INPUT_PAD2
+		and str(saved.get_value("versus", "p2_input", "")) == DaiDaiPlayer.INPUT_PAD1,
+		"swapped gamepads are saved",
+	)
+	game.load_input_devices()
+	_check(
+		p1.input_device == DaiDaiPlayer.INPUT_PAD2 and p2.input_device == DaiDaiPlayer.INPUT_PAD1,
+		"claimed gamepads reload",
+	)
+
+	# One gamepad and the keyboard.
+	game.connected_joypads = func() -> Array: return [5]
+	p1.input_device = DaiDaiPlayer.INPUT_WASD
+	p2.input_device = DaiDaiPlayer.INPUT_ARROWS
+	game._unhandled_input(_joy_button(9, JOY_BUTTON_LEFT_SHOULDER))
+	_check(
+		p1.input_device == DaiDaiPlayer.INPUT_WASD and p2.input_device == DaiDaiPlayer.INPUT_ARROWS,
+		"LB from an unknown gamepad changes nothing",
+	)
+	game._unhandled_input(lb_a)
+	_check(
+		p1.input_device == DaiDaiPlayer.INPUT_PAD1 and p2.input_device == DaiDaiPlayer.INPUT_ARROWS,
+		"a lone gamepad goes to P1 beside P2's keyboard",
+	)
+	game._unhandled_input(lb_a)
+	_check(
+		p1.input_device == DaiDaiPlayer.INPUT_ARROWS and p2.input_device == DaiDaiPlayer.INPUT_PAD1,
+		"pressing LB again hands the lone gamepad to P2",
+	)
+
+	game.set_versus(false)
 	game.connected_joypads = previous_joypads
 	game.settings_path = previous_path
 	DirAccess.remove_absolute(absolute_path)

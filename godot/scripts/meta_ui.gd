@@ -59,7 +59,9 @@ func update_state(state: Dictionary) -> void:
 	var paused := bool(state["paused"])
 	var game_over := bool(state["game_over"])
 	var menu_open := (paused or game_over) and not is_wall_open()
-	menu_row.visible = menu_open
+	# Daily and achievements are single-player; versus hides them (and their
+	# shortcuts) so nothing on the 2P menus drops the players back to 1P.
+	menu_row.visible = menu_open and not bool(state.get("versus", false))
 	daily_button.visible = not bool(state["has_started"]) or game_over
 	var sharing := game_over and not share_text.is_empty()
 	copy_button.visible = sharing

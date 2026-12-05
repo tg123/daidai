@@ -75,6 +75,7 @@ var utility_container: VBoxContainer
 var rain_filter: ColorRect
 var effect_generation := 0
 var layout_versus := false
+var layout_gamepad := false
 var mobile_layout := false
 var restart_next_round := false
 
@@ -140,6 +141,10 @@ func show_effect(text: String) -> void:
 func update_state(state: Dictionary) -> void:
 	var is_versus := bool(state.get("versus", false))
 	_set_versus_layout(is_versus)
+	# Gamepad glyphs in the hints follow pads connecting and disconnecting.
+	if _has_gamepad() != layout_gamepad:
+		layout_gamepad = not layout_gamepad
+		_refresh_static_text()
 	hi_label.text = "%s  %05d" % [translate("ui.hiscore"), int(state["hi_score"])]
 	var elapsed := int(state["elapsed_seconds"])
 	timer_label.text = "⏱️  %02d:%02d" % [elapsed / 60, elapsed % 60]
@@ -248,10 +253,15 @@ func _update_input_buttons(player_states: Array) -> void:
 			key, DaiDaiPlayer.NAMES[i], str(player_state.get("input_text", "")),
 		]
 		var tooltip := translate("btn.inputDevice", {"player": DaiDaiPlayer.NAMES[i], "key": key})
+		tooltip += "\n" + _claim_pad_hint()
 		var missing_pad := int(player_state.get("missing_pad", 0))
 		if missing_pad > 0:
 			tooltip += "\n⚠ " + translate("hint.padMissing", {"n": missing_pad})
 		button.tooltip_text = tooltip
+
+
+func _claim_pad_hint() -> String:
+	return translate("hint.claimPad", {"btn": _gamepad_glyph("LB")})
 
 
 func _update_player_labels(
@@ -760,6 +770,9 @@ func _refresh_static_text() -> void:
 	var controls := pause_button.tooltip_text
 	if game != null and bool(game.call("versus_available")):
 		controls += "   ·   %s" % players_hint
+	# Shown even before a pad reports in: browsers list gamepads only after a press.
+	if layout_versus:
+		controls += "   ·   %s" % _claim_pad_hint()
 	instructions.text = "%s   |   🔴 %s   🔵 %s   🟢 %s   🟠 %s   🟣 %s" % [
 		controls,
 		translate("hint.combo.red"),
