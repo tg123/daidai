@@ -32,6 +32,8 @@ var game: DaiDaiGame
 var mode := VERSUS
 var coop_best := 0
 var coop_run_start_best := 0
+## Whether the current run started in co-op (so its team score may be recorded).
+var coop_run := false
 ## game_clock_ms at which each downed territory worm comes back; negative when none.
 var respawn_due_ms: Array[float] = [-1.0, -1.0]
 var territory: DaiDaiTerritoryMap
@@ -75,7 +77,8 @@ func cycle() -> void:
 ## Called at the end of DaiDaiGame.reset_game once both worms are placed.
 func on_reset() -> void:
 	respawn_due_ms = [-1.0, -1.0]
-	if is_coop():
+	coop_run = is_coop()
+	if coop_run:
 		game.lives = COOP_LIVES
 		coop_best = _load_coop_best()
 		coop_run_start_best = coop_best
@@ -143,15 +146,15 @@ func share_rain(caster: DaiDaiPlayer, waves: int) -> void:
 	var partner := game._partner(caster)
 	if partner == null:
 		return
-	partner.rain_generation += 1
-	partner.is_raining = true
-	_end_shared_rain(partner.index, partner.rain_generation, 0.5 * waves + 1.0)
+	partner.shared_rain_generation += 1
+	partner.shared_rain = true
+	_end_shared_rain(partner, partner.shared_rain_generation, 0.5 * waves + 1.0)
 
 
-func _end_shared_rain(player_index: int, generation: int, delay: float) -> void:
+func _end_shared_rain(partner: DaiDaiPlayer, generation: int, delay: float) -> void:
 	await game.get_tree().create_timer(delay).timeout
-	if is_instance_valid(game):
-		game._end_rain(player_index, generation)
+	if generation == partner.shared_rain_generation:
+		partner.shared_rain = false
 
 
 ## Territory: shed skin claims the ground around every piece for its owner.
@@ -201,7 +204,9 @@ func time_left_seconds() -> int:
 
 
 func record_best() -> void:
-	if not is_coop():
+	# Only a run that started in co-op counts; switching into co-op must not
+	# record leftover versus or single-player points.
+	if not is_coop() or not coop_run:
 		return
 	var team := team_score()
 	if team > coop_best:

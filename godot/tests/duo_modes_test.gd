@@ -110,8 +110,17 @@ func _test_mode_picker(game: DaiDaiGame) -> void:
 		game.hud.duo_button.visible and game.hud.duo_button.text == "⚔️",
 		"the 2P menu shows the 2P mode button",
 	)
+	game.player_one.score = 200
+	game.player_two.score = 150
 	game._unhandled_input(_key(KEY_M))
 	_check(game.duo.mode == DaiDaiDuoModes.COOP and game.paused, "M switches 2P to co-op")
+	var leaked := ConfigFile.new()
+	leaked.load(SETTINGS_PATH)
+	_check(
+		int(leaked.get_value("game", DaiDaiDuoModes.COOP_BEST_KEY, 0)) == 0
+		and game.duo.coop_best == 0,
+		"switching into co-op never records leftover versus points as the co-op best",
+	)
 	_check(
 		game.hud.message_label.text.contains(game.hud.translate("start.coop").split("·")[0].strip_edges()),
 		"the co-op start prompt explains the mode",
@@ -206,8 +215,17 @@ func _test_coop(game: DaiDaiGame) -> void:
 	]
 	game.trigger_magic(2, 1.0, true, p1)
 	_check(game.shed_skin.is_empty(), "co-op green regrows either worm's skin")
+	game.trigger_magic(1, 1.0, true, p2)
+	var p2_rain_generation := p2.rain_generation
 	game.trigger_magic(1, 1.0, true, p1)
-	_check(p1.is_raining and p2.is_raining, "co-op blue rain pays the bonus to both worms")
+	_check(
+		p1.has_rain_bonus() and p2.has_rain_bonus(),
+		"co-op blue rain pays the bonus to both worms",
+	)
+	_check(
+		p2.is_raining and p2.rain_generation == p2_rain_generation,
+		"sharing rain never cancels the partner's own rain waves",
+	)
 	_place_worm(p1.snake, _row(3, 6, 3, Vector2.RIGHT), Vector2.RIGHT)
 	var crossing: Array[Vector2] = []
 	for y in range(2, 11):

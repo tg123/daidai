@@ -41,6 +41,10 @@ var boost_multiplier := 1
 var boost_deadline_ms := 0.0
 var is_raining := false
 var rain_generation := 0
+## Rain bonus shared by a co-op partner's blue magic; kept apart from is_raining
+## so it never cancels this worm's own rain waves.
+var shared_rain := false
+var shared_rain_generation := 0
 
 
 func _init(player_index: int, player_snake: DaiDaiSnake) -> void:
@@ -100,3 +104,9 @@ func reset_round(base_speed: float) -> void:
 	boost_deadline_ms = 0.0
 	is_raining = false
 	rain_generation += 1
+	shared_rain = false
+	shared_rain_generation += 1
+
+
+func has_rain_bonus() -> bool:
+	return is_raining or shared_rain

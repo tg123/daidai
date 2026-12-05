@@ -722,7 +722,7 @@ func _eat_bean(bean: Dictionary, bonus: int = 0, player: DaiDaiPlayer = null) ->
 	var color_index := int(bean["color"])
 	player.beans_eaten += 1
 	var points := DaiDaiRules.eat_score(
-		player.is_raining or endless_rain,
+		player.has_rain_bonus() or endless_rain,
 		player.boost_multiplier if player.boost_active else 1,
 		god_mode,
 	) + bonus
