@@ -101,6 +101,7 @@ var web_visibility_callback
 var web_window
 var web_document
 var web_e2e_enabled := false
+var leaderboard: DaiDaiLeaderboard
 var progress: DaiDaiProgressStore
 var achievements: DaiDaiAchievements
 var meta_ui: DaiDaiMetaUI
@@ -240,6 +241,10 @@ func _ready() -> void:
 	_compute_grid()
 	mode = _load_mode()
 	hi_score = _load_hi_score()
+	leaderboard = DaiDaiLeaderboard.new()
+	leaderboard.name = "Leaderboard"
+	add_child(leaderboard)
+	leaderboard.submit_score(_load_saved_score("hi_score"))
 	discovered_recipes = _load_recipes()
 	load_input_devices()
 	Input.joy_connection_changed.connect(_on_joy_connection_changed)
@@ -1180,6 +1185,12 @@ func toggle_mute() -> void:
 	_refresh_ui()
 
 
+func show_leaderboard() -> void:
+	if not paused and not game_over:
+		return
+	leaderboard.show_leaderboard()
+
+
 func cycle_language() -> void:
 	if not paused or game_over:
 		_show_effect(_t("hint.langPauseFirst"))
@@ -1770,6 +1781,8 @@ func _finish_game() -> void:
 	# hi_score may already hold this run's score if it was recorded on pause.
 	var is_new := score > run_start_hi_score and score >= hi_score
 	_record_hi_score()
+	if counts_for_leaderboard():
+		leaderboard.submit_score(score)
 	_show_message(
 		_t("over.new", {"score": score})
 		if is_new
@@ -2108,6 +2121,7 @@ func _refresh_ui() -> void:
 			"paused": paused,
 			"game_over": game_over,
 			"muted": audio.is_muted(),
+			"leaderboard": leaderboard != null and leaderboard.is_available(),
 			"versus": versus,
 			"versus_supported": versus_available(),
 			"players": player_states,
@@ -2157,10 +2171,20 @@ func _hi_score_key() -> String:
 
 
 func _load_hi_score() -> int:
+	return _load_saved_score(_hi_score_key())
+
+
+func _load_saved_score(key: String) -> int:
 	var config := ConfigFile.new()
 	if config.load(settings_path) != OK:
 		return 0
-	return maxi(0, int(config.get_value("game", _hi_score_key(), 0)))
+	return maxi(0, int(config.get_value("game", key, 0)))
+
+
+## The single online leaderboard only ranks normal-mode solo runs; Daidai mode
+## has unlimited lives and versus/daily/god-mode runs keep their own scoring.
+func counts_for_leaderboard() -> bool:
+	return mode == MODE_NORMAL and not versus and daily == null and not god_mode
 
 
 func _save_hi_score() -> void:

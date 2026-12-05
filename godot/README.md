@@ -109,6 +109,29 @@ The Android version code is derived from the release tag as `major * 1000000 + m
 
 To re-upload an existing release's AAB or push it to another track, run the **Google Play Upload** workflow manually.
 
+## Leaderboard
+
+`scripts/leaderboard.gd` (`DaiDaiLeaderboard`) is a platform-agnostic facade: the game submits each normal-mode solo run's score (not Daidai/Hard mode, versus, daily, or god-mode runs) and the saved normal-mode hi-score at startup, and the HUD shows a trophy button while paused or after game over when a backend is available.
+
+| Platform | Backend |
+| --- | --- |
+| Android AAB (Gradle build) | Google Play Games Services |
+| Android APK (non-Gradle), Windows, macOS, Web, Xbox | None yet — local hi-score only, trophy button hidden |
+
+To enable Google Play Games:
+
+1. In Play Console, set up Play Games Services for `io.github.tg123.daidai`, link the Android OAuth client for the upload and app-signing certificates, and create a leaderboard (integer score, larger is better).
+2. Set both IDs in `project.godot`; neither is secret:
+   ```ini
+   [daidai]
+   play_games/app_id="123456789012"
+   play_games/leaderboard_id="CgkI..."
+   ```
+3. Update `PRIVACY.md` and `public/privacy.html` (all locales): the policy currently states the game transmits nothing and uses no third-party SDKs.
+4. Release as usual. `addons/daidai_play_games` packages the plugin only for Gradle exports with a non-empty `app_id`, because the Play Games SDK needs its `APP_ID` manifest entry.
+
+The bundled AARs are from [godot-play-game-services](https://github.com/godot-sdk-integrations/godot-play-game-services) v3.4.0 (MIT, see `addons/daidai_play_games/LICENSE`). Players are signed in automatically if Play Games already knows them; otherwise, the first trophy tap prompts sign-in. Scores earned while signed out are kept in memory and the best one is submitted after sign-in. Failed submissions are retried on the next sign-in, run, or trophy tap.
+
 ## Microsoft Store (Windows)
 
 When the `MSSTORE_PUBLISHER` repository variable (or secret) is set, publishing a release also packages the x64 and ARM64 executables into `DaiDai-windows.msixbundle` (identity `62505tgic.daidaiworm`) and attaches it to the release. Copy the value from Partner Center > Product identity > `Package/Identity/Publisher`; `scripts/package_msix.ps1` rejects any value that does not match the listing's package family name.
