@@ -24,6 +24,7 @@ func _run() -> void:
 	var game := main as DaiDaiGame
 	game.set_process(false)
 	game.audio.set_muted(true)
+	game.set_mode(DaiDaiGame.MODE_NORMAL)
 	_check(game.creatures.creatures.is_empty(), "the pond starts without creatures")
 
 	_test_schedule(game)
@@ -287,9 +288,19 @@ func _test_turtle_is_lethal(game: DaiDaiGame) -> void:
 	_check(not game.game_over, "god mode passes through turtles")
 
 	game.god_mode = false
+	var lives_before := game.lives
 	_set_worm(game, column, Vector2.DOWN)
 	game._game_update()
-	_check(game.game_over, "bumping into a turtle ends the game")
+	_check(
+		not game.game_over and game.lives == lives_before - 1,
+		"bumping into a turtle costs a life",
+	)
+
+	game.game_clock_ms = game.invincible_until_ms
+	game.lives = 1
+	_set_worm(game, column, Vector2.DOWN)
+	game._game_update()
+	_check(game.game_over, "bumping into a turtle on the last life ends the game")
 
 
 func _test_turtle_waits_for_worm(game: DaiDaiGame) -> void:
