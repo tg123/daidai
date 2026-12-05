@@ -40,6 +40,8 @@ var ephemeral_node: Node3D
 var particles: Array[Dictionary] = []
 var ripples: Array[Dictionary] = []
 var falling_beans: Array[Dictionary] = []
+# Daily runs advance playable falls from the gameplay clock so pauses freeze them.
+var gameplay_driven_falls := false
 var bubbles: Array[Dictionary] = []
 var skin_nodes: Array[MeshInstance3D] = []
 var gold_nodes: Array[MeshInstance3D] = []
@@ -531,6 +533,23 @@ func _make_mushroom() -> Node3D:
 	return root
 
 
+func advance_falling_beans(delta: float) -> void:
+	for i in range(falling_beans.size() - 1, -1, -1):
+		var falling := falling_beans[i]
+		var node := falling["node"] as MeshInstance3D
+		falling["velocity"] = float(falling["velocity"]) + float(falling["gravity"]) * delta
+		node.position.y -= float(falling["velocity"]) * delta
+		node.rotation.y += delta * 3.0
+		if node.position.y <= 0.4:
+			var cell := falling["cell"] as Vector2
+			var color_index := int(falling["color"])
+			node.queue_free()
+			falling_beans.remove_at(i)
+			spawn_particles(Vector3(cell.x, 0.4, cell.y), DaiDaiRules.COLORS[color_index], 6)
+			spawn_ripple(Vector3(cell.x, 0.4, cell.y))
+			falling_bean_landed.emit(cell, color_index)
+
+
 func _process(delta: float) -> void:
 	for i in range(particles.size() - 1, -1, -1):
 		var particle := particles[i]
@@ -551,21 +570,8 @@ func _process(delta: float) -> void:
 
 	_update_rain_splashes(delta)
 	_update_ripples(delta)
-
-	for i in range(falling_beans.size() - 1, -1, -1):
-		var falling := falling_beans[i]
-		var node := falling["node"] as MeshInstance3D
-		falling["velocity"] = float(falling["velocity"]) + float(falling["gravity"]) * delta
-		node.position.y -= float(falling["velocity"]) * delta
-		node.rotation.y += delta * 3.0
-		if node.position.y <= 0.4:
-			var cell := falling["cell"] as Vector2
-			var color_index := int(falling["color"])
-			node.queue_free()
-			falling_beans.remove_at(i)
-			spawn_particles(Vector3(cell.x, 0.4, cell.y), DaiDaiRules.COLORS[color_index], 6)
-			spawn_ripple(Vector3(cell.x, 0.4, cell.y))
-			falling_bean_landed.emit(cell, color_index)
+	if not gameplay_driven_falls:
+		advance_falling_beans(delta)
 
 	if bubble_node != null and bubble_node.multimesh != null:
 		for i in range(bubbles.size()):

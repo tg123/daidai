@@ -92,8 +92,11 @@ func shed_every() -> int:
 	return 10 if modifier == "fast_shed" else DEFAULT_SHED_EVERY
 
 
+## DaiDaiGame._eat_bean checks this mid-tick, after the new head is pushed and
+## before the tick's pending growth is consumed, so it sits one above the
+## settled length to molt on exactly the shed_every()-th bean.
 func shed_length() -> int:
-	return start_length() + shed_every()
+	return start_length() + shed_every() + 1
 
 
 func endless_rain() -> bool:

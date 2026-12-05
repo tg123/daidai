@@ -31,11 +31,14 @@ func _run() -> void:
 	_check(game.progress.path.is_empty(), "headless tests never write real progress")
 	_test_menu(game)
 	_test_daily_game(game)
+	_test_daily_shed_bean_count(game)
 	_test_daily_with_modes(game)
 	_test_achievement_hooks(game)
 	await _test_daily_sky_streams(game)
+	_test_daily_drops_follow_gameplay_clock(game)
 	_test_achievement_flush_and_secret(game)
 	_test_meta_layout_and_shortcuts(game)
+	_test_long_share_text_fits(game)
 
 	# Let the heartbeat loop's fade-out finish so its playback is released.
 	await create_timer(0.3).timeout
@@ -87,11 +90,14 @@ func _test_daily_rules() -> void:
 	_check(not 4 in challenge.allowed_colors(), "no-purple day removes purple")
 	challenge.modifier = "long"
 	_check(
-		challenge.start_length() == 30 and challenge.shed_length() == 50,
+		challenge.start_length() == 30 and challenge.shed_every() == 20,
 		"long day starts at 30 and sheds 20 beans later",
 	)
 	challenge.modifier = "fast_shed"
-	_check(challenge.shed_length() == DaiDaiRules.START_LENGTH + 10, "fast-shed day sheds every 10 beans")
+	_check(
+		challenge.start_length() == DaiDaiRules.START_LENGTH and challenge.shed_every() == 10,
+		"fast-shed day sheds every 10 beans",
+	)
 	challenge.modifier = "rain"
 	_check(challenge.endless_rain(), "rain day rains all game")
 	var magics: Array[int] = [0, 0, 3, 2]
@@ -217,7 +223,7 @@ func _test_daily_game(game: DaiDaiGame) -> void:
 
 	game.set_daily_mode(true, _day_with("long"))
 	_check(
-		game.growth_pending == 25 and game.shed_length == 50,
+		game.growth_pending == 25 and game.start_length == 30,
 		"long day grows to length 30 from the start",
 	)
 
@@ -225,11 +231,6 @@ func _test_daily_game(game: DaiDaiGame) -> void:
 	game.score = 0
 	game._eat_bean({"x": 1.0, "y": 1.0, "color": 0})
 	_check(game.score == 15, "rain day gives the rain bonus all game")
-
-	game.set_daily_mode(true, _day_with("fast_shed"))
-	for i in range(10):
-		game._eat_bean({"x": 1.0, "y": 1.0, "color": i % 4})
-	_check(game.growth_pending == 1, "fast-shed day sheds after 10 beans")
 
 	game.set_daily_mode(true, 20261204)
 	game.set_paused(false)
@@ -263,6 +264,39 @@ func _test_daily_game(game: DaiDaiGame) -> void:
 		game._eat_bean({"x": 1.0, "y": 1.0, "color": i % 4})
 	_check(game.growth_pending == 10, "classic mode does not shed after 10 beans")
 	game.reset_game(false)
+
+
+## Feeds one bean per tick through _game_update() and returns the bean counts at
+## which the worm molted.
+func _shed_bean_counts(game: DaiDaiGame, beans: int) -> Array[int]:
+	var spawner := game.bean_spawner
+	var sheds: Array[int] = []
+	game.god_mode = true
+	for i in range(beans):
+		while not spawner.beans.is_empty():
+			spawner.remove_at(0)
+		game.mushrooms.clear()
+		game.gold_beans.clear()
+		var target := DaiDaiRules.wrap_position(
+			game.snake.cells[0] + game.snake.next_direction, game.cols, game.rows,
+		)
+		spawner.add_bean(target, i % 4, false)
+		game._game_update()
+		if not game.shed_skin.is_empty():
+			sheds.append(game.beans_eaten)
+			game.shed_skin.clear()
+	game.god_mode = false
+	return sheds
+
+
+func _test_daily_shed_bean_count(game: DaiDaiGame) -> void:
+	game.set_daily_mode(true, _day_with("fast_shed"))
+	var fast := _shed_bean_counts(game, 20)
+	_check(fast == [10, 20], "fast-shed day molts on every 10th eaten bean: %s" % [fast])
+	game.set_daily_mode(true, _day_with("duo"))
+	var normal := _shed_bean_counts(game, 20)
+	_check(normal == [20], "other daily days molt on the 20th eaten bean: %s" % [normal])
+	game.set_daily_mode(false)
 
 
 func _test_achievement_hooks(game: DaiDaiGame) -> void:
@@ -368,6 +402,31 @@ func _test_meta_layout_and_shortcuts(game: DaiDaiGame) -> void:
 	game.reset_game(false)
 
 
+func _test_long_share_text_fits(game: DaiDaiGame) -> void:
+	var meta := game.meta_ui
+	game.set_daily_mode(true, 20261204)
+	game.set_paused(false)
+	game._finish_game()
+	var magics: Array[int] = []
+	for i in range(DaiDaiDailyChallenge.MAX_SHARE_MAGICS):
+		magics.append(i)
+	var text := "DaiDai Daily 12/04 | 123456 | %s" % DaiDaiDailyChallenge.magic_emojis(magics)
+	meta.set_share_text(text)
+	var full_size: Vector2 = game.hud.ui_root.size
+	var screen := Vector2(360.0, 640.0)
+	_resize_ui(game, screen)
+	var label := meta.share_label.get_rect()
+	_check(
+		meta.share_label.visible and label.position.x >= 0.0 and label.end.x <= screen.x
+		and label.end.y <= meta.menu_row.position.y,
+		"a 12-magic share result stays on a narrow screen: %s" % label,
+	)
+	_check(meta.share_text == text, "the clipboard share text keeps every magic emoji")
+	_resize_ui(game, full_size)
+	game.set_daily_mode(false)
+	game.reset_game(false)
+
+
 func _test_daily_with_modes(game: DaiDaiGame) -> void:
 	game.mode = DaiDaiGame.MODE_DAIDAI
 	game.set_daily_mode(true, 20261204)
@@ -444,3 +503,42 @@ func _test_daily_sky_streams(game: DaiDaiGame) -> void:
 	game.reset_game(false)
 	# Let the cancelled delayed sky drops resume and exit before teardown.
 	await create_timer(0.6).timeout
+
+
+func _test_daily_drops_follow_gameplay_clock(game: DaiDaiGame) -> void:
+	var effects := game.effects
+	var spawner := game.bean_spawner
+	game.set_daily_mode(true, 20261204)
+	game.reset_game(true)
+	game.speed_ms = 1.0e9
+	var cell := game._find_free_cell(30)
+	game._spawn_delayed_specific_bean(cell, 0, 0.2)
+	game.set_paused(true)
+	for _i in range(60):
+		game._process(0.05)
+		effects._process(0.05)
+	_check(
+		effects.falling_beans.is_empty() and not spawner.has_cell(Vector2(cell)),
+		"paused daily runs hold delayed sky drops",
+	)
+	game.set_paused(false)
+	game._process(0.25)
+	_check(effects.falling_beans.size() == 1, "daily sky drops spawn after gameplay delay")
+	game.set_paused(true)
+	for _i in range(60):
+		game._process(0.05)
+		effects._process(0.05)
+	_check(
+		effects.falling_beans.size() == 1 and not spawner.has_cell(Vector2(cell)),
+		"paused daily runs freeze falling beans",
+	)
+	game.set_paused(false)
+	for _i in range(60):
+		game._process(0.05)
+	_check(
+		effects.falling_beans.is_empty() and spawner.has_cell(Vector2(cell)),
+		"daily falling beans land on gameplay time",
+	)
+	game.set_daily_mode(false)
+	game.reset_game(false)
+	_check(not effects.gameplay_driven_falls, "classic runs keep real-time falls")

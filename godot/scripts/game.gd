@@ -105,6 +105,8 @@ var shed_length := SHED_LENGTH
 var endless_rain := false
 var next_endless_rain_ms := 0.0
 var sky_drop_cells: Array[Vector2] = []
+# Daily runs schedule delayed playable drops on game_clock_ms instead of real timers.
+var gameplay_delayed_calls: Array[Dictionary] = []
 
 const KONAMI: Array[String] = [
 	"arrowup", "arrowup", "arrowdown", "arrowdown",
@@ -228,6 +230,7 @@ func reset_game(run_immediately: bool = false) -> void:
 	boost_deadline_ms = 0.0
 	is_raining = false
 	rain_generation += 1
+	gameplay_delayed_calls.clear()
 	shed_skin.clear()
 	gold_beans.clear()
 	mushrooms.clear()
@@ -243,6 +246,7 @@ func reset_game(run_immediately: bool = false) -> void:
 	_apply_run_rules()
 	snake.reset(cols, rows)
 	effects.reset(cols, rows)
+	effects.gameplay_driven_falls = seeded_run
 	bean_spawner.reset(cols, rows, _is_occupied)
 	growth_pending = start_length - DaiDaiRules.START_LENGTH
 	_fit_camera()
@@ -268,6 +272,9 @@ func _process(delta: float) -> void:
 			elapsed_seconds = seconds
 			_refresh_ui()
 		_update_sky_drop()
+		_run_due_gameplay_calls()
+	if seeded_run and (game_over or not paused):
+		effects.advance_falling_beans(delta)
 	if not paused and not game_over:
 		snake.interpolate_visuals(game_accumulator_ms / speed_ms)
 	else:
@@ -690,15 +697,30 @@ func _start_heavy_rain() -> void:
 
 
 func _rain_bean_waves(generation: int) -> void:
+	if seeded_run:
+		for wave in range(5):
+			_schedule_gameplay_call(0.5 * (wave + 1), _spawn_rain_wave.bind(generation))
+		_schedule_gameplay_call(3.5, _end_rain.bind(generation))
+		return
 	for _wave in range(5):
 		await get_tree().create_timer(0.5).timeout
 		if generation != rain_generation:
 			return
-		for _i in range(3):
-			var cell := _find_free_cell(50)
-			if cell.x >= 0:
-				_spawn_falling_bean(cell, rng.randi_range(0, DaiDaiRules.COLORS.size() - 1))
+		_spawn_rain_wave(generation)
 	await get_tree().create_timer(1.0).timeout
+	_end_rain(generation)
+
+
+func _spawn_rain_wave(generation: int) -> void:
+	if generation != rain_generation:
+		return
+	for _i in range(3):
+		var cell := _find_free_cell(50)
+		if cell.x >= 0:
+			_spawn_falling_bean(cell, rng.randi_range(0, DaiDaiRules.COLORS.size() - 1))
+
+
+func _end_rain(generation: int) -> void:
 	if generation == rain_generation:
 		is_raining = false
 
@@ -1000,12 +1022,34 @@ func _spawn_falling_bean(cell: Vector2, color_index: int) -> void:
 
 
 func _spawn_delayed_falling_bean(delay: float) -> void:
+	if seeded_run:
+		_schedule_gameplay_call(delay, _spawn_random_falling_bean)
+		return
 	var generation := resize_generation
 	await get_tree().create_timer(delay).timeout
 	if generation != resize_generation:
 		return
+	_spawn_random_falling_bean()
+
+
+func _spawn_random_falling_bean() -> void:
 	var cell := Vector2i(rng.randi_range(0, cols - 1), rng.randi_range(0, rows - 1))
 	_spawn_falling_bean(cell, rng.randi_range(0, DaiDaiRules.COLORS.size() - 1))
+
+
+func _schedule_gameplay_call(delay: float, callback: Callable) -> void:
+	gameplay_delayed_calls.append({"due_ms": game_clock_ms + delay * 1000.0, "callback": callback})
+
+
+func _run_due_gameplay_calls() -> void:
+	var i := 0
+	while i < gameplay_delayed_calls.size():
+		var entry := gameplay_delayed_calls[i]
+		if game_clock_ms < float(entry["due_ms"]):
+			i += 1
+			continue
+		gameplay_delayed_calls.remove_at(i)
+		(entry["callback"] as Callable).call()
 
 
 func _on_falling_bean_landed(cell: Vector2, color_index: int) -> void:
@@ -1045,6 +1089,9 @@ func _update_sky_drop() -> void:
 func _spawn_delayed_specific_bean(cell: Vector2i, color_index: int, delay: float) -> void:
 	var generation := resize_generation
 	sky_drop_cells.append(Vector2(cell))
+	if seeded_run:
+		_schedule_gameplay_call(delay, _spawn_falling_bean.bind(Vector2(cell), color_index))
+		return
 	await get_tree().create_timer(delay).timeout
 	if generation != resize_generation:
 		return

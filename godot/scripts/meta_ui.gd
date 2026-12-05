@@ -173,6 +173,8 @@ func _build() -> void:
 	share_label.name = "ShareText"
 	share_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	share_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	# Long results (up to 12 magic emoji) wrap instead of running off narrow screens.
+	share_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	share_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	share_label.add_theme_font_size_override("font_size", 17)
 	share_label.add_theme_color_override("font_color", Color.WHITE)
@@ -409,6 +411,9 @@ func _layout() -> void:
 	var row_height := _flow_height(row_width) if menu_row.visible else 0.0
 	var share_height := 0.0
 	if share_label.visible:
+		share_label.size = Vector2(row_width, 0.0)
+		# A wrapped label's cached minimum height lags behind its width.
+		share_label.update_minimum_size()
 		share_height = maxf(30.0, share_label.get_combined_minimum_size().y) + 6.0
 	var block_height := share_height + row_height
 	var preferred_top := buttons_bottom + 8.0
