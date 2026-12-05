@@ -23,6 +23,7 @@ The Xbox edition on Microsoft Store is now a native Godot build, not a PWA or We
 ## How to Play
 
 - Arrow keys / WASD — Move the worm (hold two direction keys at once to move diagonally)
+- Mouse — Hold the left button to start and steer toward the cursor; release to keep the current heading
 - Space — Pause
 - Enter — Restart
 - Mobile: swipe to steer freely through 360°; pause is always available, with mute and language controls shown while paused
@@ -50,7 +51,7 @@ Beyond five of a kind, the **order of colors** you eat forms mixed-color chain r
 | 🎲 Three + Two   | A A A B B                            | A's magic at half strength, +20 bonus                     |
 
 Any chain (same-color or mixed) clears the color history and same-color counter, so each bean counts toward at most one chain and nothing double-triggers.
-While paused, open the **Recipe Book** with the 📖 button (keyboard R / gamepad LB): same-color magic is always listed, while mixed recipes unlock only once you discover them (31 variants in total, saved locally).
+While paused, open the **Recipe Book** with the 📖 button (keyboard R / gamepad RB): same-color magic is always listed, while mixed recipes unlock only once you discover them (31 variants in total, saved locally).
 
 ## Differences from the Original
 
@@ -66,7 +67,7 @@ The remake keeps the core 1999 gameplay intact, with some extensions and modern 
 - **🌧️ Rain of beans** — Replaces the original "delete a random bean every 60s" rule. Starting 60–120s in, 0–3 beans drop from the sky at random times (at most once every 60s), complete with splash ripples.
 - **🐍 Molting** — Every 20 beans you molt; shed skin stays on the map permanently and kills you on contact (same as the original). The orange holy light/laser can convert shed into gold beans, and the green vitality magic can convert up to 5 random shed segments back into normal beans (both match the original).
 - **🎵 Audio / music** — Fully rebuilt with Godot's audio system and played through the Web Audio API in browsers.
-- **🎮 Multi-input** — Keyboard / touch swipe / Xbox & PlayStation gamepads all supported, with automatic detection and matching on-screen prompts.
+- **🎮 Multi-input** — Keyboard / mouse / touch swipe / Xbox & PlayStation gamepads all supported, with automatic detection and matching on-screen prompts.
 
 ## Credits
 

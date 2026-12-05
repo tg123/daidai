@@ -23,6 +23,10 @@ const ICON_MUTED := preload("res://assets/icons/muted.svg")
 const ICON_LANGUAGE := preload("res://assets/icons/language.svg")
 const ICON_GITHUB := preload("res://assets/icons/github.svg")
 const ICON_RECIPES := preload("res://assets/icons/recipes.svg")
+const RESTART_SIZE := Vector2(220.0, 58.0)
+const MODE_SIZE := Vector2(300.0, 44.0)
+const OVERLAY_GAP := 12.0
+const TOP_BAR_HEIGHT := 42.0
 
 var game: Node
 var i18n: DaiDaiI18n
@@ -32,6 +36,7 @@ var hi_label: Label
 var score_label: Label
 var timer_label: Label
 var length_label: Label
+var lives_label: Label
 var combo_label: Label
 var sequence_label: Label
 var boost_label: Label
@@ -40,6 +45,7 @@ var info_container: HBoxContainer
 var message_label: Label
 var effect_label: Label
 var restart_button: Button
+var mode_button: Button
 var pause_button: Button
 var mute_button: Button
 var language_button: Button
@@ -73,6 +79,7 @@ func _ready() -> void:
 func bind_game(value: Node) -> void:
 	game = value
 	restart_button.pressed.connect(func() -> void: game.call("reset_game", true))
+	mode_button.pressed.connect(func() -> void: game.call("cycle_mode"))
 	pause_button.pressed.connect(func() -> void: game.call("toggle_pause"))
 	mute_button.pressed.connect(func() -> void: game.call("toggle_mute"))
 	language_button.pressed.connect(func() -> void: game.call("cycle_language"))
@@ -116,6 +123,8 @@ func update_state(state: Dictionary) -> void:
 	var elapsed := int(state["elapsed_seconds"])
 	timer_label.text = "⏱️  %02d:%02d" % [elapsed / 60, elapsed % 60]
 	length_label.text = "📏  %d" % int(state["length"])
+	var lives := int(state.get("lives", 0))
+	lives_label.text = "❤️ ∞" if lives < 0 else "❤️ ×%d" % lives
 	var color_index := int(state["combo_color"])
 	var count := int(state["combo_count"])
 	combo_label.text = "● ×%d" % count if count > 0 else ""
@@ -132,7 +141,13 @@ func update_state(state: Dictionary) -> void:
 	var is_paused := bool(state["paused"])
 	var is_game_over := bool(state["game_over"])
 	restart_button.visible = is_game_over
+	mode_button.visible = bool(state.get("mode_selectable", false)) and (is_paused or is_game_over)
+	if mode_button.visible:
+		var mode_text := translate("mode." + str(state.get("mode", "normal")))
+		var shortcut := _gamepad_glyph("LB") if _has_gamepad() else "M"
+		mode_button.text = "%s ⇄  %s" % [shortcut, mode_text]
 	instructions.visible = is_paused or is_game_over
+	_layout_center_overlay()
 	var visibility := _utility_visibility(
 		is_paused,
 		is_game_over,
@@ -154,7 +169,7 @@ func update_state(state: Dictionary) -> void:
 	var mute_icon := ICON_MUTED if bool(state["muted"]) else ICON_VOLUME
 	_set_utility_button(mute_button, mute_icon, "X")
 	_set_utility_button(language_button, ICON_LANGUAGE, "Y")
-	_set_utility_button(recipes_button, ICON_RECIPES, "LB")
+	_set_utility_button(recipes_button, ICON_RECIPES, "RB")
 	if not language_button.visible:
 		_close_language_menu()
 	if not recipes_button.visible:
@@ -356,13 +371,16 @@ func _build_hud() -> void:
 	score_label = _info_label()
 	timer_label = _info_label()
 	length_label = _info_label()
+	lives_label = _info_label()
+	lives_label.add_theme_color_override("font_color", Color8(255, 110, 130))
 	combo_label = _info_label()
 	sequence_label = _info_label()
 	sequence_label.name = "ColorSequence"
 	boost_label = _info_label()
 	boost_label.add_theme_color_override("font_color", Color8(255, 102, 68))
 	for label in [
-		hi_label, score_label, timer_label, length_label, combo_label, sequence_label, boost_label,
+		hi_label, score_label, timer_label, lives_label, length_label, combo_label,
+		sequence_label, boost_label,
 	]:
 		info_container.add_child(label)
 
@@ -415,7 +433,7 @@ func _build_hud() -> void:
 	restart_button.name = "Restart"
 	restart_button.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	restart_button.position = Vector2.ZERO
-	restart_button.size = Vector2(220.0, 58.0)
+	restart_button.size = RESTART_SIZE
 	restart_button.focus_mode = Control.FOCUS_NONE
 	restart_button.add_theme_font_size_override("font_size", 20)
 	var restart_style := StyleBoxFlat.new()
@@ -440,6 +458,28 @@ func _build_hud() -> void:
 	restart_button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	restart_button.visible = false
 	ui_root.add_child(restart_button)
+
+	mode_button = Button.new()
+	mode_button.name = "ModeToggle"
+	mode_button.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	mode_button.size = MODE_SIZE
+	mode_button.focus_mode = Control.FOCUS_NONE
+	mode_button.add_theme_font_size_override("font_size", 16)
+	mode_button.add_theme_stylebox_override(
+		"normal",
+		_round_style(Color(0.1, 0.42, 0.37, 0.94), 22, Color(0.82, 1.0, 0.94, 0.9), 2),
+	)
+	mode_button.add_theme_stylebox_override(
+		"hover",
+		_round_style(Color(0.16, 0.55, 0.47, 0.98), 22, Color(0.9, 1.0, 0.97, 1.0), 2),
+	)
+	mode_button.add_theme_stylebox_override(
+		"pressed",
+		_round_style(Color(0.06, 0.28, 0.25, 0.98), 22, Color(0.72, 1.0, 0.9, 0.95), 2),
+	)
+	mode_button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	mode_button.visible = false
+	ui_root.add_child(mode_button)
 
 	instructions = Label.new()
 	instructions.name = "Instructions"
@@ -545,7 +585,7 @@ func _refresh_static_text() -> void:
 	language_button.tooltip_text = translate("btn.language")
 	recipes_button.tooltip_text = "%s (%s)" % [
 		translate("btn.recipes"),
-		_gamepad_glyph("LB") if _has_gamepad() else "R",
+		_gamepad_glyph("RB") if _has_gamepad() else "R",
 	]
 	instructions.text = "%s   |   🔴 %s   🔵 %s   🟢 %s   🟠 %s   🟣 %s" % [
 		pause_button.tooltip_text,
@@ -731,27 +771,20 @@ func _apply_responsive_layout() -> void:
 		recipe_book.size = Vector2(book_width, 0.0)
 	hi_label.visible = not mobile
 	for label in [
-		hi_label, score_label, timer_label, length_label, combo_label, sequence_label, boost_label,
+		hi_label, score_label, timer_label, lives_label, length_label, combo_label,
+		sequence_label, boost_label,
 	]:
 		if label != null:
 			label.add_theme_font_size_override("font_size", font_size)
 	if message_label != null:
 		message_label.add_theme_font_size_override("font_size", 20 if mobile else 28)
 		var message_width := minf(500.0, width - 24.0)
-		message_label.position = Vector2(
-			(width - message_width) / 2.0,
-			viewport_size.y / 2.0 - 90.0,
-		)
-		message_label.size = Vector2(message_width, 180.0)
+		message_label.position.x = (width - message_width) / 2.0
+		message_label.size.x = message_width
 	if effect_label != null:
 		var effect_width := minf(600.0, width - 24.0)
 		effect_label.position = Vector2((width - effect_width) / 2.0, 76.0)
 		effect_label.size = Vector2(effect_width, 48.0)
-	if restart_button != null:
-		restart_button.position = Vector2(
-			(width - restart_button.size.x) / 2.0,
-			viewport_size.y / 2.0 + 90.0,
-		)
 	if instructions != null:
 		instructions.add_theme_font_size_override("font_size", 10 if mobile else 12)
 		var legend_width := minf(820.0, width - 16.0)
@@ -763,11 +796,146 @@ func _apply_responsive_layout() -> void:
 			viewport_size.y - legend_height - bottom_margin,
 		)
 		instructions.size = Vector2(legend_width, legend_height)
+	_layout_center_overlay()
 
 
 func _on_viewport_size_changed() -> void:
 	_resize_ui_root()
 	_apply_responsive_layout()
+
+
+# Lays out the message, restart and mode buttons in the band between the top bar and
+# the bottom instructions; on short screens the buttons share one row and move up.
+func _layout_center_overlay() -> void:
+	if (
+		ui_root == null or message_label == null or restart_button == null
+		or mode_button == null or instructions == null
+	):
+		return
+	var width := ui_root.size.x
+	var preferred_top := ui_root.size.y / 2.0 + 90.0
+	var bottom_limit := instructions.position.y - 8.0
+	var show_restart := restart_button.visible
+	var show_mode := mode_button.visible
+	var available_width := width - 24.0
+	var restart_size := RESTART_SIZE
+	var mode_size := MODE_SIZE
+	var restart_natural := Vector2.ZERO
+	var mode_natural := Vector2.ZERO
+	if show_restart:
+		restart_natural = _single_line_button_size(restart_button)
+		restart_size = _fit_overlay_button(
+			restart_button, RESTART_SIZE, restart_natural, available_width
+		)
+	if show_mode:
+		mode_natural = _single_line_button_size(mode_button)
+		mode_size = _fit_overlay_button(mode_button, MODE_SIZE, mode_natural, available_width)
+	var side_by_side := false
+	var buttons_height := 0.0
+	if show_restart and show_mode:
+		buttons_height = restart_size.y + OVERLAY_GAP + mode_size.y
+		if preferred_top + buttons_height > bottom_limit:
+			var row_scale := minf(
+				1.0,
+				(available_width - OVERLAY_GAP) / (RESTART_SIZE.x + MODE_SIZE.x),
+			)
+			var row_restart := Vector2(
+				maxf(RESTART_SIZE.x * row_scale, restart_natural.x),
+				maxf(RESTART_SIZE.y, restart_natural.y),
+			)
+			var row_mode := _fit_overlay_button(
+				mode_button,
+				Vector2(MODE_SIZE.x * row_scale, MODE_SIZE.y),
+				_single_line_button_size(mode_button),
+				available_width - OVERLAY_GAP - row_restart.x,
+			)
+			# Share a row only when the mode label fits beside restart without growing it.
+			side_by_side = (
+				row_restart.x + OVERLAY_GAP + row_mode.x <= available_width
+				and row_mode.y <= row_restart.y
+			)
+			if side_by_side:
+				restart_size = row_restart
+				mode_size = row_mode
+				buttons_height = row_restart.y
+			else:
+				mode_size = _fit_overlay_button(
+					mode_button, MODE_SIZE, _single_line_button_size(mode_button), available_width
+				)
+	elif show_restart:
+		buttons_height = restart_size.y
+	elif show_mode:
+		buttons_height = mode_size.y
+	var buttons_top := maxf(
+		TOP_BAR_HEIGHT + 4.0,
+		minf(preferred_top, bottom_limit - buttons_height),
+	)
+	restart_button.size = restart_size
+	mode_button.size = mode_size
+	if side_by_side:
+		var row_width := restart_button.size.x + OVERLAY_GAP + mode_button.size.x
+		var row_left := (width - row_width) / 2.0
+		restart_button.position = Vector2(
+			row_left,
+			buttons_top + (buttons_height - restart_button.size.y) / 2.0,
+		)
+		mode_button.position = Vector2(
+			row_left + restart_button.size.x + OVERLAY_GAP,
+			buttons_top + (buttons_height - mode_button.size.y) / 2.0,
+		)
+	else:
+		restart_button.position = Vector2((width - restart_button.size.x) / 2.0, buttons_top)
+		var mode_top := buttons_top
+		if show_restart:
+			mode_top += restart_button.size.y + OVERLAY_GAP
+		mode_button.position = Vector2((width - mode_button.size.x) / 2.0, mode_top)
+	var message_bottom := minf(preferred_top, buttons_top)
+	var message_top := maxf(TOP_BAR_HEIGHT + 4.0, message_bottom - 180.0)
+	message_label.position.y = message_top
+	message_label.size.y = message_bottom - message_top
+
+
+# Restores a button's label to one line and returns the size Godot requires for it.
+func _single_line_button_size(button: Button) -> Vector2:
+	button.text = button.text.replace("\n", " ")
+	return button.get_combined_minimum_size()
+
+
+# Sizes an overlay button to its preferred size within max_width; a label that does not
+# fit on one line is wrapped at spaces so the button grows taller instead of wider.
+func _fit_overlay_button(
+	button: Button,
+	preferred: Vector2,
+	natural: Vector2,
+	max_width: float,
+) -> Vector2:
+	var required := natural
+	if natural.x > max_width:
+		var font := button.get_theme_font("font")
+		var font_size := button.get_theme_font_size("font_size")
+		var padding := (
+			natural.x
+			- font.get_string_size(button.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		)
+		var lines := PackedStringArray()
+		var current := ""
+		for word in button.text.split(" "):
+			var candidate := word if current.is_empty() else current + " " + word
+			var line_width := font.get_string_size(
+				candidate, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size
+			).x
+			if current.is_empty() or word.is_empty() or line_width + padding <= max_width:
+				current = candidate
+			else:
+				lines.append(current)
+				current = word
+		lines.append(current)
+		button.text = "\n".join(lines)
+		required = button.get_combined_minimum_size()
+	return Vector2(
+		minf(maxf(preferred.x, required.x), maxf(max_width, required.x)),
+		maxf(preferred.y, required.y),
+	)
 
 
 func _resize_ui_root() -> void:
@@ -813,6 +981,7 @@ func _release_control_focus() -> void:
 		or focus_owner == language_button
 		or focus_owner == recipes_button
 		or focus_owner == restart_button
+		or focus_owner == mode_button
 		or language_menu.is_ancestor_of(focus_owner)
 	):
 		focus_owner.release_focus()
@@ -834,5 +1003,7 @@ func _gamepad_glyph(button: String) -> String:
 		or "054c" in name
 	)
 	if is_playstation:
-		return {"A": "✕", "B": "◯", "X": "☐", "Y": "△", "LB": "L1"}.get(button, button)
+		return {"A": "✕", "B": "◯", "X": "☐", "Y": "△", "LB": "L1", "RB": "R1"}.get(
+			button, button,
+		)
 	return {"A": "Ⓐ", "B": "Ⓑ", "X": "Ⓧ", "Y": "Ⓨ"}.get(button, button)
