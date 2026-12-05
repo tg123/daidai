@@ -38,6 +38,7 @@ const DEFAULT_SETTINGS_PATH := "user://settings.cfg"
 @onready var effects: DaiDaiEffects = $Effects
 @onready var audio: DaiDaiAudio = $Audio
 @onready var hud: DaiDaiHUD = $HUD
+@onready var creatures: DaiDaiPondCreatures = $PondCreatures
 
 var cols := 40
 var rows := 30
@@ -141,6 +142,7 @@ func _ready() -> void:
 	bean_spawner.bean_landed.connect(_on_bean_landed)
 	effects.falling_bean_landed.connect(_on_falling_bean_landed)
 	hud.bind_game(self)
+	creatures.setup(snake, bean_spawner, effects, audio, hud, _is_occupied)
 	reset_game(false)
 	next_sky_drop_ms = Time.get_ticks_msec() + rng.randf_range(60000.0, 120000.0)
 
@@ -228,6 +230,7 @@ func reset_game(run_immediately: bool = false) -> void:
 	snake.reset(cols, rows)
 	effects.reset(cols, rows)
 	bean_spawner.reset(cols, rows, _is_occupied)
+	creatures.reset(cols, rows)
 	_fit_camera()
 	_show_message("" if run_immediately else _start_prompt())
 	if run_immediately:
@@ -245,6 +248,8 @@ func _process(delta: float) -> void:
 			_game_update()
 			if game_over:
 				break
+		if not game_over:
+			creatures.advance(delta)
 		game_clock_ms += delta_ms
 		var seconds := int(floor(game_clock_ms / 1000.0))
 		if seconds != elapsed_seconds:
@@ -290,6 +295,7 @@ func _game_update() -> void:
 		or _find_on_path(
 			shed_skin, previous_head, head, DaiDaiSnake.HEAD_RADIUS + DaiDaiSnake.BODY_RADIUS,
 		) >= 0
+		or creatures.blocks_movement(previous_head, head)
 	):
 		if mode != MODE_DAIDAI:
 			lives -= 1
@@ -304,6 +310,7 @@ func _game_update() -> void:
 	var consumed_beans := bean_spawner.consume_along(previous_head, head)
 	for bean in consumed_beans:
 		snake.eaten_colors.push_front(int(bean["color"]))
+		score += creatures.claim_bean_bonus(bean)
 		_eat_bean(bean)
 		bean_spawner.spawn_bean()
 
@@ -681,6 +688,14 @@ func _try_debug_cheat(keycode: Key) -> bool:
 		KEY_6:
 			growth_pending += 1
 			_show_effect(_t("fx.lenPlus"))
+		KEY_7:
+			creatures.spawn_fish()
+		KEY_8:
+			creatures.spawn_dragonfly()
+		KEY_9:
+			creatures.spawn_frog()
+		KEY_0:
+			creatures.spawn_turtle()
 		_:
 			return false
 	return true
@@ -945,6 +960,7 @@ func _is_occupied(cell: Vector2) -> bool:
 		or _array_has_cell(shed_skin, cell)
 		or _array_has_cell(gold_beans, cell)
 		or _array_has_cell(mushrooms, cell)
+		or creatures.reserves_cell(cell)
 	)
 
 

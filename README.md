@@ -42,6 +42,17 @@ Microsoft Store 的 Xbox 版本现为原生 Godot 构建，不再使用 PWA 或 
 | 🔵 蓝 | 降雨 | 天降骤雨，每豆 +10   |
 | 🟣 紫 | 寸缩 | 长度减半             |
 
+池塘里还住着几位邻居，大多无害，只是让池塘更热闹：
+
+| 生物    | 行为                                                         |
+| ------- | ------------------------------------------------------------ |
+| 🐟 鱼   | 从水中游过，顺路把豆子拱到别处                               |
+| 🪰 蜻蜓 | 停在某颗豆子上；趁它还在时吃掉那颗豆子额外 +20               |
+| 🐸 青蛙 | 从水里跳出来用舌头抢豆子；靠近它会把它吓跑                   |
+| 🐢 乌龟 | 入场前边缘会出现橙色警示圈，随后慢慢横穿池塘；撞上它就会死 |
+
+乌龟遇到挡路的呆呆虫会停下等待，不会主动撞上来。
+
 ## 与原版的不同
 
 复刻在保留 1999 原版核心玩法的基础上做了一些扩展和现代化调整：
@@ -54,6 +65,7 @@ Microsoft Store 的 Xbox 版本现为原生 Godot 构建，不再使用 PWA 或 
 - **🟣 紫豆寸缩** — 长度直接减半（向上取整），用来救命。
 - **🌧️ 天降豆子** — 取代原版"60s 随机删一颗豆"的设定。开局 60–120 秒后随机时点（最多每 60s 一次）从天而降 0–3 颗豆子，带溅水波纹。
 - **🐍 蜕皮机制** — 每 20 颗蜕一次皮，蜕下的皮永久留在地图上、蛇撞到会死（与原版一致）。橙豆圣光/激光可把皮转成金豆（与原版一致）；绿豆生机可随机将最多 5 段皮转回豆子（与原版一致）。
+- **🐸 池塘生物** — 新增鱼、蜻蜓、青蛙和乌龟，按游戏时间不定期出现（暂停时一起静止）。鱼会拱走豆子、青蛙会抢豆子、蜻蜓豆有额外分；只有乌龟是致命障碍，且入场前会提前警示。
 - **🎵 音效 / 音乐** — 使用 Godot 音频系统重做，浏览器通过 Web Audio API 播放。
 - **🎮 多端输入** — 键盘 / 触屏滑动 / Xbox & PlayStation 手柄全支持，并自动检测显示对应按键提示。
 
@@ -86,6 +98,7 @@ python -m http.server 8080 --directory dist
 godot --headless --path godot --script res://tests/rules_test.gd
 godot --headless --path godot --script res://tests/gameplay_test.gd
 godot --headless --path godot --script res://tests/integration_test.gd
+godot --headless --path godot --script res://tests/creatures_test.gd
 godot --headless --path godot --script res://tests/regression_test.gd
 godot --headless --path godot --script res://tests/performance_test.gd
 godot --headless --path godot --quit-after 120

@@ -420,7 +420,7 @@ func _run() -> void:
 		game.reset_game(false)
 		_check(game._try_debug_cheat(KEY_6), "debug key 6 is accepted")
 		_check(game.growth_pending == 1, "debug key 6 queues one growth unit")
-		_check(not game._try_debug_cheat(KEY_0), "unmapped debug keys pass through")
+		_check(not game._try_debug_cheat(KEY_MINUS), "unmapped debug keys pass through")
 		game.reset_game(false)
 		_check(game._try_debug_cheat(KEY_3), "debug key 3 is accepted")
 		_check(
