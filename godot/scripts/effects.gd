@@ -43,6 +43,8 @@ var ephemeral_node: Node3D
 var particles: Array[Dictionary] = []
 var ripples: Array[Dictionary] = []
 var falling_beans: Array[Dictionary] = []
+# Daily runs advance playable falls from the gameplay clock so pauses freeze them.
+var gameplay_driven_falls := false
 var bubbles: Array[Dictionary] = []
 var skin_nodes: Array[MeshInstance3D] = []
 var gold_nodes: Array[MeshInstance3D] = []
@@ -373,13 +375,17 @@ func start_heavy_rain() -> void:
 		_delayed_rain_wave(1.6)
 
 
-func spawn_falling_bean(cell: Vector2, color_index: int) -> void:
+func spawn_falling_bean(
+	cell: Vector2, color_index: int, fall_rng: RandomNumberGenerator = null,
+) -> void:
+	# Seeded runs pass their own stream so landing times do not depend on cosmetics.
+	var fall_source := fall_rng if fall_rng != null else rng
 	var bean := MeshInstance3D.new()
 	bean.mesh = falling_bean_meshes[color_index]
 	bean.material_override = falling_bean_materials[color_index]
 	bean.scale = Vector3.ONE * DaiDaiBeanVisuals.VISUAL_SCALE
 	bean.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	bean.position = Vector3(cell.x, rng.randf_range(12.0, 17.0), cell.y)
+	bean.position = Vector3(cell.x, fall_source.randf_range(12.0, 17.0), cell.y)
 	ephemeral_node.add_child(bean)
 	falling_beans.append(
 		{
@@ -387,7 +393,7 @@ func spawn_falling_bean(cell: Vector2, color_index: int) -> void:
 			"cell": cell,
 			"color": color_index,
 			"velocity": 0.0,
-			"gravity": rng.randf_range(0.008, 0.012) * 3600.0,
+			"gravity": fall_source.randf_range(0.008, 0.012) * 3600.0,
 		},
 	)
 
@@ -534,6 +540,23 @@ func _make_mushroom() -> Node3D:
 	return root
 
 
+func advance_falling_beans(delta: float) -> void:
+	for i in range(falling_beans.size() - 1, -1, -1):
+		var falling := falling_beans[i]
+		var node := falling["node"] as MeshInstance3D
+		falling["velocity"] = float(falling["velocity"]) + float(falling["gravity"]) * delta
+		node.position.y -= float(falling["velocity"]) * delta
+		node.rotation.y += delta * 3.0
+		if node.position.y <= 0.4:
+			var cell := falling["cell"] as Vector2
+			var color_index := int(falling["color"])
+			node.queue_free()
+			falling_beans.remove_at(i)
+			spawn_particles(Vector3(cell.x, 0.4, cell.y), DaiDaiRules.COLORS[color_index], 6)
+			spawn_ripple(Vector3(cell.x, 0.4, cell.y))
+			falling_bean_landed.emit(cell, color_index)
+
+
 func _process(delta: float) -> void:
 	for i in range(particles.size() - 1, -1, -1):
 		var particle := particles[i]
@@ -554,21 +577,8 @@ func _process(delta: float) -> void:
 
 	_update_rain_splashes(delta)
 	_update_ripples(delta)
-
-	for i in range(falling_beans.size() - 1, -1, -1):
-		var falling := falling_beans[i]
-		var node := falling["node"] as MeshInstance3D
-		falling["velocity"] = float(falling["velocity"]) + float(falling["gravity"]) * delta
-		node.position.y -= float(falling["velocity"]) * delta
-		node.rotation.y += delta * 3.0
-		if node.position.y <= 0.4:
-			var cell := falling["cell"] as Vector2
-			var color_index := int(falling["color"])
-			node.queue_free()
-			falling_beans.remove_at(i)
-			spawn_particles(Vector3(cell.x, 0.4, cell.y), DaiDaiRules.COLORS[color_index], 6)
-			spawn_ripple(Vector3(cell.x, 0.4, cell.y))
-			falling_bean_landed.emit(cell, color_index)
+	if not gameplay_driven_falls:
+		advance_falling_beans(delta)
 
 	if bubble_node != null and bubble_node.multimesh != null:
 		for i in range(bubbles.size()):

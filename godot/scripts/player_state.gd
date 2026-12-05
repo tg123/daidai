@@ -21,6 +21,9 @@ var base_speed_ms := 150.0
 var growth_pending := 0
 var combo_color := -1
 var combo_count := 0
+## Last eaten colors (oldest first) and what each scored, for mixed-color chains.
+var color_history: Array[int] = []
+var history_points: Array[int] = []
 var boost_active := false
 var boost_multiplier := 1
 var boost_deadline_ms := 0.0
@@ -52,6 +55,8 @@ func reset_round(base_speed: float) -> void:
 	growth_pending = 0
 	combo_color = -1
 	combo_count = 0
+	color_history.clear()
+	history_points.clear()
 	boost_active = false
 	boost_multiplier = 1
 	boost_deadline_ms = 0.0

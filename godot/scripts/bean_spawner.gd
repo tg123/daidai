@@ -13,6 +13,8 @@ var beans: Array[Dictionary] = []
 var cols := 40
 var rows := 30
 var target_count := DaiDaiRules.BEAN_COUNT
+## Optional colour whitelist (daily-challenge modifiers); empty means all colours.
+var allowed_colors: Array[int] = []
 var occupied_check: Callable
 var rng := RandomNumberGenerator.new()
 var bean_shader: Shader
@@ -21,6 +23,7 @@ var bean_materials: Array[ShaderMaterial] = []
 var halo_textures: Array[GradientTexture2D] = []
 var trail_node: MultiMeshInstance3D
 var animation_accumulator := 0.0
+var gameplay_driven_drops := false
 
 
 func _ready() -> void:
@@ -73,12 +76,24 @@ func spawn_bean() -> bool:
 		var cell := Vector2i(rng.randi_range(0, cols - 1), rng.randi_range(0, rows - 1))
 		if occupied_check.is_valid() and occupied_check.call(cell):
 			continue
-		add_bean(cell, rng.randi_range(0, DaiDaiRules.COLORS.size() - 1), true)
+		var color_index := (
+			rng.randi_range(0, DaiDaiRules.COLORS.size() - 1)
+			if allowed_colors.is_empty()
+			else allowed_colors[rng.randi_range(0, allowed_colors.size() - 1)]
+		)
+		add_bean(cell, color_index, true)
 		return true
 	return false
 
 
+func allowed_color(color_index: int) -> int:
+	if allowed_colors.is_empty() or color_index in allowed_colors:
+		return color_index
+	return allowed_colors[color_index % allowed_colors.size()]
+
+
 func add_bean(cell: Vector2, color_index: int, drop_in: bool = true) -> void:
+	color_index = allowed_color(color_index)
 	var node := _create_bean(color_index)
 	node.position = Vector3(cell.x, 22.4 if drop_in else 0.4, cell.y)
 	add_child(node)
@@ -99,12 +114,29 @@ func consume_at(cell: Vector2) -> Dictionary:
 
 
 func consume_along(from: Vector2, to: Vector2) -> Array[Dictionary]:
-	var consumed: Array[Dictionary] = []
+	var movement := DaiDaiRules.wrapped_delta(from, to, cols, rows)
+	var direction := movement.normalized()
+	var hits: Array[Dictionary] = []
 	for i in range(beans.size() - 1, -1, -1):
 		var bean := beans[i]
 		var target := Vector2(bean["x"], bean["y"])
 		if DaiDaiRules.movement_hits(from, to, target, DaiDaiRules.PICKUP_RADIUS, cols, rows):
-			consumed.push_front(remove_at(i))
+			var offset := DaiDaiRules.wrapped_delta(from, target, cols, rows)
+			var along := offset.dot(direction)
+			var side_squared := offset.length_squared() - along * along
+			var radius_squared := DaiDaiRules.PICKUP_RADIUS * DaiDaiRules.PICKUP_RADIUS
+			var reach := sqrt(maxf(0.0, radius_squared - side_squared))
+			hits.append({"hit": along - reach, "order": i, "bean": remove_at(i)})
+	# Eat in the order the head reaches each bean, not the order they spawned in.
+	hits.sort_custom(
+		func(a: Dictionary, b: Dictionary) -> bool:
+			if a["hit"] != b["hit"]:
+				return a["hit"] < b["hit"]
+			return a["order"] < b["order"]
+	)
+	var consumed: Array[Dictionary] = []
+	for hit in hits:
+		consumed.append(hit["bean"])
 	return consumed
 
 
@@ -138,6 +170,20 @@ func has_cell(cell: Vector2) -> bool:
 	return index_at(cell) >= 0
 
 
+# Landing state drives creature targeting, so daily runs advance it on gameplay time.
+func advance_drops(delta: float) -> void:
+	for bean in beans:
+		var drop_phase := float(bean["drop_phase"])
+		if drop_phase > 0.0:
+			drop_phase = maxf(0.0, drop_phase - DROP_PHASE_RATE * delta)
+			bean["drop_phase"] = drop_phase
+			if drop_phase == 0.0:
+				bean["drop_bounce"] = 1.0
+				bean_landed.emit(Vector2(bean["x"], bean["y"]))
+		elif float(bean["drop_bounce"]) > 0.0:
+			bean["drop_bounce"] = maxf(0.0, float(bean["drop_bounce"]) - DROP_BOUNCE_RATE * delta)
+
+
 func _process(delta: float) -> void:
 	if OS.has_feature("web"):
 		animation_accumulator += delta
@@ -145,21 +191,13 @@ func _process(delta: float) -> void:
 			return
 		delta = animation_accumulator
 		animation_accumulator = 0.0
+	if not gameplay_driven_drops:
+		advance_drops(delta)
 	var now := Time.get_ticks_msec()
 	for bean in beans:
 		var node := bean["node"] as MeshInstance3D
 		var drop_phase := float(bean["drop_phase"])
 		var drop_bounce := float(bean["drop_bounce"])
-		if drop_phase > 0.0:
-			drop_phase = maxf(0.0, drop_phase - DROP_PHASE_RATE * delta)
-			bean["drop_phase"] = drop_phase
-			if drop_phase == 0.0:
-				drop_bounce = 1.0
-				bean["drop_bounce"] = drop_bounce
-				bean_landed.emit(Vector2(bean["x"], bean["y"]))
-		elif drop_bounce > 0.0:
-			drop_bounce = maxf(0.0, drop_bounce - DROP_BOUNCE_RATE * delta)
-			bean["drop_bounce"] = drop_bounce
 		var phase := float(bean["x"]) * 0.73 + float(bean["y"]) * 1.37
 		var rest_y := 0.4 + sin(now * 0.0024 + phase) * 0.12
 		node.position.y = rest_y + drop_phase * drop_phase * 22.0

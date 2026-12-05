@@ -46,6 +46,36 @@ func _run() -> void:
 	_check(DaiDaiRules.eat_score(false, 1, false) == 5, "base score")
 	_check(DaiDaiRules.eat_score(true, 1, false) == 15, "rain bonus precedes multipliers")
 	_check(DaiDaiRules.eat_score(true, 4, true) == 600, "rain boost and god multipliers stack")
+	var rainbow := DaiDaiRules.match_sequence([0, 3, 2, 1, 4] as Array[int])
+	_check(rainbow.get("kind") == "rainbow", "five different colors form a rainbow in any order")
+	var duet := DaiDaiRules.match_sequence([2, 0, 1, 0, 1, 0] as Array[int])
+	_check(
+		duet.get("kind") == "duet" and duet.get("colors") == [0, 1],
+		"only the latest five colors are matched for an alternating duet",
+	)
+	var mix := DaiDaiRules.match_sequence([0, 0, 0, 4, 4] as Array[int])
+	_check(mix.get("kind") == "mix" and mix.get("colors") == [0, 4], "three plus two forms a mix")
+	_check(
+		DaiDaiRules.match_sequence([0, 0, 0, 0, 0] as Array[int]).is_empty(),
+		"five of a kind is left to the same-color combo",
+	)
+	_check(
+		DaiDaiRules.match_sequence([0, 0, 4, 4, 4] as Array[int]).is_empty(),
+		"two plus three is not a recipe",
+	)
+	_check(
+		DaiDaiRules.match_sequence([0, 1, 2, 3] as Array[int]).is_empty(),
+		"sequences need five beans",
+	)
+	_check(
+		DaiDaiRules.recipe_id({"kind": "duet", "colors": [4, 1]}) == "duet:1-4"
+		and DaiDaiRules.recipe_id({"kind": "duet", "colors": [1, 4]}) == "duet:1-4",
+		"duet recipes are symmetric",
+	)
+	_check(
+		DaiDaiRules.recipe_id({"kind": "mix", "colors": [4, 1]}) == "mix:4-1",
+		"mix recipes keep their order",
+	)
 
 	if failures.is_empty():
 		print("Godot rules test passed")

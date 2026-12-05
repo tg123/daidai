@@ -1,4 +1,4 @@
-[gd_scene load_steps=10 format=3 uid="uid://b8daidaimain00"]
+[gd_scene load_steps=11 format=3 uid="uid://b8daidaimain00"]
 
 [ext_resource type="Script" path="res://scripts/game.gd" id="1_game"]
 [ext_resource type="Script" path="res://scripts/snake.gd" id="2_snake"]
@@ -6,6 +6,7 @@
 [ext_resource type="Script" path="res://scripts/effects.gd" id="4_effects"]
 [ext_resource type="Script" path="res://scripts/audio_manager.gd" id="5_audio"]
 [ext_resource type="Script" path="res://scripts/hud.gd" id="6_hud"]
+[ext_resource type="Script" path="res://scripts/pond_creatures.gd" id="7_creatures"]
 
 [sub_resource type="Environment" id="Environment_main"]
 background_mode = 1
@@ -47,6 +48,9 @@ script = ExtResource("2_snake")
 
 [node name="BeanSpawner" type="Node3D" parent="."]
 script = ExtResource("3_beans")
+
+[node name="PondCreatures" type="Node3D" parent="."]
+script = ExtResource("7_creatures")
 
 [node name="Audio" type="Node" parent="."]
 script = ExtResource("5_audio")

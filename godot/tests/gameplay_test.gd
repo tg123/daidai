@@ -167,6 +167,119 @@ func _run() -> void:
 
 	game.reset_game(false)
 	game.set_process(false)
+	game.discovered_recipes.clear()
+	for color_index in [0, 3, 0, 3]:
+		game._eat_bean({"x": 0, "y": 0, "color": color_index})
+	_check(game.color_history == [0, 3, 0, 3], "eaten colors are queued for sequences")
+	game._eat_bean({"x": 0, "y": 0, "color": 0})
+	_check(
+		game.boost_active
+		and is_equal_approx(
+			game.boost_deadline_ms - game.game_clock_ms, game.BOOST_DURATION_MS * 0.5,
+		),
+		"duet fires red magic at half duration",
+	)
+	_check(
+		game.golden_projectiles.size() == 1
+		and int(game.golden_projectiles[0]["life"]) == 60,
+		"duet also fires the second color's magic at half range",
+	)
+	_check(
+		game.color_history.is_empty() and game.combo_count == 0,
+		"a sequence combo consumes the history and same-color counter",
+	)
+	_check(game.discovered_recipes == ["duet:0-3"], "a new recipe is discovered")
+	game._eat_bean({"x": 0, "y": 0, "color": 3})
+	_check(
+		game.color_history == [3] and game.discovered_recipes.size() == 1,
+		"beans from a finished sequence are not reused",
+	)
+
+	game.reset_game(false)
+	game.set_process(false)
+	for color_index in [3, 3, 3, 3]:
+		game._eat_bean({"x": 0, "y": 0, "color": color_index})
+	var projectiles_before := game.golden_projectiles.size()
+	game._eat_bean({"x": 0, "y": 0, "color": 3})
+	_check(
+		game.golden_projectiles.size() == projectiles_before + 1
+		and game.color_history.is_empty(),
+		"five of a kind still fires full magic and clears the sequence",
+	)
+
+	game.reset_game(false)
+	game.set_process(false)
+	game.discovered_recipes.clear()
+	for color_index in [4, 4, 4, 2]:
+		game._eat_bean({"x": 0, "y": 0, "color": color_index})
+	var mix_score := game.score
+	game._eat_bean({"x": 0, "y": 0, "color": 2})
+	_check(
+		game.score - mix_score == 5 + DaiDaiRules.MIX_BONUS,
+		"three plus two adds its bonus",
+	)
+	_check(not game.is_raining and game.discovered_recipes == ["mix:4-2"], "mix fires only A")
+
+	game.reset_game(false)
+	game.set_process(false)
+	for color_index in [4, 4, 4, 2]:
+		game._eat_bean({"x": 0, "y": 0, "color": color_index})
+	snake.cells.clear()
+	for x in range(20):
+		snake.cells.append(Vector2(x, 2))
+	game._eat_bean({"x": 0, "y": 0, "color": 2})
+	_check(snake.cells.size() == 15, "a purple mix shrinks the snake by a quarter")
+	await _test_half_strength_magic(game)
+	_test_recipes_persist(game)
+
+	game.reset_game(false)
+	game.set_process(false)
+	game.discovered_recipes.clear()
+	var regular_beans := spawner.beans.size()
+	for color_index in [4, 3, 2, 1]:
+		game._eat_bean({"x": 0, "y": 0, "color": color_index})
+	game._eat_bean({"x": 0, "y": 0, "color": 0})
+	_check(game.score == 50, "rainbow doubles the five sequence beans' score")
+	_check(
+		spawner.beans.is_empty() and game.gold_beans.size() == regular_beans,
+		"rainbow turns every bean gold",
+	)
+	game.game_clock_ms += DaiDaiRules.RAINBOW_DURATION_MS
+	game._game_update()
+	_check(
+		game.gold_beans.is_empty() and spawner.beans.size() == regular_beans,
+		"rainbow gold beans revert after ten seconds",
+	)
+
+	game.reset_game(false)
+	game.set_process(false)
+	var rainbow_target := DaiDaiRules.wrap_position(
+		snake.cells[0] + snake.direction, game.cols, game.rows,
+	)
+	while spawner.has_cell(rainbow_target):
+		spawner.remove_at(spawner.index_at(rainbow_target))
+	game.gold_beans = [
+		{
+			"x": rainbow_target.x,
+			"y": rainbow_target.y,
+			"life": game.GOLD_LIFE,
+			"expires_ms": game.game_clock_ms,
+			"revert_color": 2,
+		},
+	]
+	game._game_update()
+	_check(
+		game.score == 5 and game.color_history == [2] and game.gold_beans.is_empty(),
+		"an expired rainbow gold bean is eaten as its original color",
+	)
+	_check(
+		game.hud.recipe_book_text(game.discovered_recipes).contains("🌈")
+		and game.hud.recipe_book_text([] as Array[String]).contains("???"),
+		"recipe book reveals only discovered recipes",
+	)
+
+	game.reset_game(false)
+	game.set_process(false)
 	snake.cells.clear()
 	for x in range(24):
 		snake.cells.append(Vector2(x, 2))
@@ -420,7 +533,32 @@ func _run() -> void:
 		game.reset_game(false)
 		_check(game._try_debug_cheat(KEY_6), "debug key 6 is accepted")
 		_check(game.growth_pending == 1, "debug key 6 queues one growth unit")
-		_check(not game._try_debug_cheat(KEY_0), "unmapped debug keys pass through")
+		_check(not game._try_debug_cheat(KEY_MINUS), "unmapped debug keys pass through")
+		game.reset_game(false)
+		var creatures_before := game.creatures.creatures.size()
+		_check(game._try_debug_cheat(KEY_8), "debug key 8 is accepted")
+		_check(
+			game.boost_active and game.creatures.creatures.size() == creatures_before,
+			"debug key 8 fires the duet without summoning a creature",
+		)
+		game.reset_game(false)
+		_check(game._try_debug_cheat(KEY_1, true), "shift+1 debug key is accepted")
+		_check(
+			not game.boost_active
+			and game.creatures.count(DaiDaiPondCreatures.Kind.FISH) == 1,
+			"shift+1 summons a fish instead of red magic",
+		)
+		game.reset_game(false)
+		var web_shift_one := InputEventKey.new()
+		web_shift_one.pressed = true
+		web_shift_one.shift_pressed = true
+		web_shift_one.keycode = KEY_EXCLAM
+		web_shift_one.physical_keycode = KEY_1
+		game._unhandled_input(web_shift_one)
+		_check(
+			game.creatures.count(DaiDaiPondCreatures.Kind.FISH) == 1,
+			"web-style shift+1 (reported as !) still summons a fish",
+		)
 		game.reset_game(false)
 		_check(game._try_debug_cheat(KEY_3), "debug key 3 is accepted")
 		_check(
@@ -429,8 +567,12 @@ func _run() -> void:
 		)
 
 	_test_analog_movement(game)
+	await _test_mouse_movement(game)
 	_test_multiple_pickups(game)
+	_test_sequence_pickup_edge_cases(game)
+	_test_rainbow_pickup_edge_cases(game)
 	_test_versus(game)
+	_test_versus_with_main_features(game)
 
 	main.free()
 	packed_scene = null
@@ -442,6 +584,138 @@ func _run() -> void:
 		for failure in failures:
 			push_error(failure)
 		quit(1)
+
+
+func _test_mouse_movement(game: DaiDaiGame) -> void:
+	var original_size := root.size
+	root.size = Vector2i(1280, 720)
+	await process_frame
+	game.reset_game(false)
+	var snake := game.snake
+	var camera := game.get_node("Camera3D") as Camera3D
+	var head := snake.head_node.global_position
+	var heading := Vector2(0.8, 0.3).normalized()
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	for offset in [0.0, DaiDaiSnake.HEAD_RADIUS * 0.25]:
+		game.reset_game(false)
+		head = snake.head_node.global_position
+		click.position = camera.unproject_position(head + Vector3(0, 0, offset))
+		game._unhandled_input(click)
+		_check(
+			not game.paused and game.has_started and game.mouse_steering,
+			"initial click inside the mouse deadzone starts play",
+		)
+		_check(snake.next_direction == Vector2.RIGHT, "deadzone click preserves the heading")
+
+	for run_immediately in [false, true]:
+		for action in ["snake_left", "snake_up"]:
+			game.reset_game(run_immediately)
+			head = snake.head_node.global_position
+			click.position = camera.unproject_position(head + Vector3(0, 0, 8))
+			Input.action_press(action, 0.8)
+			game._unhandled_input(click)
+			var expected := Vector2.RIGHT if action == "snake_left" else Vector2.UP
+			_check(
+				not game.paused and snake.next_direction == expected,
+				"initial mouse press respects held input priority, including blocked reversals",
+			)
+			game._poll_direction()
+			Input.action_release(action)
+			_check(
+				snake.next_direction == expected,
+				"held input leaves no mouse-selected turn after polling",
+			)
+
+	game.reset_game(false)
+	head = snake.head_node.global_position
+	click.position = camera.unproject_position(head + Vector3(8, 0, 3))
+
+	click.device = InputEvent.DEVICE_ID_EMULATION
+	game._unhandled_input(click)
+	_check(game.paused and not game.mouse_steering, "touch-emulated mouse cannot start steering")
+	click.device = 0
+	click.button_index = MOUSE_BUTTON_RIGHT
+	game._unhandled_input(click)
+	_check(game.paused and not game.mouse_steering, "right click does not start mouse steering")
+	click.button_index = MOUSE_BUTTON_LEFT
+	game.get_viewport().push_input(click, true)
+	_check(not game.paused and game.mouse_steering, "left mouse starts the initial run")
+	_check(
+		snake.next_direction.is_equal_approx(heading),
+		"mouse projection preserves the exact pond-space angle",
+	)
+
+	var motion := InputEventMouseMotion.new()
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	motion.position = camera.unproject_position(head + Vector3(3, 0, -8))
+	game._input(motion)
+	game._poll_direction()
+	var moved_heading := Vector2(3, -8).normalized()
+	_check(snake.next_direction.is_equal_approx(moved_heading), "held mouse follows cursor motion")
+	snake.head_node.position += Vector3(1, 0, 0)
+	game._poll_direction()
+	_check(
+		snake.next_direction.is_equal_approx(Vector2(2, -8).normalized()),
+		"held stationary cursor updates steering as the worm moves",
+	)
+	snake.head_node.position -= Vector3(1, 0, 0)
+
+	Input.action_press("snake_down")
+	game._poll_direction()
+	Input.action_release("snake_down")
+	_check(snake.next_direction == Vector2.DOWN, "keyboard direction takes priority over mouse")
+	motion.position = camera.unproject_position(head - Vector3(8, 0, 0))
+	game._input(motion)
+	game._poll_direction()
+	_check(snake.next_direction == Vector2.DOWN, "mouse cannot reverse the actual heading")
+	motion.position = camera.unproject_position(head)
+	game._input(motion)
+	game._poll_direction()
+	_check(snake.next_direction == Vector2.DOWN, "cursor on the head keeps the current heading")
+
+	click.pressed = false
+	game.get_viewport().push_input(click, true)
+	motion.position = camera.unproject_position(head + Vector3(3, 0, -8))
+	game._input(motion)
+	game._poll_direction()
+	_check(not game.mouse_steering, "mouse release ends steering even before GUI handling")
+	_check(snake.next_direction == Vector2.DOWN, "released mouse keeps the last heading")
+	click.pressed = true
+	game._unhandled_input(click)
+	motion.button_mask = 0
+	game._input(motion)
+	_check(not game.mouse_steering, "motion without the held button clears stale mouse steering")
+
+	game._unhandled_input(click)
+	game.set_paused(true)
+	game._unhandled_input(click)
+	_check(game.paused and not game.mouse_steering, "mouse cannot resume a mid-game pause")
+	game.set_paused(false)
+	game._unhandled_input(click)
+	game._set_application_focus(false)
+	game._set_application_focus(true)
+	_check(game.paused and not game.mouse_steering, "focus loss clears held mouse steering")
+	game.set_paused(false)
+	game._unhandled_input(click)
+	game.reset_game(false)
+	game._poll_direction()
+	_check(game.paused and not game.mouse_steering, "restart clears held mouse steering")
+	game.game_over = true
+	game._unhandled_input(click)
+	game._poll_direction()
+	_check(game.paused and not game.mouse_steering, "mouse cannot start a game-over run")
+	game.reset_game(false)
+	click.position = game.hud.mute_button.get_global_rect().get_center() * game.hud.ui_scale
+	game.get_viewport().push_input(click, true)
+	_check(game.paused and not game.mouse_steering, "clicking HUD controls does not steer or start")
+	click.pressed = false
+	game.get_viewport().push_input(click, true)
+	game.audio.set_muted(true)
+	root.size = original_size
+	await process_frame
+	game.reset_game(false)
 
 
 func _test_mode_records_are_isolated(game: DaiDaiGame) -> void:
@@ -484,6 +758,95 @@ func _test_mode_records_are_isolated(game: DaiDaiGame) -> void:
 	DirAccess.remove_absolute(absolute_path)
 	game.set_mode(DaiDaiGame.MODE_NORMAL)
 	game.set_process(false)
+
+
+func _test_half_strength_magic(game: DaiDaiGame) -> void:
+	var snake := game.snake
+	game.reset_game(false)
+	game.set_process(false)
+	game.trigger_magic(1, DaiDaiRules.SEQUENCE_STRENGTH, false)
+	_check(game.rain_waves_remaining == 3, "half-strength blue magic rains three waves")
+	game.trigger_magic(1)
+	_check(game.rain_waves_remaining == 5, "full-strength blue magic rains five waves")
+
+	game.reset_game(false)
+	game.set_process(false)
+	for x in range(5):
+		game.shed_skin.append({"x": x, "y": 1, "life": 100})
+	var falling_before := game.effects.falling_beans.size()
+	game.trigger_magic(2, DaiDaiRules.SEQUENCE_STRENGTH, false)
+	_check(
+		game.shed_skin.size() == 2
+		and game.effects.falling_beans.size() == falling_before + 3,
+		"half-strength green magic recovers only three skins",
+	)
+
+	game.reset_game(false)
+	game.set_process(false)
+	snake.cells.clear()
+	for x in range(20):
+		snake.cells.append(Vector2(x, 2))
+	game.trigger_magic(4, DaiDaiRules.SEQUENCE_STRENGTH, false)
+	_check(snake.cells.size() == 15, "half-strength purple magic shrinks by a quarter")
+
+	game.reset_game(false)
+	game.set_process(false)
+	# Let the cancelled rain coroutines, rain visuals and blue audio timers finish
+	# before the scene is freed so no SceneTreeTimer leaks at exit.
+	Engine.time_scale = 20.0
+	await create_timer(8.0).timeout
+	Engine.time_scale = 1.0
+
+
+func _test_recipes_persist(game: DaiDaiGame) -> void:
+	var settings_path := "user://test_recipe_book.cfg"
+	var absolute_path := ProjectSettings.globalize_path(settings_path)
+	var previous_path := game.settings_path
+	var previous_recipes := game.discovered_recipes.duplicate()
+	DirAccess.remove_absolute(absolute_path)
+	var records := ConfigFile.new()
+	records.set_value("game", "hi_score", 123)
+	records.set_value("game", "mode", DaiDaiGame.MODE_HARD)
+	records.set_value("recipes", "discovered", ["duet:0-3"])
+	records.save(settings_path)
+	game.settings_path = settings_path
+
+	game.discovered_recipes = game._load_recipes()
+	_check(game.discovered_recipes == ["duet:0-3"], "saved recipes are loaded")
+	_check(game._discover_recipe("mix:4-2"), "a new recipe is discovered from a saved book")
+	_check(not game._discover_recipe("duet:0-3"), "a saved recipe is not rediscovered")
+	_check(
+		game._load_recipes() == ["duet:0-3", "mix:4-2"],
+		"discovered recipes survive a reload",
+	)
+	var saved := ConfigFile.new()
+	saved.load(settings_path)
+	_check(int(saved.get_value("game", "hi_score", 0)) == 123, "saving recipes keeps the high score")
+	_check(
+		str(saved.get_value("game", "mode", "")) == DaiDaiGame.MODE_HARD,
+		"saving recipes keeps the saved mode",
+	)
+
+	game.settings_path = previous_path
+	DirAccess.remove_absolute(absolute_path)
+	_check(
+		previous_path == DaiDaiGame.DEFAULT_SETTINGS_PATH,
+		"tests start with the default settings path",
+	)
+	var default_exists := FileAccess.file_exists(previous_path)
+	var default_contents := (
+		FileAccess.get_file_as_string(previous_path) if default_exists else ""
+	)
+	_check(game._discover_recipe("duet:1-4"), "recipes are still discovered in test mode")
+	_check(
+		FileAccess.file_exists(previous_path) == default_exists
+		and (
+			not default_exists
+			or FileAccess.get_file_as_string(previous_path) == default_contents
+		),
+		"test mode never writes recipes to the default settings file",
+	)
+	game.discovered_recipes = previous_recipes
 
 
 func _test_analog_movement(game: DaiDaiGame) -> void:
@@ -666,6 +1029,107 @@ func _prepare_multiple_pickups(game: DaiDaiGame) -> void:
 	game.snake.direction = Vector2.DOWN
 	game.snake.next_direction = Vector2.DOWN
 
+
+func _test_sequence_pickup_edge_cases(game: DaiDaiGame) -> void:
+	var spawner := game.bean_spawner
+	var snake := game.snake
+	for start_y in [4.5, game.rows - 0.5]:
+		_prepare_multiple_pickups(game)
+		snake.cells.clear()
+		for i in range(DaiDaiRules.START_LENGTH):
+			snake.cells.append(DaiDaiRules.wrap_position(
+				Vector2(5.5, start_y - i), game.cols, game.rows,
+			))
+		game.discovered_recipes.clear()
+		for color_index in [0, 2, 0, 2]:
+			game._eat_bean({"x": 0, "y": 0, "color": color_index})
+		# The farther bean is inserted first, so array order disagrees with path order.
+		spawner.add_bean(
+			DaiDaiRules.wrap_position(Vector2(5.5, start_y + 1.0), game.cols, game.rows),
+			2, false,
+		)
+		spawner.add_bean(
+			DaiDaiRules.wrap_position(Vector2(5.5, start_y + 0.2), game.cols, game.rows),
+			0, false,
+		)
+		game._game_update()
+		_check(
+			snake.eaten_colors.slice(0, 2) == [2, 0]
+			and game.discovered_recipes == ["duet:0-2"]
+			and game.color_history == [2],
+			"swept pickups follow path order (start y %s)" % start_y,
+		)
+
+	_prepare_multiple_pickups(game)
+	var restored := Vector2(6.3, 4.5)
+	game.gold_beans = [
+		{
+			"x": restored.x,
+			"y": restored.y,
+			"life": game.GOLD_LIFE,
+			"expires_ms": game.game_clock_ms,
+			"revert_color": 1,
+		},
+	]
+	game._game_update()
+	_check(
+		game.gold_beans.is_empty()
+		and spawner.beans.size() == 1
+		and Vector2(spawner.beans[0]["x"], spawner.beans[0]["y"]).is_equal_approx(restored)
+		and int(spawner.beans[0]["color"]) == 1,
+		"rainbow gold beans near the snake revert in place with their color",
+	)
+	game.reset_game(false)
+
+
+func _test_rainbow_pickup_edge_cases(game: DaiDaiGame) -> void:
+	var spawner := game.bean_spawner
+	var creatures := game.creatures
+
+	_prepare_multiple_pickups(game)
+	creatures.auto_spawn = false
+	for color_index in [4, 3, 2, 1]:
+		game._eat_bean({"x": 0, "y": 0, "color": color_index})
+	spawner.add_bean(Vector2(5.5, 5.5), 0, false)
+	var perched := spawner.beans[spawner.beans.size() - 1]
+	_check(creatures.spawn_dragonfly(perched), "a dragonfly can target the rainbow bean")
+	for _i in range(40):
+		creatures.advance(0.05)
+	game._game_update()
+	var bonus := DaiDaiPondCreatures.DRAGONFLY_BONUS
+	_check(
+		game.score == 2 * (25 + bonus),
+		"rainbow doubles a dragonfly bonus earned by one of its beans",
+	)
+
+	_prepare_multiple_pickups(game)
+	creatures.auto_spawn = false
+	for color_index in [4, 3, 2, 1]:
+		game._eat_bean({"x": 0, "y": 0, "color": color_index})
+	# The nearer bean completes the rainbow; the farther one is in the same sweep.
+	spawner.add_bean(Vector2(5.5, 5.4), 2, false)
+	spawner.add_bean(Vector2(5.5, 5.0), 0, false)
+	spawner.add_bean(Vector2(9, 9), 3, false)
+	var growth_before := game.growth_pending
+	game._game_update()
+	_check(
+		game.score == 20 + 5 + 25 + 30,
+		"a bean swept after a rainbow is collected as gold",
+	)
+	_check(
+		game.beans_eaten == 5
+		and game.color_history.is_empty()
+		and game.snake.eaten_colors == [0]
+		and game.growth_pending == growth_before,
+		"a bean swept after a rainbow is not eaten as a regular bean",
+	)
+	_check(
+		game.gold_beans.size() == 1
+		and Vector2(game.gold_beans[0]["x"], game.gold_beans[0]["y"]) == Vector2(9, 9)
+		and spawner.beans.size() == 2,
+		"a mid-sweep rainbow keeps bean counts consistent",
+	)
+	game.reset_game(false)
 
 func _test_multiple_pickups(game: DaiDaiGame) -> void:
 	var spawner := game.bean_spawner
@@ -893,14 +1357,14 @@ func _test_versus(game: DaiDaiGame) -> void:
 	)
 
 	game.reset_game(false)
-	game.trigger_magic(0, p2)
+	game.trigger_magic(0, 1.0, true, p2)
 	_check(
 		p2.boost_active and p2.speed_ms == 100.0 and not p1.boost_active and p1.speed_ms == 150.0,
 		"red boost only speeds up its caster",
 	)
 	p1.is_raining = true
 	var p2_score := p2.score
-	game._eat_bean({"x": 0, "y": 0, "color": 2}, p2)
+	game._eat_bean({"x": 0, "y": 0, "color": 2}, 0, p2)
 	_check(p2.score - p2_score == 10, "the rain bonus only applies to its caster")
 
 	game.reset_game(false)
@@ -908,7 +1372,7 @@ func _test_versus(game: DaiDaiGame) -> void:
 	for i in range(10):
 		long_cells.append(Vector2(20 - i, 10))
 	_place_worm(p2.snake, long_cells, Vector2.RIGHT)
-	game.trigger_magic(4, p1)
+	game.trigger_magic(4, 1.0, true, p1)
 	_check(
 		p2.snake.cells.size() == 5 and p1.snake.cells.size() == DaiDaiRules.START_LENGTH,
 		"purple halves the opponent instead of the caster",
@@ -921,7 +1385,7 @@ func _test_versus(game: DaiDaiGame) -> void:
 		{"x": 4, "y": 1, "life": 600, "owner": 1},
 		{"x": 5, "y": 1, "life": 600, "owner": 1},
 	]
-	game.trigger_magic(2, p1)
+	game.trigger_magic(2, 1.0, true, p1)
 	_check(
 		game.shed_skin.size() == 2
 		and game.shed_skin.all(func(skin: Dictionary) -> bool: return int(skin["owner"]) == 0),
@@ -937,7 +1401,7 @@ func _test_versus(game: DaiDaiGame) -> void:
 	for y in range(2, 9):
 		crossing.append(Vector2(8, y))
 	_place_worm(p2.snake, crossing, Vector2.UP)
-	game.trigger_magic(3, p1)
+	game.trigger_magic(3, 1.0, true, p1)
 	for _i in range(12):
 		game._update_projectiles()
 	_check(
@@ -1005,7 +1469,7 @@ func _test_versus_timing(game: DaiDaiGame) -> void:
 
 	game.reset_game(true)
 	_clear_beans(game)
-	game.trigger_magic(0, p1)
+	game.trigger_magic(0, 1.0, true, p1)
 	_place_worm(p1.snake, [Vector2(4, 5), Vector2(3, 5), Vector2(2, 5)], Vector2.RIGHT)
 	_place_worm(
 		p2.snake, [Vector2(5, 8), Vector2(5, 7), Vector2(5, 6), Vector2(5, 5)], Vector2.DOWN,
@@ -1056,6 +1520,97 @@ func _test_versus_timing(game: DaiDaiGame) -> void:
 	_place_worm(p2.snake, [Vector2(6, 5), Vector2(6, 4), Vector2(6, 3)], Vector2.RIGHT)
 	game._game_update()
 	_check(not p1.alive and p2.alive, "entering the cell a moving head just left hits its neck")
+
+
+## Combo chains, pond creatures, daily challenge, achievements and the new
+## menu bindings from main, as they interact with versus.
+func _test_versus_with_main_features(game: DaiDaiGame) -> void:
+	game.reset_game(false)
+	var select := InputEventJoypadButton.new()
+	select.button_index = JOY_BUTTON_BACK
+	select.pressed = true
+	game._unhandled_input(select)
+	_check(game.versus, "gamepad Select switches to versus from the menu")
+	var p1 := game.player_one
+	var p2 := game.player_two
+	_check(game.achievements.suspended, "achievements are suspended during versus")
+
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = Vector2(100, 100)
+	game._unhandled_input(click)
+	_check(not game.mouse_steering and game.paused, "mouse steering stays single-player")
+
+	for color in [0, 3, 0, 3]:
+		game._eat_bean({"x": 0, "y": 0, "color": color}, 0, p2)
+	game._refresh_ui()
+	_check(
+		p2.color_history == [0, 3, 0, 3] and p1.color_history.is_empty(),
+		"each player keeps their own color sequence",
+	)
+	_check(
+		game.hud.p2_sequence_label.visible
+		and game.hud.p2_sequence_label.text == DaiDaiHUD.sequence_text([0, 3, 0, 3])
+		and game.hud.sequence_label.text.is_empty(),
+		"HUD shows each player's color sequence",
+	)
+	game._eat_bean({"x": 0, "y": 0, "color": 0}, 0, p2)
+	_check(
+		p2.boost_active
+		and not p1.boost_active
+		and p2.color_history.is_empty()
+		and game.golden_projectiles.size() == 1
+		and int(game.golden_projectiles[0]["owner"]) == 1,
+		"a duet chain fires its magics for the player who ate it",
+	)
+
+	game.reset_game(false)
+	var long_cells: Array[Vector2] = []
+	for i in range(12):
+		long_cells.append(Vector2(20 - i, 10))
+	_place_worm(p1.snake, long_cells, Vector2.RIGHT)
+	var p2_score := p2.score
+	for color in [4, 4, 4, 2, 2]:
+		game._eat_bean({"x": 0, "y": 0, "color": color}, 0, p2)
+	_check(
+		p1.snake.cells.size() == 9
+		and p2.snake.cells.size() == DaiDaiRules.START_LENGTH
+		and p2.score - p2_score == 25 + DaiDaiRules.MIX_BONUS,
+		"a three-plus-two purple chain shrinks the opponent and scores for the caster",
+	)
+
+	game.reset_game(true)
+	_clear_beans(game)
+	for _i in range(5):
+		game._process(0.2)
+	_check(
+		is_zero_approx(game.creatures.clock) and game.creatures.creatures.is_empty(),
+		"pond creatures stay away during versus",
+	)
+
+	game.reset_game(false)
+	game.set_daily_mode(true)
+	_check(
+		game.daily != null
+		and not game.versus
+		and game.players.size() == 1
+		and not p2.snake.visible
+		and not game.achievements.suspended,
+		"choosing the daily challenge from 2P returns to a single-player daily run",
+	)
+	game._unhandled_input(select)
+	_check(game.versus and game.daily == null, "switching to 2P leaves the daily challenge")
+
+	var b_button := InputEventJoypadButton.new()
+	b_button.button_index = JOY_BUTTON_B
+	b_button.pressed = true
+	game._unhandled_input(b_button)
+	_check(game.versus and game.has_started, "gamepad B still starts instead of switching modes")
+	game.set_paused(true)
+	game._unhandled_input(select)
+	_check(not game.versus, "gamepad Select switches back to single-player")
+	game.reset_game(false)
 
 
 func _has_visible_wrap_mirror(snake: DaiDaiSnake) -> bool:
