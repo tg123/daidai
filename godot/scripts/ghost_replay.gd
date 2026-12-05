@@ -1,0 +1,561 @@
+extends Node3D
+class_name DaiDaiGhostReplay
+
+## Daily-challenge ghost. Records each daily run as a compact worm path and plays
+## today's best run back as a translucent worm racing on the same game clock.
+## Playback is purely visual: the ghost never eats beans, meets creatures,
+## collides or scores, so it cannot change how the live run plays out.
+##
+## Recording format (DaiDaiProgressStore section "daily", key "ghost"):
+## - "cells": the starting worm, flattened [x0, y0, x1, y1, ...] head first.
+## - "path": one symbol per grid tick, run-length encoded ("R12D3u"). The letter
+##   is the move direction (R/L/U/D); lower case means the worm grew by one.
+## - "cuts": [tick, length] pairs where the length changed any other way (shed,
+##   purple halving). "scores": [tick, score] pairs where the score changed.
+## - "speeds": [tick, interval_ms * 100] pairs where the tick interval changed;
+##   tick k is due at the sum of the intervals of ticks 1..k, as in the game.
+## - "jumps": [tick, x, y] for heads that did not move one cell (none today).
+## - "end_ms": when the run ended (its fatal tick), "score": the final score.
+## Only today's best run is kept; another day's recording is dropped.
+
+const SECTION := "daily"
+const RECORD_KEY := "ghost"
+const ENABLED_KEY := "ghost_enabled"
+const FORMAT_VERSION := 1
+## About 20 minutes of play; longer runs keep (and replay) their first part.
+const MAX_TICKS := 12000
+## Per sparse list, in entries; a run that needs more stops recording there.
+const MAX_EVENTS := 3000
+const FADE_MS := 1500.0
+const SINK_DEPTH := 0.6
+const WORM_Y := 0.4
+## Slightly larger than the live worm so an overlapping ghost reads as a halo.
+const BODY_RADIUS := DaiDaiSnake.BODY_RADIUS * 1.08
+const HEAD_RADIUS := DaiDaiSnake.HEAD_RADIUS * 1.04
+const EYE_RADIUS := 0.11
+const EYE_OFFSETS: Array[Vector3] = [Vector3(-0.2, 0.3, 0.42), Vector3(0.2, 0.3, 0.42)]
+## Pale cyan: distinct from P1 cream, P2 pink and every bean color.
+const BODY_COLOR := Color(0.55, 0.9, 1.0, 0.32)
+const HEAD_COLOR := Color(0.72, 0.96, 1.0, 0.42)
+const EYE_COLOR := Color(0.04, 0.12, 0.2, 0.75)
+const DIRECTIONS := {
+	"R": Vector2.RIGHT, "L": Vector2.LEFT, "U": Vector2.UP, "D": Vector2.DOWN,
+}
+
+var store: DaiDaiProgressStore
+## Player preference: whether today's ghost races along (it is still recorded).
+var enabled := true
+var reduced_quality := false
+
+# Recorder.
+var recording := false
+var _rec_day := 0
+var _rec_cols := 0
+var _rec_rows := 0
+var _rec_cells := PackedInt32Array()
+var _rec_ticks := 0
+var _rec_path := ""
+var _rec_symbol := ""
+var _rec_run := 0
+var _rec_head := Vector2.ZERO
+var _rec_length := 0
+var _rec_score := 0
+var _rec_interval := 0.0
+var _rec_interval_code := -1
+var _rec_elapsed_ms := 0.0
+var _rec_full := false
+var _rec_cuts := PackedInt32Array()
+var _rec_scores := PackedInt32Array()
+var _rec_speeds := PackedInt32Array()
+var _rec_jumps := PackedInt32Array()
+
+# Playback of today's stored best run.
+var _loaded := false
+var _cols := 0
+var _rows := 0
+var _path_visible := false
+var _ticks := 0
+var _base := 0
+var _heads := PackedVector2Array()
+var _lengths := PackedInt32Array()
+var _times := PackedFloat64Array()
+var _scores := PackedInt32Array()
+var _end_ms := 0.0
+var _final_score := 0
+
+var _body: MultiMeshInstance3D
+var _eyes: MultiMeshInstance3D
+
+
+func setup(progress_store: DaiDaiProgressStore) -> void:
+	store = progress_store
+	enabled = bool(store.get_value(SECTION, ENABLED_KEY, true))
+	reduced_quality = DaiDaiWebQuality.use_reduced_quality()
+	_body = _multimesh_instance("GhostBody", 8 if reduced_quality else 14)
+	if not reduced_quality:
+		_eyes = _multimesh_instance("GhostEyes", 8)
+	visible = false
+
+
+## Starts a run: loads today's ghost and begins recording. day_key 0 (classic
+## or versus) clears the ghost and records nothing.
+func begin_run(day_key: int, cells: Array[Vector2], cols: int, rows: int) -> void:
+	recording = false
+	_rec_day = 0
+	_clear_playback()
+	if day_key <= 0 or cells.is_empty():
+		return
+	var stored = store.get_value(SECTION, RECORD_KEY, {})
+	if stored is Dictionary and int((stored as Dictionary).get("day", 0)) == day_key:
+		_load(stored as Dictionary)
+		_path_visible = _loaded and _cols == cols and _rows == rows
+	elif not (stored is Dictionary and (stored as Dictionary).is_empty()):
+		# Yesterday's ghost is never raced again; keep settings.cfg small.
+		store.set_value(SECTION, RECORD_KEY, null)
+		store.save_section(SECTION)
+	_start_recording(day_key, cells, cols, rows)
+
+
+## Called as a grid tick of the live worm starts, with the interval that tick
+## was due after (its speed before anything in the tick changes it).
+func begin_tick(interval_ms: float) -> void:
+	_rec_interval = interval_ms
+
+
+## Records the grid tick begun by begin_tick().
+func record_tick(cells: Array[Vector2], score: int) -> void:
+	if not recording or cells.is_empty():
+		return
+	if _rec_ticks >= MAX_TICKS:
+		_stop_full()
+		return
+	var tick := _rec_ticks + 1
+	var head := cells[0]
+	var symbol := _direction_symbol(DaiDaiRules.wrapped_delta(_rec_head, head, _rec_cols, _rec_rows))
+	if symbol.is_empty():
+		_rec_jumps.append_array([tick, int(head.x), int(head.y)])
+		symbol = "R"
+	var length := cells.size()
+	if length == _rec_length + 1:
+		symbol = symbol.to_lower()
+	elif length != _rec_length:
+		_rec_cuts.append_array([tick, length])
+	var interval_code := roundi(_rec_interval * 100.0)
+	if interval_code != _rec_interval_code:
+		_rec_speeds.append_array([tick, interval_code])
+		_rec_interval_code = interval_code
+	if score != _rec_score:
+		_rec_scores.append_array([tick, score])
+	_push_symbol(symbol)
+	_rec_ticks = tick
+	_rec_head = head
+	_rec_length = length
+	_rec_score = score
+	_rec_elapsed_ms += interval_code / 100.0
+	for events in [_rec_cuts, _rec_scores, _rec_speeds]:
+		if (events as PackedInt32Array).size() >= MAX_EVENTS * 2:
+			_stop_full()
+			return
+	if _rec_jumps.size() >= MAX_EVENTS * 3:
+		_stop_full()
+
+
+## Ends the recorded run at its fatal tick (begun by the last begin_tick()).
+## When it is today's new best it replaces the stored ghost (raced from the
+## next run on).
+func finish_run(final_score: int, save: bool) -> void:
+	if _rec_day <= 0:
+		return
+	if recording:
+		recording = false
+		_rec_elapsed_ms += roundi(_rec_interval * 100.0) / 100.0
+	if save:
+		store.set_value(SECTION, RECORD_KEY, recording_data(final_score))
+		store.save_section(SECTION)
+	_rec_day = 0
+
+
+func recording_data(final_score: int) -> Dictionary:
+	var path := _rec_path
+	if _rec_run > 0:
+		path += _encode_run(_rec_symbol, _rec_run)
+	return {
+		"v": FORMAT_VERSION,
+		"day": _rec_day,
+		"cols": _rec_cols,
+		"rows": _rec_rows,
+		"cells": _rec_cells,
+		"ticks": _rec_ticks,
+		"path": path,
+		"cuts": _rec_cuts,
+		"scores": _rec_scores,
+		"speeds": _rec_speeds,
+		"jumps": _rec_jumps,
+		"end_ms": roundi(_rec_elapsed_ms),
+		"score": final_score,
+	}
+
+
+func set_enabled(value: bool) -> void:
+	enabled = value
+	store.set_value(SECTION, ENABLED_KEY, value)
+	store.save_section(SECTION)
+	if not enabled:
+		visible = false
+
+
+func has_ghost() -> bool:
+	return _loaded
+
+
+## True while a ghost is loaded for this run and the player wants to race it.
+func is_racing() -> bool:
+	return _loaded and enabled
+
+
+func final_score() -> int:
+	return _final_score
+
+
+func end_ms() -> float:
+	return _end_ms
+
+
+func path_visible() -> bool:
+	return _path_visible
+
+
+## Ghost score/length at game-clock time t, and whether its run has ended.
+func pace_at(t: float) -> Dictionary:
+	if not _loaded:
+		return {}
+	var tick := _tick_at(t)
+	var ended := t >= _end_ms
+	return {
+		"score": _final_score if ended else _scores[tick],
+		"length": _lengths[tick],
+		"ended": ended,
+	}
+
+
+## Ghost cells (head first) at game-clock time t, interpolated like the live
+## worm and wrapped into the pond. Empty once the ghost has faded out.
+func cells_at(t: float) -> Array[Vector2]:
+	var cells: Array[Vector2] = []
+	if not _loaded or t >= _end_ms + FADE_MS:
+		return cells
+	var tick := _tick_at(t)
+	var lead := _lead_at(t, tick)
+	for i in range(_lengths[tick]):
+		cells.append(_wrap(_path_point(lead - i)))
+	return cells
+
+
+func update_playback(t: float) -> void:
+	if not is_racing() or not _path_visible:
+		visible = false
+		return
+	var fade := 1.0
+	if t >= _end_ms:
+		fade = 1.0 - (t - _end_ms) / FADE_MS
+		if fade <= 0.0:
+			visible = false
+			return
+	visible = true
+	var tick := _tick_at(t)
+	var lead := _lead_at(t, tick)
+	var y := WORM_Y - (1.0 - fade) * SINK_DEPTH
+	var yaw := _yaw_at(lead)
+	var body_transforms: Array[Transform3D] = []
+	var body_colors: Array[Color] = []
+	var eye_transforms: Array[Transform3D] = []
+	var head_color := HEAD_COLOR
+	head_color.a *= fade
+	var body_color := BODY_COLOR
+	body_color.a *= fade
+	var eye_color := EYE_COLOR
+	eye_color.a *= fade
+	var head_basis := Basis.from_euler(Vector3(0.0, yaw, 0.0))
+	for i in range(_lengths[tick]):
+		var point := _wrap(_path_point(lead - i))
+		var radius := HEAD_RADIUS if i == 0 else BODY_RADIUS
+		var center := Vector3(point.x * DaiDaiRules.CELL, y, point.y * DaiDaiRules.CELL)
+		for offset in wrap_offsets(point, radius, _cols, _rows):
+			var at := center + offset
+			body_transforms.append(Transform3D(Basis.from_scale(Vector3.ONE * radius), at))
+			body_colors.append(head_color if i == 0 else body_color)
+			if i == 0 and _eyes != null:
+				for eye in EYE_OFFSETS:
+					eye_transforms.append(
+						Transform3D(Basis.from_scale(Vector3.ONE * EYE_RADIUS), at + head_basis * eye),
+					)
+	_fill(_body, body_transforms, body_colors)
+	if _eyes != null:
+		var eye_colors: Array[Color] = []
+		eye_colors.resize(eye_transforms.size())
+		eye_colors.fill(eye_color)
+		_fill(_eyes, eye_transforms, eye_colors)
+
+
+## World offsets at which a sphere at `point` must be drawn so that it shows on
+## both sides of a wrapping pond edge (the first offset is always zero).
+static func wrap_offsets(point: Vector2, radius: float, cols: int, rows: int) -> Array[Vector3]:
+	var x_offset := 0.0
+	var z_offset := 0.0
+	if point.x < -0.5 + radius:
+		x_offset = cols
+	elif point.x > cols - 0.5 - radius:
+		x_offset = -cols
+	if point.y < -0.5 + radius:
+		z_offset = rows
+	elif point.y > rows - 0.5 - radius:
+		z_offset = -rows
+	var offsets: Array[Vector3] = [Vector3.ZERO]
+	if x_offset != 0.0:
+		offsets.append(Vector3(x_offset * DaiDaiRules.CELL, 0.0, 0.0))
+	if z_offset != 0.0:
+		offsets.append(Vector3(0.0, 0.0, z_offset * DaiDaiRules.CELL))
+	if x_offset != 0.0 and z_offset != 0.0:
+		offsets.append(Vector3(x_offset * DaiDaiRules.CELL, 0.0, z_offset * DaiDaiRules.CELL))
+	return offsets
+
+
+func _start_recording(day_key: int, cells: Array[Vector2], cols: int, rows: int) -> void:
+	recording = true
+	_rec_day = day_key
+	_rec_cols = cols
+	_rec_rows = rows
+	_rec_cells = PackedInt32Array()
+	for cell in cells:
+		_rec_cells.append_array([int(cell.x), int(cell.y)])
+	_rec_ticks = 0
+	_rec_path = ""
+	_rec_symbol = ""
+	_rec_run = 0
+	_rec_head = cells[0]
+	_rec_length = cells.size()
+	_rec_score = 0
+	_rec_interval = 0.0
+	_rec_interval_code = -1
+	_rec_elapsed_ms = 0.0
+	_rec_full = false
+	_rec_cuts = PackedInt32Array()
+	_rec_scores = PackedInt32Array()
+	_rec_speeds = PackedInt32Array()
+	_rec_jumps = PackedInt32Array()
+
+
+## Stops at the size limit; the ghost ends (and fades) where recording stopped.
+func _stop_full() -> void:
+	recording = false
+	_rec_full = true
+
+
+func _push_symbol(symbol: String) -> void:
+	if symbol == _rec_symbol:
+		_rec_run += 1
+		return
+	if _rec_run > 0:
+		_rec_path += _encode_run(_rec_symbol, _rec_run)
+	_rec_symbol = symbol
+	_rec_run = 1
+
+
+static func _encode_run(symbol: String, count: int) -> String:
+	return symbol if count == 1 else "%s%d" % [symbol, count]
+
+
+static func _direction_symbol(delta: Vector2) -> String:
+	for symbol in DIRECTIONS:
+		if delta.is_equal_approx(DIRECTIONS[symbol]):
+			return symbol
+	return ""
+
+
+static func decode_path(path: String) -> PackedStringArray:
+	var symbols := PackedStringArray()
+	var i := 0
+	while i < path.length():
+		var symbol := path[i]
+		if not DIRECTIONS.has(symbol.to_upper()):
+			return PackedStringArray()
+		i += 1
+		var digits := ""
+		while i < path.length() and path[i] >= "0" and path[i] <= "9":
+			digits += path[i]
+			i += 1
+		var count := 1 if digits.is_empty() else int(digits)
+		if count <= 0 or symbols.size() + count > MAX_TICKS:
+			return PackedStringArray()
+		for _j in range(count):
+			symbols.append(symbol)
+	return symbols
+
+
+func _clear_playback() -> void:
+	_loaded = false
+	_path_visible = false
+	_ticks = 0
+	_heads = PackedVector2Array()
+	_lengths = PackedInt32Array()
+	_times = PackedFloat64Array()
+	_scores = PackedInt32Array()
+	_end_ms = 0.0
+	_final_score = 0
+	visible = false
+
+
+func _load(data: Dictionary) -> void:
+	if int(data.get("v", 0)) != FORMAT_VERSION:
+		return
+	var cells: PackedInt32Array = _int_array(data.get("cells"))
+	var symbols := decode_path(str(data.get("path", "")))
+	var ticks := int(data.get("ticks", -1))
+	_cols = int(data.get("cols", 0))
+	_rows = int(data.get("rows", 0))
+	if cells.size() < 2 or cells.size() % 2 != 0 or symbols.size() != ticks or _cols <= 0 or _rows <= 0:
+		return
+	var cuts: PackedInt32Array = _int_array(data.get("cuts"))
+	var scores: PackedInt32Array = _int_array(data.get("scores"))
+	var speeds: PackedInt32Array = _int_array(data.get("speeds"))
+	var jumps: PackedInt32Array = _int_array(data.get("jumps"))
+	var start_length := cells.size() / 2
+	_base = start_length - 1
+	_heads.resize(_base + ticks + 1)
+	for i in range(start_length):
+		_heads[_base - i] = Vector2(cells[i * 2], cells[i * 2 + 1])
+	_lengths.resize(ticks + 1)
+	_times.resize(ticks + 1)
+	_scores.resize(ticks + 1)
+	_lengths[0] = start_length
+	_times[0] = 0.0
+	_scores[0] = 0
+	var interval := 0.0
+	var cut_i := 0
+	var score_i := 0
+	var speed_i := 0
+	var jump_i := 0
+	for tick in range(1, ticks + 1):
+		var symbol := symbols[tick - 1]
+		var head := DaiDaiRules.wrap_position(
+			_heads[_base + tick - 1] + DIRECTIONS[symbol.to_upper()], _cols, _rows,
+		)
+		if jump_i + 2 < jumps.size() and jumps[jump_i] == tick:
+			head = Vector2(jumps[jump_i + 1], jumps[jump_i + 2])
+			jump_i += 3
+		_heads[_base + tick] = head
+		var length := _lengths[tick - 1] + (1 if symbol != symbol.to_upper() else 0)
+		if cut_i + 1 < cuts.size() and cuts[cut_i] == tick:
+			length = cuts[cut_i + 1]
+			cut_i += 2
+		_lengths[tick] = clampi(length, 1, _base + tick + 1)
+		if speed_i + 1 < speeds.size() and speeds[speed_i] == tick:
+			interval = speeds[speed_i + 1] / 100.0
+			speed_i += 2
+		_times[tick] = _times[tick - 1] + interval
+		var score := _scores[tick - 1]
+		if score_i + 1 < scores.size() and scores[score_i] == tick:
+			score = scores[score_i + 1]
+			score_i += 2
+		_scores[tick] = score
+	_ticks = ticks
+	_end_ms = maxf(float(data.get("end_ms", 0)), _times[ticks])
+	_final_score = int(data.get("score", _scores[ticks]))
+	_loaded = true
+
+
+static func _int_array(value) -> PackedInt32Array:
+	if value is PackedInt32Array:
+		return value
+	if value is Array:
+		return PackedInt32Array(value)
+	return PackedInt32Array()
+
+
+## Number of ghost ticks done by game-clock time t.
+func _tick_at(t: float) -> int:
+	return clampi(_times.bsearch(t, false) - 1, 0, _ticks)
+
+
+## Path parameter of the ghost's head at time t. Like DaiDaiSnake, the worm
+## glides from the previous tick's cells to the current ones until the next
+## tick, so the head sits between heads[tick - 1] and heads[tick].
+func _lead_at(t: float, tick: int) -> float:
+	if tick <= 0:
+		return 0.0
+	var next_ms := _times[tick + 1] if tick < _ticks else _end_ms
+	var span := next_ms - _times[tick]
+	var alpha := 1.0 if span <= 0.0 else clampf((t - _times[tick]) / span, 0.0, 1.0)
+	return float(tick - 1) + alpha
+
+
+## Point on the recorded head path at parameter s (tick index, may be negative
+## down to the starting tail), stepping across wrapped edges.
+func _path_point(s: float) -> Vector2:
+	var clamped := clampf(s, -float(_base), float(_ticks))
+	var index := floori(clamped)
+	var fraction := clamped - index
+	var from := _heads[_base + index]
+	if fraction <= 0.0 or index >= _ticks:
+		return from
+	var to := _heads[_base + index + 1]
+	return from + DaiDaiRules.wrapped_delta(from, to, _cols, _rows) * fraction
+
+
+func _yaw_at(lead: float) -> float:
+	var index := clampi(ceili(lead), 1 - _base, _ticks)
+	if _base + index - 1 < 0:
+		return PI / 2.0
+	var direction := DaiDaiRules.wrapped_delta(
+		_heads[_base + index - 1], _heads[_base + index], _cols, _rows,
+	)
+	return atan2(direction.x, direction.y)
+
+
+## Into [-0.5, size - 0.5): the cell-centred extent of the pond.
+func _wrap(point: Vector2) -> Vector2:
+	return Vector2(
+		fposmod(point.x + 0.5, float(_cols)) - 0.5,
+		fposmod(point.y + 0.5, float(_rows)) - 0.5,
+	)
+
+
+func _fill(instance: MultiMeshInstance3D, transforms: Array[Transform3D], colors: Array[Color]) -> void:
+	var multimesh := instance.multimesh
+	if multimesh.instance_count < transforms.size():
+		multimesh.instance_count = maxi(transforms.size(), multimesh.instance_count * 2)
+	for i in range(transforms.size()):
+		multimesh.set_instance_transform(i, transforms[i])
+		multimesh.set_instance_color(i, colors[i])
+	multimesh.visible_instance_count = transforms.size()
+
+
+func _multimesh_instance(node_name: String, segments: int) -> MultiMeshInstance3D:
+	var sphere := SphereMesh.new()
+	sphere.radius = 1.0
+	sphere.height = 2.0
+	sphere.radial_segments = segments
+	sphere.rings = maxi(4, segments / 2)
+	var material := StandardMaterial3D.new()
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.vertex_color_use_as_albedo = true
+	material.albedo_color = Color.WHITE
+	if reduced_quality:
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	else:
+		material.roughness = 0.35
+		material.emission_enabled = true
+		material.emission = Color(0.16, 0.36, 0.46)
+	sphere.material = material
+	var multimesh := MultiMesh.new()
+	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.use_colors = true
+	multimesh.mesh = sphere
+	multimesh.instance_count = 64
+	multimesh.visible_instance_count = 0
+	var instance := MultiMeshInstance3D.new()
+	instance.name = node_name
+	instance.multimesh = multimesh
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(instance)
+	return instance

@@ -103,6 +103,16 @@ jobs:
             throw "Godot progression tests failed with exit code $($process.ExitCode)."
           }
 
+      - name: Run daily ghost replay tests
+        shell: pwsh
+        run: |
+          $process = Start-Process -FilePath $env:GODOT `
+            -ArgumentList @("--headless", "--path", "godot", "--script", "res://tests/ghost_test.gd") `
+            -NoNewWindow -Wait -PassThru
+          if ($process.ExitCode -ne 0) {
+            throw "Godot ghost replay tests failed with exit code $($process.ExitCode)."
+          }
+
       - name: Run performance tests
         shell: pwsh
         run: |
