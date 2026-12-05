@@ -7,6 +7,7 @@
 - Dynamic 22-cell-short-side pond layout, responsive orthographic oblique camera, 360° movement, torus wrapping, self/skin collision, pause, restart, game over, timer, and persisted high score
 - Area-scaled free-cell bean density, canonical five-color palette with power-themed bean designs (red spiral shell, blue raindrop, green sprouting seed, orange gold gem, purple split orb), scoring, growth, body segments that wear the eaten bean's design, length-25 shedding, permanent shed-skin collision, and heartbeat
 - Five-bean combo magic: red boost/stacked multiplier, blue rain/bonus beans, green skin recovery, orange gold projectile, and purple length halving
+- Shed upgrades: every single-player shed pauses for a pick of 3 weighted cards (11 stackable passives, 2 rare), with keyboard/gamepad/mouse/touch picking, a 10s auto-pick, a bottom-left build strip, and daily offers drawn from the date seed
 - Gold beans, falling beans, random sky drops, particles, ripples, rain, boost expiry, god mode, `daidai` meteor shower, Konami code, and heart-sequence tribute
 - Distinct animated head/body visuals with eyes, blinking, bean gaze, hands, toss/chew animation, death eyes, boost tint, and rainbow god mode
 - Advanced native 3D pond with smooth terrain, organic animated caustics with drifting sun pools, a sun-glinting wave surface, instanced shaded ripples and rain-splash rings, refraction, depth fog, filmic grading with glow, curved ribbon-grass clusters, floating long leaves, notched pond leaves, flower buds, pebbles, rim-lit wobbling bubbles, bean bubble trails, drifting suspended particles, and underwater color grading
@@ -39,6 +40,8 @@ godot/
 │   ├── daily_challenge.gd   # Date seeds, daily modifiers, best/streak records
 │   ├── achievements.gd      # Achievement definitions, tracking, persistence
 │   ├── progress_store.gd    # Shared user://settings.cfg section storage
+│   ├── upgrades.gd          # Shed-upgrade card pool, offers, picked levels
+│   ├── upgrade_picker.gd    # Shed-upgrade card picker and owned-upgrade strip
 │   └── meta_ui.gd           # Daily/achievement menu, toasts, achievements wall
 ├── assets/
 │   ├── i18n.json
@@ -51,6 +54,7 @@ godot/
 	├── creatures_test.gd
 	├── regression_test.gd
 	├── progression_test.gd
+	├── upgrades_test.gd
 	└── performance_test.gd
 ```
 
@@ -150,6 +154,7 @@ godot --headless --path godot --script res://tests/integration_test.gd
 godot --headless --path godot --script res://tests/creatures_test.gd
 godot --headless --path godot --script res://tests/regression_test.gd
 godot --headless --path godot --script res://tests/progression_test.gd
+godot --headless --path godot --script res://tests/upgrades_test.gd
 godot --headless --path godot --script res://tests/performance_test.gd
 godot --headless --path godot --quit-after 120
 ```
