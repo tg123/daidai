@@ -81,15 +81,26 @@ Press **📅 Daily Challenge** (keyboard Q / gamepad L3) on the start or game-ov
 
 Your best score per day and your consecutive-day streak are tracked locally (no online leaderboard). Game over produces a copyable share line such as `DaiDai Worm 12/04 daily: 380 pts 🔴🔴🟠🟢` (the emoji are the magics and mixed-color chains you triggered, in order: 🌈 rainbow / 🎶 duet / 🎲 three-plus-two); **📋 Copy result** (keyboard C / gamepad RT) puts it on the clipboard. Press **🐛 Classic** to return to the normal game.
 
+### ⏱️ Time Attack
+
+Press **⏱️ Time Attack** (keyboard T / gamepad LT) on the start or game-over screen: score as much as you can in 2 minutes — a good fit for a quick session on your phone.
+
+- The countdown (⏳) sits in the top bar and stops while paused or when the window loses focus; in the last 10 seconds it turns red and pulses with a tick every second.
+- ⏰ **Clock beans** appear about 8 seconds in and then every 12–18 seconds (at most one at a time; each lasts 10 seconds and blinks for its last 3). Eating one adds +5 seconds but scores nothing and does not grow the worm, so you decide whether the detour is worth it.
+- Time Attack has no lives: whatever difficulty is selected, crashing into your body, shed skin or a turtle never ends the run, it costs 10 seconds instead (followed by the usual 2 seconds of invincibility); a crash with less than 10 seconds left ends it. There are no 1UP mushrooms and the difficulty picker is hidden.
+- When time runs out your score earns a rank: **S** ≥ 2000, **A** ≥ 1200, **B** ≥ 600, otherwise **C** (a simple greedy nearest-bean bot mostly lands in A; S takes deliberate chains, rainbow gold and clock beans).
+- Time Attack keeps its own high score (`hi_score_timed`) apart from classic and the difficulty modes, and the game-over screen offers a copyable result such as `DaiDai Worm ⏱️ Time Attack: 1350 pts · Rank A`.
+- Time Attack is single-player only and excludes the daily challenge and versus (picking one leaves the other). Press **🐛 Classic** to return to the normal game.
+
 ### 🏆 Achievements
 
-27 local achievements cover onboarding (first molt, first magic, first mixed-color chain), skill (stack red to ×8, convert 10+ objects with one laser, turn 5 skins back into beans with one green magic, halve with purple while your heart is racing, eat a sky-dropped bean within 1s of landing, score 200 without any magic or chain, 500 in Hard mode, …), the pond (eat a bean a dragonfly is perched on, scare off a frog, collect a 1UP mushroom) and collection (trigger all five magics, a rainbow chain, discover 10 recipes, eat 1000 beans in total, a 7-day daily streak), plus one secret. A toast pops up on unlock, and **🏆 Achievements** (keyboard E / gamepad R3) on the start/pause/game-over screen opens the achievements wall with progress. IDs are stable strings so they can later map onto Google Play Games / Xbox / Microsoft Store achievements. Achievements are suspended while the god-mode cheat is active, and score/length/survival goals do not count in Daidai Mode (unlimited lives).
+29 local achievements cover onboarding (first molt, first magic, first mixed-color chain), skill (stack red to ×8, convert 10+ objects with one laser, turn 5 skins back into beans with one green magic, halve with purple while your heart is racing, eat a sky-dropped bean within 1s of landing, score 200 without any magic or chain, 500 in Hard mode, an S rank in Time Attack, 5 clock beans in one Time Attack run, …), the pond (eat a bean a dragonfly is perched on, scare off a frog, collect a 1UP mushroom) and collection (trigger all five magics, a rainbow chain, discover 10 recipes, eat 1000 beans in total, a 7-day daily streak), plus one secret. A toast pops up on unlock, and **🏆 Achievements** (keyboard E / gamepad R3) on the start/pause/game-over screen opens the achievements wall with progress. IDs are stable strings so they can later map onto Google Play Games / Xbox / Microsoft Store achievements. Achievements are suspended while the god-mode cheat is active, and score/length/survival goals do not count in Daidai Mode (unlimited lives).
 
-Daily records and achievement progress are stored next to the high score in `user://settings.cfg`.
+Daily records, the Time Attack high score and achievement progress are stored next to the high score in `user://settings.cfg`.
 
 ### 🆚 Two-Player Versus
 
-Desktop and console (keyboard, gamepad or mouse) support same-screen two-player versus. Press Tab on the start, pause, or game-over screen (the Select / View button on a gamepad, or the 1P / 2P button on the right) to switch; phones and other small screens (720 px wide or less, or under 480 px tall) and touch devices are single-player only, and shrinking the window to that size returns to single-player. Lives, 1UP mushrooms, difficulty modes, pond creatures, the daily challenge and achievements are single-player only: in versus every crash loses the round, and the 2P screens hide the daily challenge and achievements buttons (Q / E and gamepad L3 / R3 do nothing in versus) so nothing there drops you back to single-player.
+Desktop and console (keyboard, gamepad or mouse) support same-screen two-player versus. Press Tab on the start, pause, or game-over screen (the Select / View button on a gamepad, or the 1P / 2P button on the right) to switch; phones and other small screens (720 px wide or less, or under 480 px tall) and touch devices are single-player only, and shrinking the window to that size returns to single-player. Lives, 1UP mushrooms, difficulty modes, pond creatures, the daily challenge, Time Attack and achievements are single-player only: in versus every crash loses the round, and the 2P screens hide the daily challenge, Time Attack and achievements buttons (Q / T / E and gamepad L3 / LT / R3 do nothing in versus) so nothing there drops you back to single-player.
 
 - Controls: each player picks their own input device — keyboard WASD, keyboard arrow keys, gamepad 1, gamepad 2 or the mouse (hold the left button to steer toward the cursor). P1 starts on WASD and P2 on the arrow keys. On the start / pause / game-over screen, click the P1 / P2 button (or press F1 / F2) to cycle to the next device; both players can never hold the same one, and the choice is saved locally. Each player steers only with their own device, and a chosen gamepad that is not connected shows ⚠ on its button. Controllers alone work too: on those screens, press LB (L1 on PlayStation) to claim that gamepad — an unclaimed pad goes to P1 (or to P2 when P1 already uses a gamepad), and pressing it again hands it to the other player, swapping their devices; two players pressing LB once each get P1 = gamepad 1 and P2 = gamepad 2. Menu buttons such as A / B / Select work from any gamepad. P2 is the pink worm.
 - Best of 3 rounds: hitting the opponent's body or the opponent's shed skin loses the round. In a head-on collision the longer worm wins; equal lengths knock each other out (a draw).
@@ -156,6 +167,7 @@ godot --headless --path godot --script res://tests/integration_test.gd
 godot --headless --path godot --script res://tests/creatures_test.gd
 godot --headless --path godot --script res://tests/regression_test.gd
 godot --headless --path godot --script res://tests/progression_test.gd
+godot --headless --path godot --script res://tests/timed_test.gd
 godot --headless --path godot --script res://tests/performance_test.gd
 godot --headless --path godot --quit-after 120
 ```

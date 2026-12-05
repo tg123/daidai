@@ -74,6 +74,7 @@ var recipe_discovered: Array[String] = []
 var utility_container: VBoxContainer
 var rain_filter: ColorRect
 var effect_generation := 0
+var timer_tween: Tween
 var layout_versus := false
 var layout_gamepad := false
 var mobile_layout := false
@@ -138,6 +139,16 @@ func show_effect(text: String) -> void:
 		_hide_effect_later(generation)
 
 
+## Flashes the Time Attack countdown once per low-time second.
+func pulse_timer() -> void:
+	if timer_tween != null:
+		timer_tween.kill()
+	timer_label.pivot_offset = timer_label.size / 2.0
+	timer_label.scale = Vector2.ONE * 1.3
+	timer_tween = create_tween()
+	timer_tween.tween_property(timer_label, "scale", Vector2.ONE, 0.45)
+
+
 func update_state(state: Dictionary) -> void:
 	var is_versus := bool(state.get("versus", false))
 	_set_versus_layout(is_versus)
@@ -148,6 +159,14 @@ func update_state(state: Dictionary) -> void:
 	hi_label.text = "%s  %05d" % [translate("ui.hiscore"), int(state["hi_score"])]
 	var elapsed := int(state["elapsed_seconds"])
 	timer_label.text = "⏱️  %02d:%02d" % [elapsed / 60, elapsed % 60]
+	# Time Attack turns the play clock into a countdown that reddens near the end.
+	var time_left := int(state.get("time_left", -1))
+	if time_left >= 0:
+		timer_label.text = "⏳  %d:%02d" % [time_left / 60, time_left % 60]
+	timer_label.add_theme_color_override(
+		"font_color",
+		Color8(255, 80, 80) if time_left >= 0 and bool(state.get("time_warning", false)) else Color.WHITE,
+	)
 	if is_versus:
 		var player_states: Array = state["players"]
 		var wins: Array = state["round_wins"]
@@ -170,6 +189,8 @@ func update_state(state: Dictionary) -> void:
 		length_label.text = "📏  %d" % int(state["length"])
 		var lives := int(state.get("lives", 0))
 		lives_label.text = "❤️ ∞" if lives < 0 else "❤️ ×%d" % lives
+		# Time Attack crashes cost time, not lives.
+		lives_label.visible = time_left < 0
 		_update_combo_labels(state, combo_label, sequence_label, boost_label)
 	var is_paused := bool(state["paused"])
 	var is_game_over := bool(state["game_over"])
