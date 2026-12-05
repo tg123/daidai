@@ -1457,6 +1457,44 @@ func _versus_crossing_after(game: DaiDaiGame, frames: Array[float]) -> Array:
 	]
 
 
+func _versus_laser_after(game: DaiDaiGame, frames: Array[float]) -> Array:
+	game.reset_game(true)
+	_clear_beans(game)
+	var p1 := game.player_one
+	var p2 := game.player_two
+	_place_worm(p1.snake, [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)], Vector2.RIGHT)
+	_place_worm(
+		p2.snake,
+		[Vector2(6, 2), Vector2(6, 3), Vector2(6, 4), Vector2(6, 5), Vector2(6, 6)],
+		Vector2.UP,
+	)
+	game.trigger_magic(3, 1.0, false, p1)
+	for frame in frames:
+		game._process(frame)
+	return [p1.alive, p2.alive, p1.snake.cells.duplicate(), p2.snake.cells.duplicate()]
+
+
+func _versus_boost_after(game: DaiDaiGame, frames: Array[float]) -> Array:
+	game.reset_game(true)
+	_clear_beans(game)
+	var p1 := game.player_one
+	var p2 := game.player_two
+	_place_worm(p1.snake, [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)], Vector2.RIGHT)
+	_place_worm(p2.snake, [Vector2(20, 15), Vector2(21, 15), Vector2(22, 15)], Vector2.LEFT)
+	game.trigger_magic(0, 1.0, false, p1)
+	game.game_clock_ms = 14900.0
+	# The second move after the boost ends eats a fifth red bean and boosts again.
+	p1.combo_color = 0
+	p1.combo_count = 4
+	game.bean_spawner.add_bean(Vector2(7, 5), 0, false)
+	for frame in frames:
+		game._process(frame)
+	return [
+		p1.snake.cells.duplicate(), p2.snake.cells.duplicate(),
+		p1.boost_active, p1.speed_ms, roundf(p1.boost_deadline_ms),
+	]
+
+
 func _test_versus_timing(game: DaiDaiGame) -> void:
 	var p1 := game.player_one
 	var p2 := game.player_two
@@ -1465,6 +1503,25 @@ func _test_versus_timing(game: DaiDaiGame) -> void:
 	_check(
 		long_frame == short_frames and long_frame[0] and long_frame[1],
 		"one long frame resolves versus ticks like equivalent short frames",
+	)
+
+	var laser_long := _versus_laser_after(game, [0.15])
+	var sixtieths: Array[float] = []
+	for _i in range(9):
+		sixtieths.append(1.0 / 60.0)
+	var laser_short := _versus_laser_after(game, sixtieths)
+	_check(
+		laser_long == laser_short and laser_long[0] and laser_long[1],
+		"a laser cuts the opponent on the worms' timeline however frames split it",
+	)
+
+	var boost_long := _versus_boost_after(game, [0.31])
+	var boost_short := _versus_boost_after(game, [0.155, 0.155])
+	_check(
+		boost_long == boost_short
+		and (boost_long[0] as Array)[0] == Vector2(7, 5)
+		and boost_long[4] == 30150.0,
+		"boost expiry and new boost deadlines follow each versus tick's timestamp",
 	)
 
 	game.reset_game(true)
@@ -1520,6 +1577,94 @@ func _test_versus_timing(game: DaiDaiGame) -> void:
 	_place_worm(p2.snake, [Vector2(6, 5), Vector2(6, 4), Vector2(6, 3)], Vector2.RIGHT)
 	game._game_update()
 	_check(not p1.alive and p2.alive, "entering the cell a moving head just left hits its neck")
+
+	for first in [p1, p2]:
+		var order: Array[DaiDaiPlayer] = [first, p2 if first == p1 else p1]
+		game.reset_game(true)
+		_clear_beans(game)
+		var top: Array[Vector2] = []
+		var bottom: Array[Vector2] = []
+		for i in range(10):
+			top.append(Vector2(14 - i, 5))
+			bottom.append(Vector2(5 + i, 15))
+		_place_worm(p1.snake, top, Vector2.RIGHT)
+		_place_worm(p2.snake, bottom, Vector2.LEFT)
+		for player in [p1, p2]:
+			player.combo_color = 4
+			player.combo_count = 4
+		game.bean_spawner.add_bean(Vector2(15, 5), 4, false)
+		game.bean_spawner.add_bean(Vector2(4, 15), 4, false)
+		game._step_players(order)
+		_check(
+			p1.snake.cells.size() == 5 and p2.snake.cells.size() == 5,
+			"simultaneous purple combos halve both worms regardless of mover order",
+		)
+
+	for first in [p1, p2]:
+		var order: Array[DaiDaiPlayer] = [first, p2 if first == p1 else p1]
+		game.reset_game(true)
+		_clear_beans(game)
+		_place_worm(p1.snake, [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)], Vector2.RIGHT)
+		_place_worm(p2.snake, [Vector2(20, 15), Vector2(21, 15), Vector2(22, 15)], Vector2.LEFT)
+		for color in [0, 1, 2, 3]:
+			game._eat_bean({"x": 0, "y": 0, "color": color}, 0, p1)
+		p1.growth_pending = 0
+		game.bean_spawner.add_bean(Vector2(6, 5), 4, false)
+		game.bean_spawner.add_bean(Vector2(19, 15), 0, false)
+		game._step_players(order)
+		_check(
+			p2.beans_eaten == 1 and p2.snake.cells.size() == 4,
+			"a simultaneous rainbow does not gild the bean the other mover eats",
+		)
+
+	var opponent_skin: Array[int] = []
+	for first in [p1, p2]:
+		var order: Array[DaiDaiPlayer] = [first, p2 if first == p1 else p1]
+		game.reset_game(true)
+		_clear_beans(game)
+		game.shed_length = 11
+		_place_worm(p1.snake, [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)], Vector2.RIGHT)
+		var p2_cells: Array[Vector2] = []
+		for i in range(9):
+			p2_cells.append(Vector2(11 + i, 15))
+		_place_worm(p2.snake, p2_cells, Vector2.LEFT)
+		p1.combo_color = 2
+		p1.combo_count = 4
+		game.bean_spawner.add_bean(Vector2(6, 5), 2, false)
+		game.bean_spawner.add_bean(Vector2(10, 15), 0, false)
+		game._step_players(order)
+		opponent_skin.append(
+			game.shed_skin.filter(func(skin: Dictionary) -> bool: return int(skin["owner"]) == 1).size(),
+		)
+	_check(
+		opponent_skin[0] == opponent_skin[1],
+		"a simultaneous green combo reclaims the same opponent skin regardless of mover order",
+	)
+	game.reset_game(true)
+
+	for first in [p1, p2]:
+		var order: Array[DaiDaiPlayer] = [first, p2 if first == p1 else p1]
+		game.reset_game(true)
+		_clear_beans(game)
+		_place_worm(p1.snake, [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)], Vector2.RIGHT)
+		_place_worm(p2.snake, [Vector2(6, 3), Vector2(6, 4), Vector2(6, 5)], Vector2.UP)
+		# P1 eats a bean on the cell P2's tail is leaving.
+		game.bean_spawner.add_bean(Vector2(6, 5), 2, false)
+		# Every replacement lands on P2's next cell whenever that cell is free.
+		var forced := [false]
+		game.bean_spawner.occupied_check = func(_cell: Vector2i) -> bool:
+			if not forced[0] and not game._is_occupied(Vector2(6, 2)):
+				forced[0] = true
+				game.bean_spawner.add_bean(Vector2(6, 2), 2, false)
+			return true
+		game._step_players(order)
+		game.bean_spawner.occupied_check = game._is_occupied
+		_check(
+			p1.alive and p2.alive
+			and p2.snake.cells == [Vector2(6, 2), Vector2(6, 3), Vector2(6, 4)]
+			and p2.growth_pending == 0,
+			"a replacement bean never lands on the other mover's path in the same tick",
+		)
 
 
 ## Combo chains, pond creatures, daily challenge, achievements and the new

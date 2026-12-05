@@ -110,6 +110,9 @@ var next_endless_rain_ms := 0.0
 var sky_drop_cells: Array[Vector2] = []
 # Daily runs schedule delayed playable drops on game_clock_ms instead of real timers.
 var gameplay_delayed_calls: Array[Dictionary] = []
+var deferring_shared_effects := false
+var deferred_shared_effects: Array[Callable] = []
+var deferred_bean_spawns := 0
 
 # Player-one aliases keep the single-player API (and its tests) unchanged.
 var score: int:
@@ -354,17 +357,17 @@ func _process(delta: float) -> void:
 		for player in players:
 			player.accumulator_ms += delta_ms
 		if versus:
-			_run_versus_ticks()
+			_run_versus_timeline(delta)
 		else:
 			while player_one.accumulator_ms >= player_one.speed_ms:
 				player_one.accumulator_ms -= player_one.speed_ms
 				_step_player(player_one)
 				if game_over:
 					break
-		# Pond creatures only track player one, so versus leaves the pond to the worms.
-		if not game_over and not versus:
-			creatures.advance(delta)
-		game_clock_ms += delta_ms
+			# Pond creatures only track player one, so versus leaves the pond to the worms.
+			if not game_over:
+				creatures.advance(delta)
+			game_clock_ms += delta_ms
 		var seconds := int(floor(game_clock_ms / 1000.0))
 		if seconds != elapsed_seconds:
 			elapsed_seconds = seconds
@@ -379,7 +382,8 @@ func _process(delta: float) -> void:
 			player.snake.interpolate_visuals(player.accumulator_ms / player.speed_ms)
 		else:
 			player.snake.hide_wrap_mirrors()
-	if not paused and not game_over:
+	# Versus steps lasers on the worms' timeline in _run_versus_timeline.
+	if not paused and not game_over and not versus:
 		projectile_accumulator += delta
 		while projectile_accumulator >= PROJECTILE_STEP_SECONDS:
 			projectile_accumulator -= PROJECTILE_STEP_SECONDS
@@ -416,24 +420,36 @@ func _game_update() -> void:
 	_step_players(movers)
 
 
-## Runs the versus ticks that fell due this frame in simulated-time order. The
-## bigger a worm's accumulator overshoot, the earlier its tick was due; worms
-## due at the same instant move together.
-func _run_versus_ticks() -> void:
+## Runs the versus worm ticks and laser steps that fell due this frame on one
+## simulated timeline. The bigger an event's overshoot past its due time, the
+## earlier it happened; worms due at the same instant move together, and a tick
+## goes before a laser step due with it. game_clock_ms follows each event's
+## timestamp, so deadlines do not depend on how frames split the time.
+func _run_versus_timeline(delta: float) -> void:
+	var frame_end := game_clock_ms + delta * 1000.0
+	projectile_accumulator += delta
 	while not game_over:
-		var earliest := -VERSUS_TICK_EPSILON_MS
+		var tick_overshoot := -INF
 		for player in players:
 			if player.alive:
-				earliest = maxf(earliest, player.accumulator_ms - player.speed_ms)
+				tick_overshoot = maxf(tick_overshoot, player.accumulator_ms - player.speed_ms)
+		var projectile_overshoot := (projectile_accumulator - PROJECTILE_STEP_SECONDS) * 1000.0
+		var earliest := maxf(tick_overshoot, projectile_overshoot)
 		if earliest <= -VERSUS_TICK_EPSILON_MS:
-			return
-		var movers: Array[DaiDaiPlayer] = []
-		for player in players:
-			var overshoot := player.accumulator_ms - player.speed_ms
-			if player.alive and overshoot >= earliest - VERSUS_TICK_EPSILON_MS:
-				player.accumulator_ms -= player.speed_ms
-				movers.append(player)
-		_step_players(movers)
+			break
+		game_clock_ms = maxf(game_clock_ms, frame_end - maxf(earliest, 0.0))
+		if tick_overshoot >= earliest - VERSUS_TICK_EPSILON_MS:
+			var movers: Array[DaiDaiPlayer] = []
+			for player in players:
+				var overshoot := player.accumulator_ms - player.speed_ms
+				if player.alive and overshoot >= tick_overshoot - VERSUS_TICK_EPSILON_MS:
+					player.accumulator_ms -= player.speed_ms
+					movers.append(player)
+			_step_players(movers)
+		else:
+			projectile_accumulator -= PROJECTILE_STEP_SECONDS
+			_update_projectiles()
+	game_clock_ms = frame_end
 
 
 func _step_player(player: DaiDaiPlayer) -> void:
@@ -444,10 +460,12 @@ func _step_player(player: DaiDaiPlayer) -> void:
 ## the positions before anyone moves, so the order of `movers` does not matter.
 func _step_players(movers: Array[DaiDaiPlayer]) -> void:
 	_revert_expired_rainbow_gold()
+	# Versus ticks may land a hair before a deadline due at the same instant.
+	var expiry_slack := VERSUS_TICK_EPSILON_MS if versus else 0.0
 	var previous_heads: Array[Vector2] = []
 	var heads: Array[Vector2] = []
 	for player in movers:
-		if player.boost_active and game_clock_ms >= player.boost_deadline_ms:
+		if player.boost_active and game_clock_ms + expiry_slack >= player.boost_deadline_ms:
 			_end_boost(player)
 		var worm := player.snake
 		worm.begin_step()
@@ -484,8 +502,43 @@ func _step_players(movers: Array[DaiDaiPlayer]) -> void:
 		_kill_players(victims)
 		return
 
+	# Simultaneous movers hold effects on the opponent or the shared board, and
+	# replacement beans, until everyone has moved so mover order cannot matter.
+	deferring_shared_effects = movers.size() > 1
 	for i in range(movers.size()):
 		_advance_player(movers[i], previous_heads[i], heads[i])
+	if deferring_shared_effects:
+		deferring_shared_effects = false
+		_flush_shared_effects()
+
+
+## Runs `effect` now, or after every simultaneous mover has advanced.
+func _apply_shared_effect(effect: Callable) -> void:
+	if deferring_shared_effects:
+		deferred_shared_effects.append(effect)
+	else:
+		effect.call()
+
+
+func _spawn_replacement_bean() -> void:
+	if deferring_shared_effects:
+		deferred_bean_spawns += 1
+	else:
+		bean_spawner.spawn_bean()
+
+
+func _flush_shared_effects() -> void:
+	var effects_due := deferred_shared_effects.duplicate()
+	deferred_shared_effects.clear()
+	for effect in effects_due:
+		effect.call()
+	# Replacements come last, as in a single step, so board effects never touch them.
+	var spawns := deferred_bean_spawns
+	deferred_bean_spawns = 0
+	for _i in range(spawns):
+		bean_spawner.spawn_bean()
+	_sync_effect_entities()
+	_refresh_ui()
 
 
 func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2) -> void:
@@ -498,7 +551,7 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 		var bean: Dictionary = sweep_pending.pop_front()
 		worm.eaten_colors.push_front(int(bean["color"]))
 		_eat_bean(bean, creatures.claim_bean_bonus(bean), player)
-		bean_spawner.spawn_bean()
+		_spawn_replacement_bean()
 
 	for gold_index in range(gold_beans.size() - 1, -1, -1):
 		var gold := gold_beans[gold_index]
@@ -512,7 +565,7 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 		achievements.record_gold()
 		_play_audio("gold")
 		_spawn_particles(head, Color.GOLD, 12)
-		bean_spawner.spawn_bean()
+		_spawn_replacement_bean()
 
 	for mushroom_index in range(mushrooms.size() - 1, -1, -1):
 		var mushroom := mushrooms[mushroom_index]
@@ -715,19 +768,10 @@ func trigger_magic(
 		2:
 			_play_audio("magic_green")
 			# In versus, regrowth only reclaims the opponent's shed skin.
-			var candidates := shed_skin.filter(
-				func(skin: Dictionary) -> bool:
-					return opponent == null or int(skin.get("owner", 0)) == opponent.index
-			)
-			var count := mini(maxi(1, ceili(5 * strength)), candidates.size())
-			detail["converted"] = count
-			for _i in range(count):
-				var skin: Dictionary = candidates.pop_at(rng.randi_range(0, candidates.size() - 1))
-				shed_skin.erase(skin)
-				_spawn_falling_bean(
-					Vector2(skin["x"], skin["y"]),
-					rng.randi_range(0, DaiDaiRules.COLORS.size() - 1),
-				)
+			if deferring_shared_effects:
+				_apply_shared_effect(_regrow_shed_skin.bind(opponent, strength))
+			else:
+				detail["converted"] = _regrow_shed_skin(opponent, strength)
 			if announce:
 				_show_player_effect(player, _t("fx.green"))
 		3:
@@ -745,14 +789,10 @@ func trigger_magic(
 				and strength >= 1.0
 				and worm.cells.size() + target.growth_pending >= shed_length - 5
 			)
-			var kept_length := maxi(
-				3, int(floor(worm.cells.size() * (1.0 - 0.5 * strength))),
-			)
-			worm.cells.resize(kept_length)
-			worm.trim_colors(kept_length - 1)
-			if kept_length + target.growth_pending < shed_length - 5:
-				_play_audio("heartbeat_stop")
-			worm.sync_visuals()
+			if opponent != null:
+				_apply_shared_effect(_halve_worm.bind(target, strength))
+			else:
+				_halve_worm(target, strength)
 			if announce:
 				if opponent != null:
 					_show_player_effect(
@@ -763,6 +803,35 @@ func trigger_magic(
 	achievements.record_magic(color_index, detail, announce)
 	_sync_effect_entities()
 	_refresh_ui()
+
+
+## Green regrowth: turns shed skin (only `opponent`'s in versus) into falling
+## beans and returns how many pieces it converted.
+func _regrow_shed_skin(opponent: DaiDaiPlayer, strength: float) -> int:
+	var candidates := shed_skin.filter(
+		func(skin: Dictionary) -> bool:
+			return opponent == null or int(skin.get("owner", 0)) == opponent.index
+	)
+	var count := mini(maxi(1, ceili(5 * strength)), candidates.size())
+	for _i in range(count):
+		var skin: Dictionary = candidates.pop_at(rng.randi_range(0, candidates.size() - 1))
+		shed_skin.erase(skin)
+		_spawn_falling_bean(
+			Vector2(skin["x"], skin["y"]),
+			rng.randi_range(0, DaiDaiRules.COLORS.size() - 1),
+		)
+	return count
+
+
+## Purple: cuts `target` down by half at full strength, never below three.
+func _halve_worm(target: DaiDaiPlayer, strength: float) -> void:
+	var worm := target.snake
+	var kept_length := maxi(3, int(floor(worm.cells.size() * (1.0 - 0.5 * strength))))
+	worm.cells.resize(kept_length)
+	worm.trim_colors(kept_length - 1)
+	if kept_length + target.growth_pending < shed_length - 5:
+		_play_audio("heartbeat_stop")
+	worm.sync_visuals()
 
 
 ## Fire a color-sequence recipe matched by DaiDaiRules.match_sequence.
@@ -834,10 +903,21 @@ func _clear_combo_progress(player: DaiDaiPlayer = null) -> void:
 
 func _turn_beans_gold(duration_ms: float) -> void:
 	var expires_ms := game_clock_ms + duration_ms
-	var converted := sweep_pending.duplicate()
+	var swept := sweep_pending.duplicate()
 	sweep_pending.clear()
+	_gild_beans(swept, expires_ms)
+	_apply_shared_effect(_gild_board_beans.bind(expires_ms))
+	_play_audio("gold")
+
+
+func _gild_board_beans(expires_ms: float) -> void:
+	var converted: Array[Dictionary] = []
 	for i in range(bean_spawner.beans.size() - 1, -1, -1):
 		converted.append(bean_spawner.remove_at(i))
+	_gild_beans(converted, expires_ms)
+
+
+func _gild_beans(converted: Array[Dictionary], expires_ms: float) -> void:
 	for bean in converted:
 		gold_beans.append(
 			{
@@ -849,7 +929,6 @@ func _turn_beans_gold(duration_ms: float) -> void:
 			},
 		)
 		_spawn_particles(Vector2(bean["x"], bean["y"]), Color.GOLD, 4)
-	_play_audio("gold")
 
 
 func _revert_expired_rainbow_gold() -> void:
