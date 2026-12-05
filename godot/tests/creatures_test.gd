@@ -216,6 +216,27 @@ func _test_frog_snatches_bean(game: DaiDaiGame) -> void:
 	_check(not game.game_over, "frogs are harmless")
 	_check(creatures.count(DaiDaiPondCreatures.Kind.FROG) == 0, "the frog dives away")
 
+	creatures = _fresh(game)
+	bean = _add_bean(game, Vector2(8, 20))
+	creatures.spawn_frog(bean, Vector2(8, 23))
+	var frog := creatures.find_first(DaiDaiPondCreatures.Kind.FROG)
+	for _i in range(int(6.0 / STEP)):
+		if frog["state"] == "tongue_out":
+			break
+		creatures.advance(STEP)
+	_check(frog["state"] == "tongue_out", "the frog sticks its tongue out")
+	bean["x"] = 9.4
+	bean["y"] = 20.3
+	var tip_gap := [INF]
+	var on_tip := func(_cell: Vector2) -> void:
+		var tip := (frog["tongue_tip"] as Node3D).global_position
+		tip_gap[0] = Vector2(tip.x, tip.z).distance_to(Vector2(9.4, 20.3))
+	creatures.frog_snatched_bean.connect(on_tip)
+	_advance(creatures, DaiDaiPondCreatures.FROG_TONGUE_OUT_TIME + STEP)
+	creatures.frog_snatched_bean.disconnect(on_tip)
+	_check(not _alive(game, bean), "the frog still snatches a bean that slid within reach")
+	_check(tip_gap[0] < 0.3, "the tongue follows a bean that slides mid-lick")
+
 
 func _test_frog_scared_by_worm(game: DaiDaiGame) -> void:
 	var creatures := _fresh(game)
@@ -348,6 +369,21 @@ func _test_turtle_waits_for_worm(game: DaiDaiGame) -> void:
 		"a turtle never crawls into the worm head's next step",
 	)
 	_check(bool(turtle["waiting"]), "a turtle waits in front of an approaching worm head")
+
+	creatures = _fresh(game)
+	creatures.spawn_turtle(0, 20.0)
+	turtle = creatures.find_first(DaiDaiPondCreatures.Kind.TURTLE)
+	turtle["state"] = "crawl"
+	turtle["pos"] = Vector2(game.cols - 0.6, 20)
+	var bean := _add_bean(game, Vector2(1.5, 20))
+	_check(
+		creatures._turtle_near(Vector2(0.2, 20), DaiDaiPondCreatures.TURTLE_WAIT_RADIUS + 0.3),
+		"turtle proximity wraps across the pond edge",
+	)
+	_check(
+		not creatures._push_bean(bean, Vector2.LEFT, 3.0),
+		"beans never slide next to a turtle across the pond edge",
+	)
 
 
 func _test_paused_creatures_freeze(game: DaiDaiGame) -> void:

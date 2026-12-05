@@ -551,6 +551,11 @@ func _update_frog(creature: Dictionary, delta: float) -> bool:
 						_set_frog_state(creature, "tongue_out")
 		"tongue_out":
 			var progress := clampf(t / FROG_TONGUE_OUT_TIME, 0.0, 1.0)
+			if _bean_alive(bean):
+				# Fish and turtles can slide the bean mid-lick; keep the tongue on it.
+				var to_live := _bean_cell(bean) - (creature["pos"] as Vector2)
+				if to_live.length_squared() > 0.0001:
+					node.rotation.y = atan2(to_live.x, to_live.y)
 			var reach := _frog_tongue_length(creature, bean)
 			_set_tongue(creature, reach * progress)
 			if progress >= 1.0:
@@ -908,7 +913,8 @@ func _in_head_path(cell: Vector2, radius: float) -> bool:
 func _turtle_near(cell: Vector2, radius: float) -> bool:
 	for creature in creatures:
 		if int(creature["kind"]) == Kind.TURTLE and creature["state"] == "crawl":
-			if (creature["pos"] as Vector2).distance_to(cell) < radius:
+			var offset := DaiDaiRules.wrapped_delta(cell, creature["pos"] as Vector2, cols, rows)
+			if offset.length() < radius:
 				return true
 	return false
 
