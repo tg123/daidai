@@ -77,6 +77,9 @@ var touch_tracking := false
 var touch_moved := false
 var mouse_steering := false
 var mouse_target := Vector2.ZERO
+## Lists connected gamepad device ids; versus "gamepad N" is entry N-1. Tests swap it
+## to simulate connected pads.
+var connected_joypads := Callable(Input, "get_connected_joypads")
 var typed_buffer := ""
 var konami_buffer: Array[String] = []
 var heart_buffer: Array[String] = []
@@ -234,6 +237,8 @@ func _ready() -> void:
 	mode = _load_mode()
 	hi_score = _load_hi_score()
 	discovered_recipes = _load_recipes()
+	load_input_devices()
+	Input.joy_connection_changed.connect(_on_joy_connection_changed)
 	bean_spawner.bean_landed.connect(_on_bean_landed)
 	effects.falling_bean_landed.connect(_on_falling_bean_landed)
 	hud.bind_game(self)
@@ -1062,6 +1067,81 @@ func _ensure_player_two() -> void:
 	snake.add_sibling(worm)
 	worm.set_palette(DaiDaiPlayer.HEAD_COLORS[1], DaiDaiPlayer.BODY_COLORS[1])
 	player_two = DaiDaiPlayer.new(1, worm)
+	load_input_devices()
+
+
+## Applies the saved versus input devices. Unknown values fall back to the
+## defaults, and a device saved for both players goes to P1 only.
+func load_input_devices() -> void:
+	var chosen: Array[String] = ["", ""]
+	var config := ConfigFile.new()
+	if config.load(settings_path) == OK:
+		for i in range(chosen.size()):
+			var saved := str(config.get_value("versus", "p%d_input" % (i + 1), ""))
+			if DaiDaiPlayer.INPUT_DEVICES.has(saved) and not chosen.has(saved):
+				chosen[i] = saved
+	for i in range(chosen.size()):
+		if not chosen[i].is_empty():
+			continue
+		chosen[i] = DaiDaiPlayer.DEFAULT_INPUTS[i]
+		if chosen.count(chosen[i]) > 1:
+			for device in DaiDaiPlayer.INPUT_DEVICES:
+				if not chosen.has(device):
+					chosen[i] = device
+					break
+	player_one.input_device = chosen[0]
+	if player_two != null:
+		player_two.input_device = chosen[1]
+
+
+## Moves a versus player to the next input device the other player does not hold.
+func cycle_input_device(index: int) -> void:
+	if not versus or not (paused or game_over) or index < 0 or index >= players.size():
+		return
+	var player := players[index]
+	var taken := _opponent(player).input_device
+	var devices := DaiDaiPlayer.INPUT_DEVICES
+	var next := devices.find(player.input_device)
+	for _i in range(devices.size()):
+		next = (next + 1) % devices.size()
+		if devices[next] != taken:
+			break
+	player.input_device = devices[next]
+	_save_setting("p%d_input" % (index + 1), player.input_device, "versus")
+	_play_audio("plop")
+	_refresh_input_prompt()
+
+
+## Device id of the gamepad a versus input device names, or -1 when that pad is
+## not a gamepad or not connected.
+func _joypad_for(device: String) -> int:
+	var slot := DaiDaiPlayer.pad_slot(device)
+	var pads: Array = connected_joypads.call()
+	return int(pads[slot]) if slot >= 0 and slot < pads.size() else -1
+
+
+func _input_available(device: String) -> bool:
+	return DaiDaiPlayer.pad_slot(device) < 0 or _joypad_for(device) >= 0
+
+
+func _input_holder(device: String) -> DaiDaiPlayer:
+	if not versus:
+		return null
+	for player in players:
+		if player.input_device == device:
+			return player
+	return null
+
+
+func _refresh_input_prompt() -> void:
+	if versus and paused and not has_started and not game_over:
+		_show_message(_start_prompt())
+	_refresh_ui()
+
+
+func _on_joy_connection_changed(_device: int, _connected: bool) -> void:
+	if versus and (paused or game_over):
+		_refresh_input_prompt()
 
 
 func toggle_mute() -> void:
@@ -1121,6 +1201,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				toggle_versus()
 			get_viewport().set_input_as_handled()
 			return
+		if key_event.keycode in [KEY_F1, KEY_F2] and versus:
+			cycle_input_device(0 if key_event.keycode == KEY_F1 else 1)
+			get_viewport().set_input_as_handled()
+			return
 		if key_event.keycode == KEY_R and paused and not game_over:
 			toggle_recipe_book()
 			get_viewport().set_input_as_handled()
@@ -1135,7 +1219,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		if _is_direction_key(key_event.keycode):
-			if paused and not game_over and not has_started:
+			var key_device := (
+				DaiDaiPlayer.INPUT_WASD
+				if key_event.keycode in [KEY_W, KEY_A, KEY_S, KEY_D]
+				else DaiDaiPlayer.INPUT_ARROWS
+			)
+			if (
+				paused and not game_over and not has_started
+				and (not versus or _input_holder(key_device) != null)
+			):
 				set_paused(false)
 				_play_audio("start")
 			get_viewport().set_input_as_handled()
@@ -1172,7 +1264,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			and event.button_index == MOUSE_BUTTON_LEFT
 			and event.pressed
 			and not game_over
-			and not versus
+			and (not versus or _input_holder(DaiDaiPlayer.INPUT_MOUSE) != null)
 			and not (paused and has_started)
 		):
 			mouse_steering = true
@@ -1216,18 +1308,29 @@ func _poll_direction() -> void:
 		if not direction.is_zero_approx():
 			_steer(direction)
 		elif mouse_steering:
-			_steer_toward_mouse()
+			_steer_toward_mouse(player_one)
 		return
-	# Versus: P1 = WASD + first gamepad, P2 = arrow keys + second gamepad.
-	var pads := Input.get_connected_joypads()
+	# Versus: each player steers only with the input device they picked.
 	for player in players:
-		var prefix := "p%d_" % (player.index + 1)
-		var next := Input.get_vector(
-			prefix + "left", prefix + "right", prefix + "up", prefix + "down", STICK_DEADZONE,
-		)
-		if next.is_zero_approx() and player.index < pads.size():
-			next = _gamepad_vector(pads[player.index])
-		_steer(next, player)
+		var next := _device_vector(player.input_device)
+		if not next.is_zero_approx():
+			_steer(next, player)
+		elif mouse_steering and player.input_device == DaiDaiPlayer.INPUT_MOUSE:
+			_steer_toward_mouse(player)
+
+
+func _device_vector(device: String) -> Vector2:
+	match device:
+		# The p1_/p2_ actions hold the WASD and arrow-key bindings.
+		DaiDaiPlayer.INPUT_WASD:
+			return Input.get_vector("p1_left", "p1_right", "p1_up", "p1_down", STICK_DEADZONE)
+		DaiDaiPlayer.INPUT_ARROWS:
+			return Input.get_vector("p2_left", "p2_right", "p2_up", "p2_down", STICK_DEADZONE)
+		DaiDaiPlayer.INPUT_PAD1, DaiDaiPlayer.INPUT_PAD2:
+			var pad := _joypad_for(device)
+			if pad >= 0:
+				return _gamepad_vector(pad)
+	return Vector2.ZERO
 
 
 func _gamepad_vector(device: int) -> Vector2:
@@ -1245,11 +1348,11 @@ func _gamepad_vector(device: int) -> Vector2:
 	)
 
 
-func _steer_toward_mouse() -> void:
+func _steer_toward_mouse(player: DaiDaiPlayer) -> void:
 	if game_over or (paused and has_started):
 		return
 	var camera := $Camera3D as Camera3D
-	var head := snake.head_node.global_position
+	var head := player.snake.head_node.global_position
 	var target = Plane(Vector3.UP, head.y).intersects_ray(
 		camera.project_ray_origin(mouse_target),
 		camera.project_ray_normal(mouse_target),
@@ -1258,7 +1361,7 @@ func _steer_toward_mouse() -> void:
 		return
 	var delta := Vector2(target.x - head.x, target.z - head.z)
 	if delta.length() > DaiDaiSnake.HEAD_RADIUS * 0.5:
-		_steer(delta)
+		_steer(delta, player)
 
 
 func _steer(next: Vector2, player: DaiDaiPlayer = null) -> void:
@@ -1878,13 +1981,9 @@ func _is_direction_key(keycode: Key) -> bool:
 
 func _start_prompt() -> String:
 	if versus:
-		var pads := Input.get_connected_joypads().size()
 		return _t(
 			"start.versus",
-			{
-				"p1": "W A S D" + (" / 🎮1" if pads >= 1 else ""),
-				"p2": "← ↑ ↓ →" + (" / 🎮2" if pads >= 2 else ""),
-			},
+			{"p1": input_device_text(player_one), "p2": input_device_text(player_two)},
 		)
 	if not Input.get_connected_joypads().is_empty():
 		return _t("start.gamepad")
@@ -1895,6 +1994,13 @@ func _start_prompt() -> String:
 
 func _play_audio(name: String) -> void:
 	audio.play(name)
+
+
+## Device icon and label for a versus player, flagged with ⚠ when the chosen
+## gamepad is not connected.
+func input_device_text(player: DaiDaiPlayer) -> String:
+	var text := DaiDaiPlayer.device_label(player.input_device)
+	return text if _input_available(player.input_device) else text + " ⚠"
 
 
 func _t(key: String, params: Dictionary = {}) -> String:
@@ -1927,6 +2033,12 @@ func _refresh_ui() -> void:
 				"boost_active": player.boost_active,
 				"boost_multiplier": player.boost_multiplier,
 				"boost_remaining": maxf(0.0, player.boost_deadline_ms - game_clock_ms) / 1000.0,
+				"input_text": input_device_text(player),
+				"missing_pad": (
+					0
+					if _input_available(player.input_device)
+					else DaiDaiPlayer.pad_slot(player.input_device) + 1
+				),
 			},
 		)
 	hud.update_state(

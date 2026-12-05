@@ -573,6 +573,7 @@ func _run() -> void:
 	_test_rainbow_pickup_edge_cases(game)
 	_test_versus(game)
 	_test_versus_with_main_features(game)
+	_test_versus_input_devices(game)
 
 	main.free()
 	packed_scene = null
@@ -1225,6 +1226,9 @@ func _test_versus(game: DaiDaiGame) -> void:
 	_check(game.versus and game.players.size() == 2, "Tab switches to two-player versus")
 	var p1 := game.player_one
 	var p2 := game.player_two
+	# A developer's saved device choice must not change the default-binding checks below.
+	p1.input_device = DaiDaiPlayer.INPUT_WASD
+	p2.input_device = DaiDaiPlayer.INPUT_ARROWS
 	_check(p2.snake.visible and p2.snake.is_processing(), "second worm appears in versus")
 	_check(
 		not p2.snake.head_material.albedo_color.is_equal_approx(
@@ -1685,7 +1689,10 @@ func _test_versus_with_main_features(game: DaiDaiGame) -> void:
 	click.pressed = true
 	click.position = Vector2(100, 100)
 	game._unhandled_input(click)
-	_check(not game.mouse_steering and game.paused, "mouse steering stays single-player")
+	_check(
+		not game.mouse_steering and game.paused,
+		"the mouse neither starts nor steers in versus while no player holds it",
+	)
 
 	for color in [0, 3, 0, 3]:
 		game._eat_bean({"x": 0, "y": 0, "color": color}, 0, p2)
@@ -1755,6 +1762,223 @@ func _test_versus_with_main_features(game: DaiDaiGame) -> void:
 	game.set_paused(true)
 	game._unhandled_input(select)
 	_check(not game.versus, "gamepad Select switches back to single-player")
+	game.reset_game(false)
+
+
+func _joy_axis(device: int, axis: JoyAxis, value: float) -> void:
+	var motion := InputEventJoypadMotion.new()
+	motion.device = device
+	motion.axis = axis
+	motion.axis_value = value
+	Input.parse_input_event(motion)
+	Input.flush_buffered_events()
+
+
+func _test_versus_input_devices(game: DaiDaiGame) -> void:
+	var settings_path := "user://test_versus_inputs.cfg"
+	var absolute_path := ProjectSettings.globalize_path(settings_path)
+	var previous_path := game.settings_path
+	var previous_joypads := game.connected_joypads
+	DirAccess.remove_absolute(absolute_path)
+	game.settings_path = settings_path
+	game.connected_joypads = func() -> Array: return []
+	game.reset_game(false)
+	game.set_versus(true)
+	game.load_input_devices()
+	var p1 := game.player_one
+	var p2 := game.player_two
+	var hud := game.hud
+	_check(
+		p1.input_device == DaiDaiPlayer.INPUT_WASD and p2.input_device == DaiDaiPlayer.INPUT_ARROWS,
+		"without a saved choice P1 uses WASD and P2 the arrow keys",
+	)
+	_check(
+		hud.input_buttons[0].visible
+		and hud.input_buttons[1].visible
+		and hud.input_buttons[0].text.contains("F1")
+		and hud.input_buttons[0].text.contains("P1 ⌨️ WASD")
+		and hud.input_buttons[1].text.contains("F2")
+		and hud.input_buttons[1].text.contains("P2 ⌨️ ←↑↓→"),
+		"the versus start screen shows each player's device with its shortcut",
+	)
+
+	var f1 := InputEventKey.new()
+	f1.keycode = KEY_F1
+	f1.pressed = true
+	var f2 := InputEventKey.new()
+	f2.keycode = KEY_F2
+	f2.pressed = true
+	game._unhandled_input(f1)
+	_check(p1.input_device == DaiDaiPlayer.INPUT_PAD1, "F1 cycles P1 past the arrow keys P2 holds")
+	hud.input_buttons[1].pressed.emit()
+	_check(p2.input_device == DaiDaiPlayer.INPUT_PAD2, "the P2 button cycles past P1's gamepad")
+	game._unhandled_input(f2)
+	game._unhandled_input(f2)
+	_check(
+		p2.input_device == DaiDaiPlayer.INPUT_WASD,
+		"cycling wraps around and never lands on the other player's device",
+	)
+	game._unhandled_input(f1)
+	game._unhandled_input(f1)
+	_check(p1.input_device == DaiDaiPlayer.INPUT_MOUSE, "P1 can pick the mouse")
+	game._unhandled_input(f2)
+	_check(p2.input_device == DaiDaiPlayer.INPUT_ARROWS, "P2 can pick the arrow keys")
+	game._unhandled_input(f1)
+	_check(
+		p1.input_device == DaiDaiPlayer.INPUT_WASD,
+		"cycling from the mouse wraps to WASD while P2 holds the arrows",
+	)
+	game.cycle_input_device(0)
+	_check(
+		hud.input_buttons[0].text.contains("🎮 1 ⚠")
+		and hud.input_buttons[0].tooltip_text.contains("⚠")
+		and hud.message_label.text.contains("🎮 1 ⚠")
+		and hud.message_label.text.contains("⌨️ ←↑↓→"),
+		"a gamepad that is not connected is flagged on its button and in the start prompt",
+	)
+
+	var saved := ConfigFile.new()
+	saved.load(settings_path)
+	_check(
+		str(saved.get_value("versus", "p1_input", "")) == DaiDaiPlayer.INPUT_PAD1
+		and str(saved.get_value("versus", "p2_input", "")) == DaiDaiPlayer.INPUT_ARROWS,
+		"each player's device choice is saved",
+	)
+	p1.input_device = DaiDaiPlayer.INPUT_WASD
+	game.load_input_devices()
+	_check(
+		p1.input_device == DaiDaiPlayer.INPUT_PAD1 and p2.input_device == DaiDaiPlayer.INPUT_ARROWS,
+		"saved device choices reload",
+	)
+	saved.set_value("versus", "p1_input", "joystick9")
+	saved.set_value("versus", "p2_input", DaiDaiPlayer.INPUT_WASD)
+	saved.save(settings_path)
+	game.load_input_devices()
+	_check(
+		p1.input_device == DaiDaiPlayer.INPUT_ARROWS and p2.input_device == DaiDaiPlayer.INPUT_WASD,
+		"an unknown saved device falls back without taking the other player's device",
+	)
+	saved.set_value("versus", "p1_input", DaiDaiPlayer.INPUT_MOUSE)
+	saved.set_value("versus", "p2_input", DaiDaiPlayer.INPUT_MOUSE)
+	saved.save(settings_path)
+	game.load_input_devices()
+	_check(
+		p1.input_device == DaiDaiPlayer.INPUT_MOUSE and p2.input_device == DaiDaiPlayer.INPUT_ARROWS,
+		"a device saved for both players goes to P1 only",
+	)
+
+	# Gamepad routing: pads 5 and 6 are connected; P1 picks the second one.
+	game.connected_joypads = func() -> Array: return [5, 6]
+	p1.input_device = DaiDaiPlayer.INPUT_PAD2
+	p2.input_device = DaiDaiPlayer.INPUT_WASD
+	game.reset_game(false)
+	_check(
+		not hud.input_buttons[0].text.contains("⚠"),
+		"a connected gamepad is not flagged",
+	)
+	_joy_axis(5, JOY_AXIS_LEFT_X, 1.0)
+	game._poll_direction()
+	_joy_axis(5, JOY_AXIS_LEFT_X, 0.0)
+	Input.action_press("p2_up")
+	game._poll_direction()
+	Input.action_release("p2_up")
+	var arrow := InputEventKey.new()
+	arrow.keycode = KEY_UP
+	arrow.pressed = true
+	game._unhandled_input(arrow)
+	_check(
+		game.paused
+		and p1.snake.next_direction == Vector2.RIGHT
+		and p2.snake.next_direction == Vector2.LEFT,
+		"unassigned gamepads and keys neither start nor steer a versus round",
+	)
+	_joy_axis(6, JOY_AXIS_LEFT_Y, -1.0)
+	game._poll_direction()
+	_joy_axis(6, JOY_AXIS_LEFT_Y, 0.0)
+	_check(
+		not game.paused
+		and p1.snake.next_direction == Vector2.UP
+		and p2.snake.next_direction == Vector2.LEFT,
+		"P1's chosen gamepad starts the round and steers only P1",
+	)
+	Input.action_press("p1_down")
+	game._poll_direction()
+	Input.action_release("p1_down")
+	_check(
+		p2.snake.next_direction == Vector2.DOWN and p1.snake.next_direction == Vector2.UP,
+		"WASD steers P2 once P2 picks it",
+	)
+	game.set_paused(true)
+	game.cycle_input_device(0)
+	game.set_paused(false)
+	_check(
+		p1.input_device == DaiDaiPlayer.INPUT_MOUSE
+		and not hud.input_buttons[0].visible
+		and not hud.input_buttons[1].visible,
+		"the pause screen cycles devices and active play hides the pickers",
+	)
+	game._unhandled_input(f1)
+	_check(p1.input_device == DaiDaiPlayer.INPUT_MOUSE, "F1 does nothing during active play")
+	game._kill_players([p2])
+	_check(
+		hud.input_buttons[0].visible and hud.input_buttons[1].visible,
+		"the round-over screen shows the pickers",
+	)
+
+	# Mouse routing: only the player holding the mouse follows a held click.
+	var camera := game.get_node("Camera3D") as Camera3D
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	for mouse_index in [1, 0]:
+		var mouse_player := game.players[mouse_index]
+		var other := game.players[1 - mouse_index]
+		mouse_player.input_device = DaiDaiPlayer.INPUT_MOUSE
+		other.input_device = DaiDaiPlayer.INPUT_ARROWS
+		game.reset_game(false)
+		var other_heading := other.snake.direction
+		var head := mouse_player.snake.head_node.global_position
+		click.position = camera.unproject_position(head + Vector3(0, 0, 8))
+		game._unhandled_input(click)
+		_check(
+			not game.paused
+			and game.mouse_steering
+			and mouse_player.snake.next_direction.is_equal_approx(Vector2.DOWN)
+			and other.snake.next_direction == other_heading,
+			"%s's mouse starts the round and steers only %s" % [
+				mouse_player.display_name(), mouse_player.display_name(),
+			],
+		)
+		Input.action_press("p2_up")
+		game._poll_direction()
+		Input.action_release("p2_up")
+		_check(
+			other.snake.next_direction == Vector2.UP
+			and mouse_player.snake.next_direction.is_equal_approx(Vector2.DOWN),
+			"keys steer the other player while %s holds the mouse" % mouse_player.display_name(),
+		)
+		click.pressed = false
+		game._input(click)
+		click.pressed = true
+	p1.input_device = DaiDaiPlayer.INPUT_WASD
+	p2.input_device = DaiDaiPlayer.INPUT_ARROWS
+	game.reset_game(false)
+	game._unhandled_input(click)
+	_check(
+		game.paused and not game.mouse_steering,
+		"a click neither starts nor steers when no player holds the mouse",
+	)
+
+	game.set_versus(false)
+	_check(
+		not hud.input_buttons[0].visible and not hud.input_buttons[1].visible,
+		"single-player hides the versus input pickers",
+	)
+	game._unhandled_input(f1)
+	_check(p1.input_device == DaiDaiPlayer.INPUT_WASD, "F1 does nothing in single-player")
+	game.connected_joypads = previous_joypads
+	game.settings_path = previous_path
+	DirAccess.remove_absolute(absolute_path)
 	game.reset_game(false)
 
 

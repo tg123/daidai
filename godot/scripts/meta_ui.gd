@@ -408,11 +408,13 @@ func _layout() -> void:
 	daily_banner.size = Vector2(maxf(0.0, width - 24.0), 0.0)
 	var banner_height := daily_banner.get_combined_minimum_size().y
 	daily_banner.position = Vector2(12.0, legend_top - banner_height - 6.0)
-	# Anchor the share text and menu to the HUD's own restart/mode buttons.
+	# Anchor the share text and menu to the HUD's own restart/mode/input buttons.
 	var buttons_top := center_y + 90.0
 	var buttons_bottom := buttons_top
 	var found_button := false
-	for button in [hud.restart_button, hud.mode_button]:
+	var anchors: Array = [hud.restart_button, hud.mode_button]
+	anchors.append_array(hud.input_buttons)
+	for button in anchors:
 		var control := button as Control
 		if control == null or not control.visible:
 			continue

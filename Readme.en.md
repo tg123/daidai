@@ -23,10 +23,11 @@ The Xbox edition on Microsoft Store is now a native Godot build, not a PWA or We
 ## How to Play
 
 - Arrow keys / WASD — Move the worm (hold two direction keys at once to move diagonally)
-- Mouse — Hold the left button to start and steer toward the cursor; release to keep the current heading (single-player only)
+- Mouse — Hold the left button to start and steer toward the cursor; release to keep the current heading (in versus, only for the player who picked the mouse)
 - Space — Pause
 - Enter — Restart
 - Tab — Switch between single-player and two-player versus on the start / pause / game-over screen
+- F1 / F2 — Change P1's / P2's input device on the versus start / pause / game-over screen
 - Mobile: swipe to steer freely through 360°; pause is always available, with mute and language controls shown while paused
 - Gamepad: left stick steers freely through 360°, D-pad supports eight directions; A pause/start; B restart; Select / View switch 1P / 2P
 
@@ -88,9 +89,9 @@ Daily records and achievement progress are stored next to the high score in `use
 
 ### 🆚 Two-Player Versus
 
-Desktop and console (keyboard or gamepad) support same-screen two-player versus. Press Tab on the start, pause, or game-over screen (the Select / View button on a gamepad, or the 1P / 2P button on the right) to switch; mobile / touch stays single-player. Lives, 1UP mushrooms, difficulty modes, pond creatures, the daily challenge and achievements are single-player only: in versus every crash loses the round, and picking the daily challenge from the 2P screen returns to single-player.
+Desktop and console (keyboard, gamepad or mouse) support same-screen two-player versus. Press Tab on the start, pause, or game-over screen (the Select / View button on a gamepad, or the 1P / 2P button on the right) to switch; mobile / touch stays single-player. Lives, 1UP mushrooms, difficulty modes, pond creatures, the daily challenge and achievements are single-player only: in versus every crash loses the round, and picking the daily challenge from the 2P screen returns to single-player.
 
-- Controls: P1 uses WASD, P2 uses the arrow keys; with gamepads, the first pad controls P1 and the second controls P2. P2 is the pink worm.
+- Controls: each player picks their own input device — keyboard WASD, keyboard arrow keys, gamepad 1, gamepad 2 or the mouse (hold the left button to steer toward the cursor). P1 starts on WASD and P2 on the arrow keys. On the start / pause / game-over screen, click the P1 / P2 button (or press F1 / F2) to cycle to the next device; both players can never hold the same one, and the choice is saved locally. Each player steers only with their own device, and a chosen gamepad that is not connected shows ⚠ on its button. Menu buttons such as A / B / Select work from any gamepad. P2 is the pink worm.
 - Best of 3 rounds: hitting the opponent's body or the opponent's shed skin loses the round. In a head-on collision the longer worm wins; equal lengths knock each other out (a draw).
 - Shed skin still stays in the pond as a wall (your own skin kills you too), so you can use it to trap your opponent; each player's skin has its own color.
 - Scores add up over the whole match and never touch the single-player high score. The top bar shows both players' scores, lengths, same-color combo progress, color sequences, and the round score.

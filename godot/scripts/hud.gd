@@ -25,7 +25,12 @@ const ICON_GITHUB := preload("res://assets/icons/github.svg")
 const ICON_RECIPES := preload("res://assets/icons/recipes.svg")
 const RESTART_SIZE := Vector2(220.0, 58.0)
 const MODE_SIZE := Vector2(300.0, 44.0)
+const INPUT_SIZE := Vector2(150.0, 40.0)
+const INPUT_KEYS: Array[String] = ["F1", "F2"]
 const OVERLAY_GAP := 12.0
+const INPUT_GAP := 10.0
+## Distance from the right edge to the utility button column.
+const UTILITY_COLUMN := 58.0
 const TOP_BAR_HEIGHT := 42.0
 
 var game: Node
@@ -52,6 +57,8 @@ var message_label: Label
 var effect_label: Label
 var restart_button: Button
 var mode_button: Button
+## Versus input-device pickers for P1 and P2.
+var input_buttons: Array[Button] = []
 var pause_button: Button
 var mute_button: Button
 var language_button: Button
@@ -90,6 +97,8 @@ func bind_game(value: Node) -> void:
 	game = value
 	restart_button.pressed.connect(func() -> void: game.call("reset_game", true))
 	mode_button.pressed.connect(func() -> void: game.call("cycle_mode"))
+	for i in range(input_buttons.size()):
+		input_buttons[i].pressed.connect(func() -> void: game.call("cycle_input_device", i))
 	pause_button.pressed.connect(func() -> void: game.call("toggle_pause"))
 	mute_button.pressed.connect(func() -> void: game.call("toggle_mute"))
 	language_button.pressed.connect(func() -> void: game.call("cycle_language"))
@@ -170,7 +179,9 @@ func update_state(state: Dictionary) -> void:
 		var shortcut := _gamepad_glyph("LB") if _has_gamepad() else "M"
 		mode_button.text = "%s ⇄  %s" % [shortcut, mode_text]
 	instructions.visible = is_paused or is_game_over
-	_layout_center_overlay()
+	_update_input_buttons(
+		state.get("players", []) if is_versus and (is_paused or is_game_over) else [],
+	)
 	var visibility := _utility_visibility(
 		is_paused,
 		is_game_over,
@@ -189,6 +200,8 @@ func update_state(state: Dictionary) -> void:
 		or players_button.visible
 		or recipes_button.visible
 	)
+	# The centre overlay checks which utility buttons it must clear.
+	_layout_center_overlay()
 	var pause_icon := ICON_PLAY if is_paused else ICON_PAUSE
 	_set_utility_button(pause_button, pause_icon, "A")
 	pause_button.disabled = is_game_over
@@ -220,6 +233,25 @@ func _update_combo_labels(
 		boost.visible = true
 	else:
 		boost.visible = false
+
+
+## Shows the versus input-device pickers for `player_states`; an empty array hides them.
+func _update_input_buttons(player_states: Array) -> void:
+	for i in range(input_buttons.size()):
+		var button := input_buttons[i]
+		button.visible = i < player_states.size() and player_states.size() == input_buttons.size()
+		if not button.visible:
+			continue
+		var player_state: Dictionary = player_states[i]
+		var key := INPUT_KEYS[i]
+		button.text = "[%s]  %s %s" % [
+			key, DaiDaiPlayer.NAMES[i], str(player_state.get("input_text", "")),
+		]
+		var tooltip := translate("btn.inputDevice", {"player": DaiDaiPlayer.NAMES[i], "key": key})
+		var missing_pad := int(player_state.get("missing_pad", 0))
+		if missing_pad > 0:
+			tooltip += "\n⚠ " + translate("hint.padMissing", {"n": missing_pad})
+		button.tooltip_text = tooltip
 
 
 func _update_player_labels(
@@ -583,6 +615,35 @@ func _build_hud() -> void:
 	mode_button.visible = false
 	ui_root.add_child(mode_button)
 
+	for i in range(DaiDaiPlayer.NAMES.size()):
+		var color := DaiDaiPlayer.UI_COLORS[i]
+		var button := Button.new()
+		button.name = "%sInput" % DaiDaiPlayer.NAMES[i]
+		button.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		button.size = INPUT_SIZE
+		button.focus_mode = Control.FOCUS_NONE
+		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		button.add_theme_font_size_override("font_size", 16)
+		button.add_theme_color_override("font_color", color)
+		button.add_theme_color_override("font_hover_color", color.lightened(0.3))
+		button.add_theme_color_override("font_pressed_color", color)
+		var background := color.darkened(0.68)
+		background.a = 0.94
+		var normal := _round_style(background, 20, color, 2)
+		normal.content_margin_left = 14
+		normal.content_margin_right = 14
+		button.add_theme_stylebox_override("normal", normal)
+		var hover := normal.duplicate() as StyleBoxFlat
+		hover.bg_color = background.lightened(0.15)
+		button.add_theme_stylebox_override("hover", hover)
+		var pressed := normal.duplicate() as StyleBoxFlat
+		pressed.bg_color = background.darkened(0.3)
+		button.add_theme_stylebox_override("pressed", pressed)
+		button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		button.visible = false
+		ui_root.add_child(button)
+		input_buttons.append(button)
+
 	instructions = Label.new()
 	instructions.name = "Instructions"
 	instructions.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
@@ -896,7 +957,7 @@ func _apply_responsive_layout() -> void:
 	)
 	top_panel.position = Vector2.ZERO
 	top_panel.size = Vector2(width, 42.0)
-	utility_container.position = Vector2(width - 58.0, 54.0)
+	utility_container.position = Vector2(width - UTILITY_COLUMN, 54.0)
 	language_menu.position = Vector2(width - 260.0, 54.0)
 	if recipe_book != null:
 		var book_width := minf(420.0, width - 84.0)
@@ -905,6 +966,8 @@ func _apply_responsive_layout() -> void:
 		recipe_book.position = Vector2(width - 66.0 - book_width, 54.0)
 		recipe_book.size = Vector2(book_width, 0.0)
 	hi_label.visible = not mobile and not layout_versus
+	for button in input_buttons:
+		button.add_theme_font_size_override("font_size", 14 if mobile else 16)
 	for label in _info_labels():
 		if label != null:
 			label.add_theme_font_size_override("font_size", font_size)
@@ -943,6 +1006,9 @@ func _layout_center_overlay() -> void:
 		ui_root == null or message_label == null or restart_button == null
 		or mode_button == null or instructions == null
 	):
+		return
+	if input_buttons.size() == 2 and input_buttons[0].visible:
+		_layout_input_overlay()
 		return
 	var width := ui_root.size.x
 	var preferred_top := ui_root.size.y / 2.0 + 90.0
@@ -1026,6 +1092,111 @@ func _layout_center_overlay() -> void:
 	message_label.position.y = message_top
 	message_label.size.y = message_bottom - message_top
 
+
+# Versus menus put the P1/P2 input pickers where the (hidden) mode button goes: one
+# row below restart, stacked when the row would reach the utility column, and on
+# short screens restart shares their row once that row sits below the utility column.
+func _layout_input_overlay() -> void:
+	var width := ui_root.size.x
+	var preferred_top := ui_root.size.y / 2.0 + 90.0
+	var bottom_limit := instructions.position.y - 8.0
+	# Centred rows mirror the right-hand utility column's margin on the left.
+	var row_limit := maxf(0.0, width - 2.0 * (UTILITY_COLUMN + 8.0))
+	var sizes: Array[Vector2] = []
+	var widest := INPUT_SIZE.x
+	for button in input_buttons:
+		var natural := _single_line_button_size(button)
+		sizes.append(Vector2(maxf(INPUT_SIZE.x, natural.x), maxf(INPUT_SIZE.y, natural.y)))
+		widest = maxf(widest, natural.x)
+	if 2.0 * widest + INPUT_GAP <= row_limit:
+		sizes[0].x = widest
+		sizes[1].x = widest
+	var pair_width := sizes[0].x + INPUT_GAP + sizes[1].x
+	var pair_height := maxf(sizes[0].y, sizes[1].y)
+	var inline := pair_width <= row_limit
+	var inputs_height := pair_height if inline else sizes[0].y + INPUT_GAP + sizes[1].y
+	# A long (wrapped) message keeps the room it needs above the buttons.
+	var message_needed := 0.0
+	if message_label.visible:
+		message_label.update_minimum_size()
+		message_needed = message_label.get_combined_minimum_size().y
+	var show_restart := restart_button.visible
+	var restart_natural := Vector2.ZERO
+	var block_height := inputs_height
+	if show_restart:
+		restart_natural = _single_line_button_size(restart_button)
+		block_height += maxf(RESTART_SIZE.y, restart_natural.y) + OVERLAY_GAP
+	var buttons_top := _overlay_top(preferred_top, bottom_limit, block_height, message_needed)
+	var shared_row := false
+	if show_restart and buttons_top < preferred_top:
+		var row_restart := Vector2(
+			maxf(restart_natural.x, INPUT_SIZE.x), maxf(RESTART_SIZE.y, restart_natural.y),
+		)
+		var row_width := row_restart.x + OVERLAY_GAP + pair_width
+		var row_height := maxf(row_restart.y, pair_height)
+		var row_top := _overlay_top(preferred_top, bottom_limit, row_height, message_needed)
+		if row_width <= width - 24.0 and (
+			row_width <= row_limit or row_top >= _utility_bottom() + OVERLAY_GAP
+		):
+			shared_row = true
+			buttons_top = row_top
+			restart_button.size = row_restart
+			restart_button.position = Vector2(
+				(width - row_width) / 2.0, row_top + (row_height - row_restart.y) / 2.0,
+			)
+			var x := restart_button.position.x + row_restart.x + OVERLAY_GAP
+			for i in range(input_buttons.size()):
+				input_buttons[i].size = sizes[i]
+				input_buttons[i].position = Vector2(x, row_top + (row_height - sizes[i].y) / 2.0)
+				x += sizes[i].x + INPUT_GAP
+	if not shared_row:
+		var y := buttons_top
+		if show_restart:
+			restart_button.size = _fit_overlay_button(
+				restart_button, RESTART_SIZE, restart_natural, width - 24.0,
+			)
+			restart_button.position = Vector2((width - restart_button.size.x) / 2.0, y)
+			y += restart_button.size.y + OVERLAY_GAP
+		var x := (width - pair_width) / 2.0
+		for i in range(input_buttons.size()):
+			var button := input_buttons[i]
+			button.size = sizes[i]
+			if inline:
+				button.position = Vector2(x, y + (inputs_height - sizes[i].y) / 2.0)
+				x += sizes[i].x + INPUT_GAP
+			else:
+				button.position = Vector2((width - sizes[i].x) / 2.0, y)
+				y += sizes[i].y + INPUT_GAP
+	var message_top := maxf(
+		TOP_BAR_HEIGHT + 4.0, buttons_top - maxf(180.0, message_needed),
+	)
+	message_label.position.y = message_top
+	message_label.size.y = buttons_top - message_top
+
+
+# Top of a centre-overlay button block: as close to `preferred_top` as the legend
+# allows, moved down when the message above needs `message_needed` pixels.
+func _overlay_top(
+	preferred_top: float, bottom_limit: float, block_height: float, message_needed: float,
+) -> float:
+	var lowest := bottom_limit - block_height
+	var top := minf(preferred_top, lowest)
+	top = maxf(top, minf(TOP_BAR_HEIGHT + 4.0 + message_needed, lowest))
+	return maxf(TOP_BAR_HEIGHT + 4.0, top)
+
+
+# Bottom edge of the visible utility buttons in the right-hand column.
+func _utility_bottom() -> float:
+	var bottom := utility_container.position.y
+	var separation := float(utility_container.get_theme_constant("separation"))
+	var first := true
+	for child in utility_container.get_children():
+		var button := child as Control
+		if not button.visible:
+			continue
+		bottom += (0.0 if first else separation) + button.get_combined_minimum_size().y
+		first = false
+	return bottom
 
 # Restores a button's label to one line and returns the size Godot requires for it.
 func _single_line_button_size(button: Button) -> Vector2:
@@ -1115,6 +1286,7 @@ func _release_control_focus() -> void:
 		or focus_owner == recipes_button
 		or focus_owner == restart_button
 		or focus_owner == mode_button
+		or (focus_owner is Button and input_buttons.has(focus_owner))
 		or language_menu.is_ancestor_of(focus_owner)
 	):
 		focus_owner.release_focus()

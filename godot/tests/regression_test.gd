@@ -33,6 +33,7 @@ func _run() -> void:
 	_test_game_over_pause_guard(game)
 	_test_tribute_sequence(game)
 	await _test_short_screen_overlay(game)
+	await _test_versus_input_overlay(game)
 	_test_web_distribution_contract()
 
 	game.free()
@@ -324,6 +325,81 @@ func _test_narrow_portrait_overlay(game: DaiDaiGame) -> void:
 	game.set_mode(DaiDaiGame.MODE_NORMAL)
 	game.set_process(false)
 	hud.set_locale(previous_locale)
+
+
+func _test_versus_input_overlay(game: DaiDaiGame) -> void:
+	var hud := game.hud
+	var previous_locale := hud.i18n.get_locale()
+	game.reset_game(false)
+	game.set_versus(true)
+	game.set_process(false)
+	game.player_one.input_device = DaiDaiPlayer.INPUT_WASD
+	game.player_two.input_device = DaiDaiPlayer.INPUT_ARROWS
+	var screens := [
+		Vector2(568, 320), Vector2(640, 360), Vector2(844, 390), Vector2(1280, 720),
+		Vector2(320, 568), Vector2(360, 640),
+	]
+	for locale in ["en-us", "ru-ru"]:
+		hud.set_locale(locale)
+		for screen in screens:
+			hud.ui_root.size = screen
+			hud._apply_responsive_layout()
+			for state in ["start", "paused", "round over"]:
+				game.paused = true
+				game.has_started = state != "start"
+				game.game_over = state == "round over"
+				hud.show_message(game._start_prompt() if state == "start" else "P1 wins round 1!\n1 : 0")
+				game._refresh_ui()
+				await process_frame
+				var label := "%s %dx%d %s" % [locale, screen.x, screen.y, state]
+				var bounds := Rect2(Vector2.ZERO, screen)
+				var others: Dictionary = {
+					"instructions": hud.instructions.get_global_rect(),
+					"message": hud.message_label.get_global_rect(),
+				}
+				if hud.restart_button.visible:
+					others["restart"] = hud.restart_button.get_global_rect()
+				for button in hud.utility_container.get_children():
+					if (button as Control).visible:
+						others[String(button.name)] = (button as Control).get_global_rect()
+				if game.meta_ui.menu_row.visible:
+					for button in game.meta_ui.menu_row.get_children():
+						if (button as Control).visible:
+							others[String(button.name)] = (button as Control).get_global_rect()
+				_check(
+					hud.restart_button.visible == (state == "round over"),
+					"%s: restart is shown only between rounds" % label,
+				)
+				var rects: Array[Rect2] = []
+				for button in hud.input_buttons:
+					var rect := button.get_global_rect()
+					rects.append(rect)
+					var minimum := button.get_combined_minimum_size()
+					_check(button.visible, "%s: %s is shown" % [label, button.name])
+					_check(
+						rect.size.x >= minimum.x and rect.size.y >= minimum.y,
+						"%s: %s keeps its minimum size" % [label, button.name],
+					)
+					_check(bounds.encloses(rect), "%s: %s stays on screen" % [label, button.name])
+					for other_name in others:
+						_check(
+							not rect.intersects(others[other_name]),
+							"%s: %s clears %s" % [label, button.name, other_name],
+						)
+				_check(not rects[0].intersects(rects[1]), "%s: the P1 and P2 pickers do not overlap" % label)
+	game.game_over = false
+	game.set_paused(false)
+	game._refresh_ui()
+	_check(
+		not hud.input_buttons[0].visible and not hud.input_buttons[1].visible,
+		"active versus play hides the input pickers",
+	)
+	game.set_paused(true)
+	game.set_versus(false)
+	game.set_process(false)
+	hud.set_locale(previous_locale)
+	hud._on_viewport_size_changed()
+	game._refresh_ui()
 
 
 func _test_web_distribution_contract() -> void:
