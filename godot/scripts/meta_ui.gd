@@ -13,6 +13,7 @@ var daily_banner: Label
 var share_label: Label
 var menu_row: HFlowContainer
 var daily_button: Button
+var timed_button: Button
 var achievements_button: Button
 var copy_button: Button
 var toast_panel: PanelContainer
@@ -26,14 +27,22 @@ var wall_list: VBoxContainer
 var share_text := ""
 var toast_queue: Array[String] = []
 var toast_showing := false
-var _state := {"paused": true, "game_over": false, "has_started": false, "daily_active": false}
+var _state := {
+	"paused": true,
+	"game_over": false,
+	"has_started": false,
+	"daily_active": false,
+	"timed_active": false,
+}
 var _locale := ""
 var _gamepad := false
 var _touch := false
-var _trigger_held := false
+## Analog trigger axis -> held, so each trigger fires once per press.
+var _triggers_held := {}
 var _copy_generation := 0
 
 signal daily_pressed
+signal timed_pressed
 signal wall_toggled(open: bool)
 
 
@@ -50,7 +59,10 @@ func setup(owner_hud: DaiDaiHUD, tracker: DaiDaiAchievements) -> void:
 
 
 func update_state(state: Dictionary) -> void:
-	var mode_changed := bool(state["daily_active"]) != bool(_state.get("daily_active", false))
+	var mode_changed := (
+		bool(state["daily_active"]) != bool(_state.get("daily_active", false))
+		or bool(state.get("timed_active", false)) != bool(_state.get("timed_active", false))
+	)
 	_state = state
 	var gamepad := not Input.get_connected_joypads().is_empty()
 	if hud.i18n.get_locale() != _locale or gamepad != _gamepad or mode_changed:
@@ -63,6 +75,7 @@ func update_state(state: Dictionary) -> void:
 	# shortcuts) so nothing on the 2P menus drops the players back to 1P.
 	menu_row.visible = menu_open and not bool(state.get("versus", false))
 	daily_button.visible = not bool(state["has_started"]) or game_over
+	timed_button.visible = daily_button.visible
 	var sharing := game_over and not share_text.is_empty()
 	copy_button.visible = sharing
 	share_label.visible = sharing and not is_wall_open()
@@ -198,12 +211,14 @@ func _build() -> void:
 	add_child(menu_row)
 	daily_button = _menu_button("DailyButton", Color(0.1, 0.42, 0.37, 0.94))
 	daily_button.pressed.connect(func() -> void: daily_pressed.emit())
+	timed_button = _menu_button("TimedButton", Color(0.12, 0.33, 0.55, 0.94))
+	timed_button.pressed.connect(func() -> void: timed_pressed.emit())
 	achievements_button = _menu_button("AchievementsButton", Color(0.36, 0.22, 0.5, 0.94))
 	achievements_button.pressed.connect(toggle_wall)
 	copy_button = _menu_button("CopyButton", Color(0.55, 0.38, 0.08, 0.94))
 	copy_button.pressed.connect(copy_share_text)
 	copy_button.visible = false
-	for button in [daily_button, achievements_button, copy_button]:
+	for button in [daily_button, timed_button, achievements_button, copy_button]:
 		menu_row.add_child(button)
 
 	toast_panel = PanelContainer.new()
@@ -272,6 +287,9 @@ func _refresh_text() -> void:
 	daily_button.text = _glyph("L3", "Q") + hud.translate(
 		"menu.classic" if bool(_state.get("daily_active", false)) else "menu.daily"
 	)
+	timed_button.text = _glyph("LT", "T") + hud.translate(
+		"menu.classic" if bool(_state.get("timed_active", false)) else "menu.timed"
+	)
 	achievements_button.text = _glyph("R3", "E") + hud.translate("menu.achievements")
 	copy_button.text = _copy_text("menu.copy")
 	if is_wall_open():
@@ -293,20 +311,25 @@ func _copy_text(key: String) -> String:
 func _handle_menu_shortcut(event: InputEvent) -> bool:
 	if event is InputEventJoypadMotion:
 		var motion := event as InputEventJoypadMotion
-		if motion.axis != JOY_AXIS_TRIGGER_RIGHT:
+		var trigger_button: Button = {
+			JOY_AXIS_TRIGGER_LEFT: timed_button, JOY_AXIS_TRIGGER_RIGHT: copy_button,
+		}.get(motion.axis)
+		if trigger_button == null:
 			return false
 		# Triggers are analog: fire once per press, re-arm after release.
 		var held := motion.axis_value > 0.6
-		var fired := held and not _trigger_held
+		var fired := held and not bool(_triggers_held.get(motion.axis, false))
 		if motion.axis_value < 0.3 or held:
-			_trigger_held = held
-		return fired and menu_row.visible and _press(copy_button)
+			_triggers_held[motion.axis] = held
+		return fired and menu_row.visible and _press(trigger_button)
 	if not menu_row.visible:
 		return false
 	if event is InputEventKey and event.pressed and not event.echo:
 		match (event as InputEventKey).keycode:
 			KEY_Q:
 				return _press(daily_button)
+			KEY_T:
+				return _press(timed_button)
 			KEY_E:
 				return _press(achievements_button)
 			KEY_C:

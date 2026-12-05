@@ -35,6 +35,8 @@ const DEFINITIONS: Array[Dictionary] = [
 	{"id": "hard_500", "icon": "💀", "goal": 500},
 	{"id": "beans_1000", "icon": "🏅", "goal": 1000},
 	{"id": "daily_streak_7", "icon": "🗓️", "goal": 7},
+	{"id": "timed_rank_s", "icon": "🏁", "goal": 1},
+	{"id": "timed_clocks_5", "icon": "⏰", "goal": 5},
 	{"id": "secret_meteor", "icon": "🌠", "goal": 1, "secret": true},
 ]
 
@@ -190,6 +192,20 @@ func record_daily_finished(streak: int) -> void:
 		return
 	_advance("first_daily", 1)
 	_advance("daily_streak_7", streak)
+
+
+## run_clocks is how many clock beans this Time Attack run has eaten.
+func record_clock_bean(run_clocks: int) -> void:
+	if suspended:
+		return
+	_advance("timed_clocks_5", run_clocks)
+
+
+func record_timed_finished(rank: String) -> void:
+	if suspended:
+		return
+	if rank == "S":
+		_advance("timed_rank_s", 1)
 
 
 func record_secret(id: String) -> void:

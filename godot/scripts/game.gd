@@ -107,6 +107,7 @@ var meta_ui: DaiDaiMetaUI
 var daily: DaiDaiDailyChallenge = null
 var daily_follows_today := true
 var daily_best := 0
+var timed_mode: DaiDaiTimedMode
 var seeded_run := false
 var sky_rng := RandomNumberGenerator.new()
 var fall_rng := RandomNumberGenerator.new()
@@ -216,6 +217,8 @@ func _enter_tree() -> void:
 
 func _ready() -> void:
 	rng.randomize()
+	timed_mode = DaiDaiTimedMode.new()
+	add_child(timed_mode)
 	player_one = DaiDaiPlayer.new(0, snake)
 	players = [player_one]
 	_install_web_focus_handlers()
@@ -383,6 +386,8 @@ func _process(delta: float) -> void:
 			_refresh_ui()
 		_update_sky_drop()
 		_run_due_gameplay_calls()
+		if is_timed() and not game_over:
+			_update_timed()
 	if seeded_run and (game_over or not paused):
 		effects.advance_falling_beans(delta)
 		bean_spawner.advance_drops(delta)
@@ -493,10 +498,13 @@ func _step_players(movers: Array[DaiDaiPlayer]) -> void:
 			) >= 0
 			or creatures.blocks_movement(previous_heads[i], heads[i])
 		):
-			# Single-player hits cost a life; in versus every hit ends the round.
-			if not versus and not has_unlimited_lives():
+			# Single-player hits cost a life (Time Attack: time); in versus every
+			# hit ends the round.
+			if is_timed():
+				timed_mode.apply_hit_penalty(game_clock_ms)
+			elif not versus and not has_unlimited_lives():
 				lives -= 1
-			if versus or lives <= 0:
+			if versus or lives <= 0 or timed_mode.is_over(game_clock_ms):
 				victims.append(player)
 				continue
 			_lose_life(previous_heads[i])
@@ -585,6 +593,10 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 			continue
 		mushrooms.remove_at(mushroom_index)
 		_collect_mushroom(head)
+
+	if is_timed():
+		for clock in timed_mode.take_clocks_along(previous_head, head, cols, rows, game_clock_ms):
+			_collect_clock(Vector2(clock["x"], clock["y"]))
 
 	if player.growth_pending > 0:
 		player.growth_pending -= 1
@@ -1030,6 +1042,10 @@ func set_versus(value: bool) -> void:
 		# The daily challenge is a single-player run; 2P leaves it.
 		meta_ui.close_wall()
 		daily = null
+	if value and is_timed():
+		# Time Attack is single-player too.
+		meta_ui.close_wall()
+		timed_mode.active = false
 	_apply_versus(value)
 	reset_game(false)
 
@@ -1695,24 +1711,31 @@ func _lose_life(at: Vector2) -> void:
 	combo_count = 0
 	_play_audio("hit")
 	_spawn_particles(at, Color(1.0, 0.27, 0.4), 15)
-	if has_unlimited_lives():
+	if is_timed():
+		_show_effect(_t("fx.timeHit", {"sec": int(DaiDaiTimedMode.HIT_PENALTY_MS / 1000.0)}))
+	elif has_unlimited_lives():
 		_show_effect(_t("fx.daidaiHit"))
 	else:
 		_show_effect(_t("fx.hit", {"lives": lives}))
 
 
-## Daily challenges always use DAILY_LIVES so scores stay comparable across modes.
+## Daily challenges always use DAILY_LIVES so scores stay comparable across modes;
+## Time Attack charges time instead of lives.
 func has_unlimited_lives() -> bool:
-	return mode == MODE_DAIDAI and daily == null
+	return mode == MODE_DAIDAI and daily == null and not is_timed()
 
 
-## Difficulty modes (lives, 1UP mushrooms, per-mode records) are single-player only.
+func is_timed() -> bool:
+	return timed_mode != null and timed_mode.active
+
+
+## Difficulty modes (lives, 1UP mushrooms, per-mode records) are classic single-player only.
 func can_change_mode() -> bool:
-	return (paused or game_over) and daily == null and not versus
+	return (paused or game_over) and daily == null and not versus and not is_timed()
 
 
 func cycle_mode() -> void:
-	if versus or daily != null:
+	if versus or daily != null or is_timed():
 		return
 	if not can_change_mode():
 		_show_effect(_t("hint.modeLocked"))
@@ -1731,7 +1754,7 @@ func set_mode(value: String) -> void:
 
 
 func spawn_mushroom() -> bool:
-	if versus or mode != MODE_NORMAL or daily != null or not mushrooms.is_empty():
+	if versus or mode != MODE_NORMAL or daily != null or is_timed() or not mushrooms.is_empty():
 		return false
 	var cell := _find_free_cell(50)
 	if cell.x < 0:
@@ -1756,12 +1779,47 @@ func _collect_mushroom(at: Vector2) -> void:
 		_show_effect("🍄 +%d" % MUSHROOM_FULL_LIVES_SCORE)
 
 
+## Time Attack: spawns due clock beans, ticks the low-time warning and ends the
+## run when the countdown reaches zero.
+func _update_timed() -> void:
+	if timed_mode.is_over(game_clock_ms):
+		_finish_game()
+		return
+	if timed_mode.update_schedule(game_clock_ms):
+		var cell := _find_free_cell(50)
+		if cell.x < 0:
+			timed_mode.retry_spawn(game_clock_ms)
+		else:
+			timed_mode.place_clock(Vector2(cell), game_clock_ms)
+			_play_audio("plop")
+			_spawn_particles(Vector2(cell), Color(0.25, 0.85, 1.0), 10)
+			_show_effect(_t("fx.clockBean", {"sec": _clock_bonus_seconds()}))
+	var first_warning := timed_mode.last_warning_second < 0
+	if timed_mode.take_warning_tick(game_clock_ms):
+		_play_audio("time_tick")
+		hud.pulse_timer()
+		if first_warning:
+			_show_effect(_t("fx.timeLow", {"sec": timed_mode.seconds_left(game_clock_ms)}))
+
+
+func _collect_clock(at: Vector2) -> void:
+	timed_mode.add_clock_time()
+	achievements.record_clock_bean(timed_mode.clocks_eaten)
+	_play_audio("clock")
+	_spawn_particles(at, Color(0.25, 0.85, 1.0), 14)
+	_show_effect(_t("fx.clock", {"sec": _clock_bonus_seconds()}))
+
+
+func _clock_bonus_seconds() -> int:
+	return int(DaiDaiTimedMode.CLOCK_BONUS_MS / 1000.0)
+
+
 func _finish_game() -> void:
 	game_over = true
 	snake.hide_wrap_mirrors()
 	snake.set_visual_state(boost_active, god_mode, true)
 	_play_audio("heartbeat_stop")
-	_play_audio("die")
+	_play_audio("time_up" if timed_mode.is_over(game_clock_ms) else "die")
 	if daily != null:
 		_finish_daily_run()
 		achievements.flush()
@@ -1770,13 +1828,24 @@ func _finish_game() -> void:
 	# hi_score may already hold this run's score if it was recorded on pause.
 	var is_new := score > run_start_hi_score and score >= hi_score
 	_record_hi_score()
-	_show_message(
-		_t("over.new", {"score": score})
-		if is_new
-		else _t("over.normal", {"score": score, "hi": hi_score})
-	)
+	if is_timed():
+		_finish_timed_run(is_new)
+	else:
+		_show_message(
+			_t("over.new", {"score": score})
+			if is_new
+			else _t("over.normal", {"score": score, "hi": hi_score})
+		)
 	achievements.flush()
 	_refresh_ui()
+
+
+func _finish_timed_run(is_new: bool) -> void:
+	var rank := DaiDaiTimedMode.rank_for(score)
+	achievements.record_timed_finished(rank)
+	var params := {"score": score, "rank": rank, "hi": hi_score}
+	meta_ui.set_share_text(_t("timed.share", params).strip_edges())
+	_show_message(_t("over.timedNew" if is_new else "over.timed", params))
 
 
 ## Ends a versus round: the surviving worm takes the round; if both died it is
@@ -1892,6 +1961,7 @@ func _is_occupied(cell: Vector2) -> bool:
 		or _array_has_cell(shed_skin, cell)
 		or _array_has_cell(gold_beans, cell)
 		or _array_has_cell(mushrooms, cell)
+		or timed_mode.has_cell(cell)
 		or creatures.reserves_cell(cell)
 	)
 
@@ -2095,6 +2165,8 @@ func _refresh_ui() -> void:
 			"score": score,
 			"hi_score": daily_best if daily != null else hi_score,
 			"elapsed_seconds": elapsed_seconds,
+			"time_left": timed_mode.seconds_left(game_clock_ms) if is_timed() else -1,
+			"time_warning": timed_mode.is_warning(game_clock_ms),
 			"length": snake.cells.size(),
 			"lives": -1 if has_unlimited_lives() else lives,
 			"mode": mode,
@@ -2121,6 +2193,7 @@ func _refresh_ui() -> void:
 			"game_over": game_over,
 			"has_started": has_started,
 			"daily_active": daily != null,
+			"timed_active": is_timed(),
 			"versus": versus,
 		},
 	)
@@ -2153,6 +2226,8 @@ func _sync_web_e2e_state() -> void:
 
 
 func _hi_score_key() -> String:
+	if is_timed():
+		return DaiDaiTimedMode.HI_SCORE_KEY
 	return "hi_score" if mode == MODE_NORMAL else "hi_score_" + mode
 
 
@@ -2219,6 +2294,7 @@ func _setup_meta() -> void:
 	hud.ui_root.add_child(meta_ui)
 	meta_ui.setup(hud, achievements)
 	meta_ui.daily_pressed.connect(toggle_daily_mode)
+	meta_ui.timed_pressed.connect(toggle_timed_mode)
 	meta_ui.wall_toggled.connect(func(_open: bool) -> void: _refresh_ui())
 	creatures.dragonfly_bonus.connect(
 		func(_cell: Vector2, _bonus: int) -> void: achievements.record_event("dragonfly_snack")
@@ -2244,8 +2320,30 @@ func set_daily_mode(enabled: bool, day_key: int = 0) -> void:
 	if enabled and versus:
 		# The daily challenge is a single-player run; choosing it leaves 2P.
 		_apply_versus(false)
+	if enabled:
+		timed_mode.active = false
 	daily = DaiDaiDailyChallenge.new(day_key) if enabled else null
 	daily_follows_today = day_key == 0
+	reset_game(false)
+
+
+func toggle_timed_mode() -> void:
+	# Like the daily challenge, Time Attack is picked from the 1P menus only.
+	if versus or (has_started and not game_over):
+		return
+	set_timed_mode(not is_timed())
+
+
+func set_timed_mode(enabled: bool) -> void:
+	meta_ui.close_wall()
+	# Settle the outgoing run under its own record before the high-score key flips.
+	_record_hi_score()
+	score = 0
+	if enabled and versus:
+		_apply_versus(false)
+	if enabled:
+		daily = null
+	timed_mode.active = enabled
 	reset_game(false)
 
 
@@ -2265,9 +2363,10 @@ func _apply_run_rules() -> void:
 	bean_spawner.allowed_colors.clear()
 	achievements.start_run()
 	achievements.unlimited_lives = has_unlimited_lives()
-	achievements.hard_mode = mode == MODE_HARD and daily == null
+	achievements.hard_mode = mode == MODE_HARD and daily == null and not is_timed()
 	meta_ui.set_share_text("")
 	creatures.schedule_scale = 1.0
+	timed_mode.reset()
 	if daily == null:
 		if seeded_run:
 			seeded_run = false
@@ -2298,7 +2397,18 @@ func _apply_run_rules() -> void:
 
 func _update_daily_banner() -> void:
 	if daily == null:
-		meta_ui.set_daily_info("")
+		meta_ui.set_daily_info(
+			_t(
+				"timed.banner",
+				{
+					"min": int(DaiDaiTimedMode.TIME_LIMIT_MS / 60000.0),
+					"bonus": _clock_bonus_seconds(),
+					"penalty": int(DaiDaiTimedMode.HIT_PENALTY_MS / 1000.0),
+				},
+			)
+			if is_timed()
+			else ""
+		)
 		return
 	var record := daily.read_record(progress)
 	daily_best = int(record["best"])
