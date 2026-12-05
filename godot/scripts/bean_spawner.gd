@@ -23,6 +23,7 @@ var bean_materials: Array[ShaderMaterial] = []
 var halo_textures: Array[GradientTexture2D] = []
 var trail_node: MultiMeshInstance3D
 var animation_accumulator := 0.0
+var gameplay_driven_drops := false
 
 
 func _ready() -> void:
@@ -161,6 +162,20 @@ func has_cell(cell: Vector2) -> bool:
 	return index_at(cell) >= 0
 
 
+# Landing state drives creature targeting, so daily runs advance it on gameplay time.
+func advance_drops(delta: float) -> void:
+	for bean in beans:
+		var drop_phase := float(bean["drop_phase"])
+		if drop_phase > 0.0:
+			drop_phase = maxf(0.0, drop_phase - DROP_PHASE_RATE * delta)
+			bean["drop_phase"] = drop_phase
+			if drop_phase == 0.0:
+				bean["drop_bounce"] = 1.0
+				bean_landed.emit(Vector2(bean["x"], bean["y"]))
+		elif float(bean["drop_bounce"]) > 0.0:
+			bean["drop_bounce"] = maxf(0.0, float(bean["drop_bounce"]) - DROP_BOUNCE_RATE * delta)
+
+
 func _process(delta: float) -> void:
 	if OS.has_feature("web"):
 		animation_accumulator += delta
@@ -168,21 +183,13 @@ func _process(delta: float) -> void:
 			return
 		delta = animation_accumulator
 		animation_accumulator = 0.0
+	if not gameplay_driven_drops:
+		advance_drops(delta)
 	var now := Time.get_ticks_msec()
 	for bean in beans:
 		var node := bean["node"] as MeshInstance3D
 		var drop_phase := float(bean["drop_phase"])
 		var drop_bounce := float(bean["drop_bounce"])
-		if drop_phase > 0.0:
-			drop_phase = maxf(0.0, drop_phase - DROP_PHASE_RATE * delta)
-			bean["drop_phase"] = drop_phase
-			if drop_phase == 0.0:
-				drop_bounce = 1.0
-				bean["drop_bounce"] = drop_bounce
-				bean_landed.emit(Vector2(bean["x"], bean["y"]))
-		elif drop_bounce > 0.0:
-			drop_bounce = maxf(0.0, drop_bounce - DROP_BOUNCE_RATE * delta)
-			bean["drop_bounce"] = drop_bounce
 		var phase := float(bean["x"]) * 0.73 + float(bean["y"]) * 1.37
 		var rest_y := 0.4 + sin(now * 0.0024 + phase) * 0.12
 		node.position.y = rest_y + drop_phase * drop_phase * 22.0

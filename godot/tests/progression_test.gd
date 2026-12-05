@@ -34,9 +34,12 @@ func _run() -> void:
 	_test_daily_shed_bean_count(game)
 	_test_daily_with_modes(game)
 	_test_recent_systems(game)
+	_test_daily_creature_streams_ignore_route(game)
 	_test_achievement_hooks(game)
+	_test_purple_rescue_needs_full_strength(game)
 	await _test_daily_sky_streams(game)
 	_test_daily_drops_follow_gameplay_clock(game)
+	_test_daily_bean_landing_follows_gameplay_clock(game)
 	_test_achievement_flush_and_secret(game)
 	_test_meta_layout_and_shortcuts(game)
 	_test_long_share_text_fits(game)
@@ -345,6 +348,24 @@ func _test_achievement_hooks(game: DaiDaiGame) -> void:
 	game.reset_game(false)
 
 
+func _test_purple_rescue_needs_full_strength(game: DaiDaiGame) -> void:
+	var original := game.achievements
+	var fresh := DaiDaiAchievements.new(DaiDaiProgressStore.new(""))
+	game.achievements = fresh
+	game.reset_game(false)
+	game.growth_pending = game.shed_length - 4 - game.snake.cells.size()
+	game.trigger_magic(4, DaiDaiRules.SEQUENCE_STRENGTH, false)
+	_check(
+		not fresh.is_unlocked("purple_rescue"),
+		"a half-strength purple from a chain does not unlock purple_rescue",
+	)
+	game.growth_pending = game.shed_length - 4 - game.snake.cells.size()
+	game.trigger_magic(4)
+	_check(fresh.is_unlocked("purple_rescue"), "a full purple while racing unlocks purple_rescue")
+	game.achievements = original
+	game.reset_game(false)
+
+
 func _test_achievement_flush_and_secret(game: DaiDaiGame) -> void:
 	var tracker := game.achievements
 	game.reset_game(false)
@@ -452,6 +473,40 @@ func _test_daily_with_modes(game: DaiDaiGame) -> void:
 	game.reset_game(false)
 
 
+func _test_daily_creature_streams_ignore_route(game: DaiDaiGame) -> void:
+	var creatures := game.creatures
+	var fish := DaiDaiPondCreatures.Kind.FISH
+	var turtle := DaiDaiPondCreatures.Kind.TURTLE
+	game.set_daily_mode(true, _day_with("duo"))
+	var turtle_delays: Array[float] = []
+	var fish_spawned: Array[bool] = []
+	for fish_busy in [false, true]:
+		game.reset_game(false)
+		if fish_busy:
+			creatures.spawn_fish()
+		creatures.next_spawn[DaiDaiPondCreatures.Kind.DRAGONFLY] = INF
+		creatures.next_spawn[DaiDaiPondCreatures.Kind.FROG] = INF
+		creatures.clock = maxf(float(creatures.next_spawn[fish]), float(creatures.next_spawn[turtle]))
+		var before := creatures.creatures.size()
+		creatures._update_schedule()
+		fish_spawned.append(creatures.count(fish) == 1 and creatures.creatures.size() == before + 2)
+		turtle_delays.append(float(creatures.next_spawn[turtle]) - creatures.clock)
+	_check(
+		fish_spawned == [true, false] and is_equal_approx(turtle_delays[0], turtle_delays[1]),
+		"a skipped daily fish spawn does not shift the turtle schedule: %s %s" % [fish_spawned, turtle_delays],
+	)
+
+	var order: Array[int] = []
+	for _attempt in range(2):
+		var items: Array[int] = [0, 1, 2, 3, 4, 5, 6, 7]
+		creatures.rng.seed = 1234
+		creatures._shuffle(items)
+		order.append_array(items)
+	_check(order.slice(0, 8) == order.slice(8), "frog targets shuffle with the seeded creature stream")
+	game.set_daily_mode(false)
+	game.reset_game(false)
+
+
 func _test_recent_systems(game: DaiDaiGame) -> void:
 	var creatures := game.creatures
 	var tracker := game.achievements
@@ -465,7 +520,11 @@ func _test_recent_systems(game: DaiDaiGame) -> void:
 		and creatures.rng.seed == game.daily.seed_for("creatures"),
 		"daily creature schedule and stream are reproducible",
 	)
-	_check(creatures.schedule_rng != null, "daily creatures keep timing on their own stream")
+	_check(
+		creatures.schedule_seed == game.daily.seed_for("creature_schedule")
+		and creatures.schedule_rngs.size() == DaiDaiPondCreatures.SCHEDULE.size(),
+		"daily creatures keep timing on their own per-kind streams",
+	)
 	game.set_daily_mode(true, _day_with("pond_party"))
 	var fish_first: Array = DaiDaiPondCreatures.SCHEDULE[DaiDaiPondCreatures.Kind.FISH]
 	_check(
@@ -475,7 +534,9 @@ func _test_recent_systems(game: DaiDaiGame) -> void:
 	)
 	game.set_daily_mode(false)
 	_check(
-		creatures.schedule_rng == null and is_equal_approx(creatures.schedule_scale, 1.0),
+		creatures.schedule_seed == 0
+		and creatures.schedule_rngs.is_empty()
+		and is_equal_approx(creatures.schedule_scale, 1.0),
 		"classic restores the normal creature schedule",
 	)
 
@@ -610,3 +671,34 @@ func _test_daily_drops_follow_gameplay_clock(game: DaiDaiGame) -> void:
 	game.set_daily_mode(false)
 	game.reset_game(false)
 	_check(not effects.gameplay_driven_falls, "classic runs keep real-time falls")
+
+
+func _test_daily_bean_landing_follows_gameplay_clock(game: DaiDaiGame) -> void:
+	var spawner := game.bean_spawner
+	game.set_daily_mode(true, 20261204)
+	game.reset_game(true)
+	game.speed_ms = 1.0e9
+	var cell := Vector2(game._find_free_cell(30))
+	spawner.add_bean(cell, 0, true)
+	var bean: Dictionary = spawner.beans[spawner.index_at(cell)]
+	game.set_paused(true)
+	for _i in range(10):
+		game._process(1.0)
+		spawner._process(1.0)
+	_check(
+		float(bean["drop_phase"]) == 1.0 and not game.creatures._is_landed(bean),
+		"paused daily runs keep dropping beans out of creature reach",
+	)
+	game.set_paused(false)
+	for _i in range(20):
+		game._process(0.05)
+	_check(game.creatures._is_landed(bean), "daily dropping beans land on gameplay time")
+	game.set_daily_mode(false)
+	game.reset_game(false)
+	_check(not spawner.gameplay_driven_drops, "classic runs keep real-time bean drops")
+	spawner.add_bean(cell, 0, true)
+	bean = spawner.beans[spawner.index_at(cell)]
+	game.set_paused(true)
+	spawner._process(1.0)
+	_check(game.creatures._is_landed(bean), "classic dropping beans land via spawner process")
+	game.set_paused(false)

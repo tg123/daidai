@@ -65,8 +65,10 @@ var next_spawn := {}
 var creatures: Array[Dictionary] = []
 var slides: Array[Dictionary] = []
 var rng := RandomNumberGenerator.new()
-## Optional separate stream for spawn timing (daily challenge); null reuses rng.
-var schedule_rng: RandomNumberGenerator = null
+## Daily challenge timing seed; 0 draws spawn timing from rng (classic).
+var schedule_seed := 0
+## One timing stream per kind so one creature's retries never shift another's.
+var schedule_rngs := {}
 ## Multiplies every spawn delay; below 1.0 creatures visit more often.
 var schedule_scale := 1.0
 var reduced_quality := false
@@ -132,9 +134,14 @@ func reset(new_cols: int, new_rows: int) -> void:
 	creatures.clear()
 	slides.clear()
 	clock = 0.0
+	schedule_rngs.clear()
 	for kind in SCHEDULE:
+		if schedule_seed != 0:
+			var stream := RandomNumberGenerator.new()
+			stream.seed = hash([schedule_seed, kind])
+			schedule_rngs[kind] = stream
 		var timing: Array = SCHEDULE[kind]
-		next_spawn[kind] = _schedule_source().randf_range(
+		next_spawn[kind] = _schedule_source(kind).randf_range(
 			float(timing[0]), float(timing[1])
 		) * schedule_scale
 
@@ -279,7 +286,7 @@ func spawn_frog(target: Dictionary = {}, perch: Vector2 = Vector2.INF) -> bool:
 		for bean in spawner.beans:
 			if _is_landed(bean) and not _is_sliding(bean) and _worm_distance(_bean_cell(bean)) >= 3.5:
 				candidates.append(bean)
-		candidates.shuffle()
+		_shuffle(candidates)
 	elif _bean_alive(target):
 		candidates.append(target)
 	for bean in candidates.slice(0, 6):
@@ -387,15 +394,26 @@ func _update_schedule() -> void:
 				Kind.TURTLE:
 					spawned = spawn_turtle()
 		var timing: Array = SCHEDULE[kind]
-		next_spawn[kind] = clock + (
-			_schedule_source().randf_range(float(timing[2]), float(timing[3])) * schedule_scale
-			if spawned
-			else RETRY_DELAY
-		)
+		var source := _schedule_source(kind)
+		if not spawned and source == rng:
+			next_spawn[kind] = clock + RETRY_DELAY
+			continue
+		# Seeded streams draw on every decision so their sequence never depends on the route.
+		var delay := source.randf_range(float(timing[2]), float(timing[3])) * schedule_scale
+		next_spawn[kind] = clock + (delay if spawned else RETRY_DELAY)
 
 
-func _schedule_source() -> RandomNumberGenerator:
-	return schedule_rng if schedule_rng != null else rng
+func _schedule_source(kind: int) -> RandomNumberGenerator:
+	return schedule_rngs.get(kind, rng)
+
+
+## Fisher-Yates driven by rng so seeded runs pick the same targets.
+func _shuffle(items: Array) -> void:
+	for i in range(items.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var swap: Variant = items[i]
+		items[i] = items[j]
+		items[j] = swap
 
 
 # ── Fish ─────────────────────────────────────────────────────────────────────

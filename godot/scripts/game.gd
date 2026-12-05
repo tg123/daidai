@@ -109,7 +109,6 @@ var daily_best := 0
 var seeded_run := false
 var sky_rng := RandomNumberGenerator.new()
 var fall_rng := RandomNumberGenerator.new()
-var creature_schedule_rng := RandomNumberGenerator.new()
 var start_length := DaiDaiRules.START_LENGTH
 var shed_length := SHED_LENGTH
 var endless_rain := false
@@ -264,6 +263,7 @@ func reset_game(run_immediately: bool = false) -> void:
 	effects.reset(cols, rows)
 	effects.gameplay_driven_falls = seeded_run
 	bean_spawner.reset(cols, rows, _is_occupied)
+	bean_spawner.gameplay_driven_drops = seeded_run
 	growth_pending = start_length - DaiDaiRules.START_LENGTH
 	creatures.reset(cols, rows)
 	_fit_camera()
@@ -294,6 +294,7 @@ func _process(delta: float) -> void:
 		_run_due_gameplay_calls()
 	if seeded_run and (game_over or not paused):
 		effects.advance_falling_beans(delta)
+		bean_spawner.advance_drops(delta)
 	if not paused and not game_over:
 		snake.interpolate_visuals(game_accumulator_ms / speed_ms)
 	else:
@@ -511,7 +512,10 @@ func trigger_magic(color_index: int, strength: float = 1.0, announce: bool = tru
 				_show_effect(_t("fx.gold"))
 		4:
 			_play_audio("magic_purple")
-			detail["racing"] = snake.cells.size() + growth_pending >= shed_length - 5
+			detail["racing"] = (
+				strength >= 1.0
+				and snake.cells.size() + growth_pending >= shed_length - 5
+			)
 			var kept_length := maxi(
 				3, int(floor(snake.cells.size() * (1.0 - 0.5 * strength))),
 			)
@@ -1557,7 +1561,7 @@ func _apply_run_rules() -> void:
 			rng.randomize()
 			bean_spawner.rng.randomize()
 			creatures.rng.randomize()
-			creatures.schedule_rng = null
+			creatures.schedule_seed = 0
 			next_sky_drop_ms = Time.get_ticks_msec() + rng.randf_range(60000.0, 120000.0)
 		_update_daily_banner()
 		return
@@ -1573,8 +1577,7 @@ func _apply_run_rules() -> void:
 	fall_rng.seed = daily.seed_for("fall")
 	# Turtles are lethal and frogs/fish move beans, so creatures must match too.
 	creatures.rng.seed = daily.seed_for("creatures")
-	creature_schedule_rng.seed = daily.seed_for("creature_schedule")
-	creatures.schedule_rng = creature_schedule_rng
+	creatures.schedule_seed = daily.seed_for("creature_schedule")
 	creatures.schedule_scale = daily.creature_schedule_scale()
 	next_sky_drop_ms = sky_rng.randf_range(60000.0, 120000.0)
 	_update_daily_banner()
