@@ -1296,7 +1296,11 @@ func _test_versus(game: DaiDaiGame) -> void:
 		game.game_over and not game.match_over and game.round_wins == [0, 1],
 		"the survivor takes the round",
 	)
-	_check(game.hud.restart_button.text.contains(game.hud.translate("btn.nextRound")), "next round button")
+	# Narrow windows wrap overlay button labels at spaces, so compare the unwrapped text.
+	_check(
+		game.hud.restart_button.text.replace("\n", " ").contains(game.hud.translate("btn.nextRound")),
+		"next round button",
+	)
 	game.reset_game(true)
 	_check(
 		game.round_number == 2 and game.round_wins == [0, 1] and p1.score == 50,
