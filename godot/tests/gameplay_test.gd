@@ -429,6 +429,7 @@ func _run() -> void:
 		)
 
 	_test_analog_movement(game)
+	await _test_mouse_movement(game)
 	_test_multiple_pickups(game)
 
 	main.free()
@@ -441,6 +442,138 @@ func _run() -> void:
 		for failure in failures:
 			push_error(failure)
 		quit(1)
+
+
+func _test_mouse_movement(game: DaiDaiGame) -> void:
+	var original_size := root.size
+	root.size = Vector2i(1280, 720)
+	await process_frame
+	game.reset_game(false)
+	var snake := game.snake
+	var camera := game.get_node("Camera3D") as Camera3D
+	var head := snake.head_node.global_position
+	var heading := Vector2(0.8, 0.3).normalized()
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	for offset in [0.0, DaiDaiSnake.HEAD_RADIUS * 0.25]:
+		game.reset_game(false)
+		head = snake.head_node.global_position
+		click.position = camera.unproject_position(head + Vector3(0, 0, offset))
+		game._unhandled_input(click)
+		_check(
+			not game.paused and game.has_started and game.mouse_steering,
+			"initial click inside the mouse deadzone starts play",
+		)
+		_check(snake.next_direction == Vector2.RIGHT, "deadzone click preserves the heading")
+
+	for run_immediately in [false, true]:
+		for action in ["snake_left", "snake_up"]:
+			game.reset_game(run_immediately)
+			head = snake.head_node.global_position
+			click.position = camera.unproject_position(head + Vector3(0, 0, 8))
+			Input.action_press(action, 0.8)
+			game._unhandled_input(click)
+			var expected := Vector2.RIGHT if action == "snake_left" else Vector2.UP
+			_check(
+				not game.paused and snake.next_direction == expected,
+				"initial mouse press respects held input priority, including blocked reversals",
+			)
+			game._poll_direction()
+			Input.action_release(action)
+			_check(
+				snake.next_direction == expected,
+				"held input leaves no mouse-selected turn after polling",
+			)
+
+	game.reset_game(false)
+	head = snake.head_node.global_position
+	click.position = camera.unproject_position(head + Vector3(8, 0, 3))
+
+	click.device = InputEvent.DEVICE_ID_EMULATION
+	game._unhandled_input(click)
+	_check(game.paused and not game.mouse_steering, "touch-emulated mouse cannot start steering")
+	click.device = 0
+	click.button_index = MOUSE_BUTTON_RIGHT
+	game._unhandled_input(click)
+	_check(game.paused and not game.mouse_steering, "right click does not start mouse steering")
+	click.button_index = MOUSE_BUTTON_LEFT
+	game.get_viewport().push_input(click, true)
+	_check(not game.paused and game.mouse_steering, "left mouse starts the initial run")
+	_check(
+		snake.next_direction.is_equal_approx(heading),
+		"mouse projection preserves the exact pond-space angle",
+	)
+
+	var motion := InputEventMouseMotion.new()
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	motion.position = camera.unproject_position(head + Vector3(3, 0, -8))
+	game._input(motion)
+	game._poll_direction()
+	var moved_heading := Vector2(3, -8).normalized()
+	_check(snake.next_direction.is_equal_approx(moved_heading), "held mouse follows cursor motion")
+	snake.head_node.position += Vector3(1, 0, 0)
+	game._poll_direction()
+	_check(
+		snake.next_direction.is_equal_approx(Vector2(2, -8).normalized()),
+		"held stationary cursor updates steering as the worm moves",
+	)
+	snake.head_node.position -= Vector3(1, 0, 0)
+
+	Input.action_press("snake_down")
+	game._poll_direction()
+	Input.action_release("snake_down")
+	_check(snake.next_direction == Vector2.DOWN, "keyboard direction takes priority over mouse")
+	motion.position = camera.unproject_position(head - Vector3(8, 0, 0))
+	game._input(motion)
+	game._poll_direction()
+	_check(snake.next_direction == Vector2.DOWN, "mouse cannot reverse the actual heading")
+	motion.position = camera.unproject_position(head)
+	game._input(motion)
+	game._poll_direction()
+	_check(snake.next_direction == Vector2.DOWN, "cursor on the head keeps the current heading")
+
+	click.pressed = false
+	game.get_viewport().push_input(click, true)
+	motion.position = camera.unproject_position(head + Vector3(3, 0, -8))
+	game._input(motion)
+	game._poll_direction()
+	_check(not game.mouse_steering, "mouse release ends steering even before GUI handling")
+	_check(snake.next_direction == Vector2.DOWN, "released mouse keeps the last heading")
+	click.pressed = true
+	game._unhandled_input(click)
+	motion.button_mask = 0
+	game._input(motion)
+	_check(not game.mouse_steering, "motion without the held button clears stale mouse steering")
+
+	game._unhandled_input(click)
+	game.set_paused(true)
+	game._unhandled_input(click)
+	_check(game.paused and not game.mouse_steering, "mouse cannot resume a mid-game pause")
+	game.set_paused(false)
+	game._unhandled_input(click)
+	game._set_application_focus(false)
+	game._set_application_focus(true)
+	_check(game.paused and not game.mouse_steering, "focus loss clears held mouse steering")
+	game.set_paused(false)
+	game._unhandled_input(click)
+	game.reset_game(false)
+	game._poll_direction()
+	_check(game.paused and not game.mouse_steering, "restart clears held mouse steering")
+	game.game_over = true
+	game._unhandled_input(click)
+	game._poll_direction()
+	_check(game.paused and not game.mouse_steering, "mouse cannot start a game-over run")
+	game.reset_game(false)
+	click.position = game.hud.mute_button.get_global_rect().get_center() * game.hud.ui_scale
+	game.get_viewport().push_input(click, true)
+	_check(game.paused and not game.mouse_steering, "clicking HUD controls does not steer or start")
+	click.pressed = false
+	game.get_viewport().push_input(click, true)
+	game.audio.set_muted(true)
+	root.size = original_size
+	await process_frame
+	game.reset_game(false)
 
 
 func _test_mode_records_are_isolated(game: DaiDaiGame) -> void:

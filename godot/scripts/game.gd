@@ -73,6 +73,8 @@ var golden_projectiles: Array[Dictionary] = []
 var touch_start := Vector2.ZERO
 var touch_tracking := false
 var touch_moved := false
+var mouse_steering := false
+var mouse_target := Vector2.ZERO
 var typed_buffer := ""
 var konami_buffer: Array[String] = []
 var heart_buffer: Array[String] = []
@@ -221,6 +223,7 @@ func reset_game(run_immediately: bool = false) -> void:
 	heart_buffer.clear()
 	touch_tracking = false
 	touch_moved = false
+	mouse_steering = false
 	_play_audio("heartbeat_stop")
 	snake.reset(cols, rows)
 	effects.reset(cols, rows)
@@ -463,6 +466,7 @@ func set_paused(value: bool) -> void:
 		has_started = true
 	paused = value
 	if paused:
+		mouse_steering = false
 		snake.hide_wrap_mirrors()
 		_record_hi_score()
 	_show_message(_t("paused") if paused else "")
@@ -492,6 +496,17 @@ func set_language(locale: String) -> void:
 	hud.set_locale(locale)
 	_show_message(_start_prompt() if not has_started else _t("paused"))
 	_refresh_ui()
+
+
+func _input(event: InputEvent) -> void:
+	if event.device == InputEvent.DEVICE_ID_EMULATION:
+		return
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if not event.pressed:
+			mouse_steering = false
+	elif event is InputEventMouseMotion and mouse_steering:
+		mouse_steering = event.button_mask & MOUSE_BUTTON_MASK_LEFT != 0
+		mouse_target = event.position
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -539,6 +554,20 @@ func _unhandled_input(event: InputEvent) -> void:
 			JOY_BUTTON_LEFT_SHOULDER:
 				if can_change_mode():
 					cycle_mode()
+	elif event is InputEventMouseButton:
+		if (
+			event.device != InputEvent.DEVICE_ID_EMULATION
+			and event.button_index == MOUSE_BUTTON_LEFT
+			and event.pressed
+			and not game_over
+			and not (paused and has_started)
+		):
+			mouse_steering = true
+			mouse_target = event.position
+			if paused and not has_started:
+				set_paused(false)
+				_play_audio("start")
+			_poll_direction()
 	elif event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
 		if touch.pressed:
@@ -567,7 +596,29 @@ func _toggle_pause_from_gamepad() -> void:
 
 
 func _poll_direction() -> void:
-	_steer(Input.get_vector("snake_left", "snake_right", "snake_up", "snake_down", STICK_DEADZONE))
+	var direction := Input.get_vector(
+		"snake_left", "snake_right", "snake_up", "snake_down", STICK_DEADZONE,
+	)
+	if not direction.is_zero_approx():
+		_steer(direction)
+	elif mouse_steering:
+		_steer_toward_mouse()
+
+
+func _steer_toward_mouse() -> void:
+	if game_over or (paused and has_started):
+		return
+	var camera := $Camera3D as Camera3D
+	var head := snake.head_node.global_position
+	var target = Plane(Vector3.UP, head.y).intersects_ray(
+		camera.project_ray_origin(mouse_target),
+		camera.project_ray_normal(mouse_target),
+	)
+	if target == null:
+		return
+	var delta := Vector2(target.x - head.x, target.z - head.z)
+	if delta.length() > DaiDaiSnake.HEAD_RADIUS * 0.5:
+		_steer(delta)
 
 
 func _steer(next: Vector2) -> void:
@@ -1114,6 +1165,8 @@ func _notification(what: int) -> void:
 
 func _set_application_focus(active: bool) -> void:
 	audio.set_application_active(active)
+	if not active:
+		mouse_steering = false
 	if not active and not paused and not game_over:
 		set_paused(true)
 
