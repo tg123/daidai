@@ -11,6 +11,11 @@ const DEFAULT_SHED_EVERY := 20
 const MODIFIERS: Array[String] = [
 	"duo", "long", "rain", "fast_shed", "no_purple", "pond_party", "night", "autumn", "winter",
 ]
+## Days before SEASON_RULES_FROM draw from the first LEGACY_MODIFIER_COUNT
+## modifiers only, so dates played before the season rules existed keep the
+## rule (and comparable bests) they always had.
+const LEGACY_MODIFIER_COUNT := 6
+const SEASON_RULES_FROM := 20261208
 const MODIFIER_ICONS := {
 	"duo": "🔴🔵",
 	"long": "📏",
@@ -64,7 +69,8 @@ static func previous_day(key: int) -> int:
 static func modifier_for(key: int) -> String:
 	var picker := RandomNumberGenerator.new()
 	picker.seed = key
-	return MODIFIERS[picker.randi_range(0, MODIFIERS.size() - 1)]
+	var count := MODIFIERS.size() if key >= SEASON_RULES_FROM else LEGACY_MODIFIER_COUNT
+	return MODIFIERS[picker.randi_range(0, count - 1)]
 
 
 static func magic_emojis(magics: Array[int]) -> String:

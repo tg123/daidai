@@ -22,12 +22,19 @@ const STRUM_SECONDS := 0.045
 ## How far the latest beans (oldest first, at most the last five) have come
 ## toward any five-bean trigger: five of a kind, rainbow, duet (A B A B A) or
 ## three-plus-two (A A A B B). Returns 0..5; 5 means this bean fires a combo.
-static func chain_step(history: Array[int]) -> int:
+## `same_color_run` is the player's same-color counter: five of a kind fires
+## on it, not on the history (a lost life resets it but keeps the history), so
+## a one-color tail longer than a three-plus-two start is capped by it.
+static func chain_step(history: Array[int], same_color_run: int = DaiDaiRules.COMBO_THRESHOLD) -> int:
 	var longest := 0
 	var limit := mini(history.size(), DaiDaiRules.SEQUENCE_LENGTH)
 	for length in range(1, limit + 1):
-		if fits_chain(history.slice(history.size() - length)):
-			longest = length
+		var tail := history.slice(history.size() - length)
+		if not fits_chain(tail):
+			continue
+		if length > 3 and length > same_color_run and tail.count(tail[0]) == length:
+			continue
+		longest = length
 	return longest
 
 

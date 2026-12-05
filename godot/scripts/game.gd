@@ -720,7 +720,7 @@ func _eat_bean(bean: Dictionary, bonus: int = 0, player: DaiDaiPlayer = null) ->
 	else:
 		player.combo_color = color_index
 		player.combo_count = 1
-	audio.play_note(DaiDaiMelody.chain_step(player.color_history))
+	audio.play_note(DaiDaiMelody.chain_step(player.color_history, player.combo_count))
 	# Each bean feeds at most one combo: any trigger consumes both the
 	# same-color counter and the sequence history.
 	if player.combo_count >= DaiDaiRules.COMBO_THRESHOLD:

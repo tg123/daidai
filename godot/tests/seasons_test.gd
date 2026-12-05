@@ -81,6 +81,12 @@ func _test_chain_steps() -> void:
 		var step := DaiDaiMelody.chain_step(history)
 		_check(step == entry[1], "chain step of %s is %d, got %d" % [entry[0], entry[1], step])
 	_check(
+		DaiDaiMelody.chain_step([0, 0, 0, 0, 0] as Array[int], 2) == 3
+		and DaiDaiMelody.chain_step([0, 0, 0, 0] as Array[int], 4) == 4
+		and DaiDaiMelody.chain_step([1, 0, 0, 0, 0] as Array[int], 2) == 3,
+		"a one-color tail past three beans follows the same-color counter",
+	)
+	_check(
 		DaiDaiMelody.note_for_step(1) < DaiDaiMelody.note_for_step(3)
 		and DaiDaiMelody.note_for_step(4) < DaiDaiMelody.note_for_step(5),
 		"longer chains play higher notes",
@@ -141,6 +147,29 @@ func _test_cycle() -> void:
 		DaiDaiDailyChallenge.new(_day_with("duo")).season_rule().is_empty(),
 		"other daily modifiers have no season rule",
 	)
+	var seasonal_before := false
+	var seasonal_after := false
+	for offset in range(120):
+		var unix := 1767268800 + offset * 86400
+		var before := DaiDaiDailyChallenge.date_key(Time.get_date_dict_from_unix_time(unix))
+		var picker := RandomNumberGenerator.new()
+		picker.seed = before
+		var legacy := DaiDaiDailyChallenge.MODIFIERS[
+			picker.randi_range(0, DaiDaiDailyChallenge.LEGACY_MODIFIER_COUNT - 1)
+		]
+		_check(
+			DaiDaiDailyChallenge.modifier_for(before) == legacy,
+			"days before the season rules keep their modifier: %d" % before,
+		)
+		seasonal_before = seasonal_before or legacy in DaiDaiDailyChallenge.SEASON_RULES
+		var after := DaiDaiDailyChallenge.date_key(
+			Time.get_date_dict_from_unix_time(1796904000 + offset * 86400)
+		)
+		seasonal_after = (
+			seasonal_after
+			or DaiDaiDailyChallenge.modifier_for(after) in DaiDaiDailyChallenge.SEASON_RULES
+		)
+	_check(not seasonal_before and seasonal_after, "season rules only start from their launch day")
 
 
 func _test_classic_is_unchanged(game: DaiDaiGame) -> void:
@@ -359,6 +388,17 @@ func _test_melodic_eating(game: DaiDaiGame) -> void:
 		game._eat_bean({"x": 1.0, "y": 1.0, "color": 2})
 		notes.append(audio.last_note)
 	_check(notes == [0, 1, 2, 3, 4, 0], "five same-color beans climb the phrase: %s" % [notes])
+
+	# A lost life resets the same-color counter but keeps the color history,
+	# so the phrase must not resolve before the magic really fires.
+	game.player_one.combo_color = -1
+	game.player_one.combo_count = 0
+	game.player_one.color_history.assign([2, 2, 2])
+	notes.clear()
+	for _i in range(5):
+		game._eat_bean({"x": 1.0, "y": 1.0, "color": 2})
+		notes.append(audio.last_note)
+	_check(notes == [2, 2, 2, 3, 4], "after a hit the top note waits for the magic: %s" % [notes])
 
 	game.reset_game(false)
 	game.set_paused(false)
