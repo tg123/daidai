@@ -22,6 +22,7 @@ const ICON_VOLUME := preload("res://assets/icons/volume.svg")
 const ICON_MUTED := preload("res://assets/icons/muted.svg")
 const ICON_LANGUAGE := preload("res://assets/icons/language.svg")
 const ICON_GITHUB := preload("res://assets/icons/github.svg")
+const ICON_RECIPES := preload("res://assets/icons/recipes.svg")
 const RESTART_SIZE := Vector2(220.0, 58.0)
 const MODE_SIZE := Vector2(300.0, 44.0)
 const OVERLAY_GAP := 12.0
@@ -37,6 +38,7 @@ var timer_label: Label
 var length_label: Label
 var lives_label: Label
 var combo_label: Label
+var sequence_label: Label
 var boost_label: Label
 var top_panel: PanelContainer
 var info_container: HBoxContainer
@@ -47,10 +49,14 @@ var mode_button: Button
 var pause_button: Button
 var mute_button: Button
 var language_button: Button
+var recipes_button: Button
 var github_button: Button
 var instructions: Label
 var language_menu: PanelContainer
 var language_list: VBoxContainer
+var recipe_book: PanelContainer
+var recipe_label: Label
+var recipe_discovered: Array[String] = []
 var utility_container: VBoxContainer
 var rain_filter: ColorRect
 var effect_generation := 0
@@ -77,6 +83,7 @@ func bind_game(value: Node) -> void:
 	pause_button.pressed.connect(func() -> void: game.call("toggle_pause"))
 	mute_button.pressed.connect(func() -> void: game.call("toggle_mute"))
 	language_button.pressed.connect(func() -> void: game.call("cycle_language"))
+	recipes_button.pressed.connect(func() -> void: game.call("toggle_recipe_book"))
 	github_button.pressed.connect(
 		func() -> void: OS.shell_open("https://github.com/tg123/daidai")
 	)
@@ -92,6 +99,7 @@ func set_locale(locale: String) -> void:
 	get_window().title = i18n.t("title")
 	_refresh_static_text()
 	_rebuild_language_menu()
+	_refresh_recipe_book()
 
 
 func show_message(text: String) -> void:
@@ -121,6 +129,7 @@ func update_state(state: Dictionary) -> void:
 	var count := int(state["combo_count"])
 	combo_label.text = "● ×%d" % count if count > 0 else ""
 	combo_label.modulate = DaiDaiRules.COLORS[color_index] if color_index >= 0 else Color.WHITE
+	sequence_label.text = sequence_text(state.get("color_history", []))
 	if bool(state["boost_active"]):
 		boost_label.text = "🔥 ×%d  %.1fs" % [
 			int(state["boost_multiplier"]),
@@ -147,8 +156,12 @@ func update_state(state: Dictionary) -> void:
 	pause_button.visible = visibility["pause"]
 	mute_button.visible = visibility["mute"]
 	language_button.visible = visibility["language"]
+	recipes_button.visible = visibility["recipes"]
 	utility_container.visible = (
-		pause_button.visible or mute_button.visible or language_button.visible
+		pause_button.visible
+		or mute_button.visible
+		or language_button.visible
+		or recipes_button.visible
 	)
 	var pause_icon := ICON_PLAY if is_paused else ICON_PAUSE
 	_set_utility_button(pause_button, pause_icon, "A")
@@ -156,8 +169,11 @@ func update_state(state: Dictionary) -> void:
 	var mute_icon := ICON_MUTED if bool(state["muted"]) else ICON_VOLUME
 	_set_utility_button(mute_button, mute_icon, "X")
 	_set_utility_button(language_button, ICON_LANGUAGE, "Y")
+	_set_utility_button(recipes_button, ICON_RECIPES, "RB")
 	if not language_button.visible:
 		_close_language_menu()
+	if not recipes_button.visible:
+		_close_recipe_book()
 
 
 func _utility_visibility(is_paused: bool, is_game_over: bool, has_touch: bool) -> Dictionary:
@@ -166,15 +182,104 @@ func _utility_visibility(is_paused: bool, is_game_over: bool, has_touch: bool) -
 		"pause": has_touch and not is_game_over,
 		"mute": not is_playing,
 		"language": is_paused and not is_game_over,
+		"recipes": is_paused and not is_game_over,
 	}
 
 
 func toggle_language_menu() -> void:
+	_close_recipe_book()
 	language_menu.visible = not language_menu.visible
 	if language_menu.visible and language_list.get_child_count() > 0:
 		(language_list.get_child(0) as Control).grab_focus()
 	else:
 		_release_control_focus()
+
+
+## Emoji strip for the most recent eaten colors (oldest first).
+static func sequence_text(history: Array) -> String:
+	var text := ""
+	for color_index in history:
+		text += DaiDaiRules.COLOR_EMOJI[int(color_index)]
+	return text
+
+
+func toggle_recipe_book(discovered: Array[String]) -> void:
+	recipe_discovered = discovered.duplicate()
+	if recipe_book.visible:
+		_close_recipe_book()
+		return
+	_close_language_menu()
+	_refresh_recipe_book()
+	recipe_book.visible = true
+
+
+## Five-of-a-kind magic is always listed; sequence recipes stay hidden until
+## the player discovers at least one variant of them.
+func recipe_book_text(discovered: Array[String]) -> String:
+	var counts := {"rainbow": 0, "duet": 0, "mix": 0}
+	var variants := {"duet": [], "mix": []}
+	for recipe_id in discovered:
+		var parts := recipe_id.split(":")
+		var kind := parts[0]
+		if not counts.has(kind):
+			continue
+		counts[kind] = int(counts[kind]) + 1
+		if parts.size() > 1 and variants.has(kind):
+			var pair := parts[1].split("-")
+			if pair.size() == 2:
+				variants[kind].append(
+					DaiDaiRules.COLOR_EMOJI[int(pair[0])] + DaiDaiRules.COLOR_EMOJI[int(pair[1])]
+				)
+	var found := 0
+	var total := 0
+	for kind in DaiDaiRules.RECIPE_TOTALS:
+		found += int(counts[kind])
+		total += int(DaiDaiRules.RECIPE_TOTALS[kind])
+	var lines: Array[String] = [
+		"%s   %s" % [
+			translate("recipes.title"),
+			translate("recipes.progress", {"found": found, "total": total}),
+		],
+		"",
+		translate("recipes.same"),
+		"🔴 %s   🔵 %s   🟢 %s   🟠 %s   🟣 %s" % [
+			translate("hint.combo.red"),
+			translate("hint.combo.blue"),
+			translate("hint.combo.green"),
+			translate("hint.combo.orange"),
+			translate("hint.combo.purple"),
+		],
+		"",
+	]
+	var params := {
+		"sec": int(DaiDaiRules.RAINBOW_DURATION_MS / 1000.0),
+		"bonus": DaiDaiRules.MIX_BONUS,
+	}
+	for kind in ["rainbow", "duet", "mix"]:
+		if int(counts[kind]) == 0:
+			lines.append(translate("recipes.locked"))
+			continue
+		var line := translate("recipes." + kind, params)
+		if variants.has(kind):
+			line += "  (%d/%d)  %s" % [
+				int(counts[kind]),
+				int(DaiDaiRules.RECIPE_TOTALS[kind]),
+				" ".join(PackedStringArray(variants[kind])),
+			]
+		lines.append(line)
+	return "\n".join(lines)
+
+
+func _refresh_recipe_book() -> void:
+	if recipe_label == null:
+		return
+	recipe_label.text = recipe_book_text(recipe_discovered)
+
+
+func _close_recipe_book() -> void:
+	if recipe_book == null:
+		return
+	recipe_book.visible = false
 
 
 func play_rain_filter() -> void:
@@ -269,10 +374,13 @@ func _build_hud() -> void:
 	lives_label = _info_label()
 	lives_label.add_theme_color_override("font_color", Color8(255, 110, 130))
 	combo_label = _info_label()
+	sequence_label = _info_label()
+	sequence_label.name = "ColorSequence"
 	boost_label = _info_label()
 	boost_label.add_theme_color_override("font_color", Color8(255, 102, 68))
 	for label in [
-		hi_label, score_label, timer_label, lives_label, length_label, combo_label, boost_label,
+		hi_label, score_label, timer_label, lives_label, length_label, combo_label,
+		sequence_label, boost_label,
 	]:
 		info_container.add_child(label)
 
@@ -397,7 +505,9 @@ func _build_hud() -> void:
 	pause_button = _utility_button(ICON_PAUSE)
 	mute_button = _utility_button(ICON_VOLUME)
 	language_button = _utility_button(ICON_LANGUAGE)
-	for button in [pause_button, mute_button, language_button]:
+	recipes_button = _utility_button(ICON_RECIPES)
+	recipes_button.name = "RecipeBookButton"
+	for button in [pause_button, mute_button, language_button, recipes_button]:
 		utility_container.add_child(button)
 
 	language_menu = PanelContainer.new()
@@ -421,6 +531,20 @@ func _build_hud() -> void:
 	language_menu.visible = false
 	ui_root.add_child(language_menu)
 	_rebuild_language_menu()
+
+	recipe_book = PanelContainer.new()
+	recipe_book.name = "RecipeBook"
+	recipe_book.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	recipe_book.add_theme_stylebox_override("panel", menu_style.duplicate())
+	recipe_book.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	recipe_label = Label.new()
+	recipe_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	recipe_label.add_theme_font_size_override("font_size", 14)
+	recipe_label.add_theme_constant_override("line_spacing", 4)
+	recipe_label.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.92))
+	recipe_book.add_child(recipe_label)
+	recipe_book.visible = false
+	ui_root.add_child(recipe_book)
 
 
 func _rebuild_language_menu() -> void:
@@ -459,6 +583,10 @@ func _refresh_static_text() -> void:
 	)
 	mute_button.tooltip_text = translate("btn.sound")
 	language_button.tooltip_text = translate("btn.language")
+	recipes_button.tooltip_text = "%s (%s)" % [
+		translate("btn.recipes"),
+		_gamepad_glyph("RB") if _has_gamepad() else "R",
+	]
 	instructions.text = "%s   |   🔴 %s   🔵 %s   🟢 %s   🟠 %s   🟣 %s" % [
 		pause_button.tooltip_text,
 		translate("hint.combo.red"),
@@ -468,7 +596,10 @@ func _refresh_static_text() -> void:
 		translate("hint.combo.purple"),
 	]
 	if OS.is_debug_build() or OS.has_feature("preview"):
-		instructions.text += "\n🧪 1–5: FX   ·   6: +1   ·   7 🐟  8 🪰  9 🐸  0 🐢"
+		instructions.text += (
+			"\n🧪 1–5: FX   ·   6: +1   ·   7 🌈  8 🔴🔵  9 🔴🟣"
+			+ "   ·   ⇧1 🐟  ⇧2 🪰  ⇧3 🐸  ⇧4 🐢"
+		)
 
 
 func _build_screen_filters() -> void:
@@ -635,9 +766,16 @@ func _apply_responsive_layout() -> void:
 	top_panel.size = Vector2(width, 42.0)
 	utility_container.position = Vector2(width - 58.0, 54.0)
 	language_menu.position = Vector2(width - 260.0, 54.0)
+	if recipe_book != null:
+		var book_width := minf(420.0, width - 84.0)
+		recipe_label.custom_minimum_size = Vector2(book_width - 16.0, 0.0)
+		recipe_label.add_theme_font_size_override("font_size", 12 if mobile else 14)
+		recipe_book.position = Vector2(width - 66.0 - book_width, 54.0)
+		recipe_book.size = Vector2(book_width, 0.0)
 	hi_label.visible = not mobile
 	for label in [
-		hi_label, score_label, timer_label, lives_label, length_label, combo_label, boost_label,
+		hi_label, score_label, timer_label, lives_label, length_label, combo_label,
+		sequence_label, boost_label,
 	]:
 		if label != null:
 			label.add_theme_font_size_override("font_size", font_size)
@@ -844,6 +982,7 @@ func _release_control_focus() -> void:
 		focus_owner == pause_button
 		or focus_owner == mute_button
 		or focus_owner == language_button
+		or focus_owner == recipes_button
 		or focus_owner == restart_button
 		or focus_owner == mode_button
 		or language_menu.is_ancestor_of(focus_owner)
@@ -867,5 +1006,7 @@ func _gamepad_glyph(button: String) -> String:
 		or "054c" in name
 	)
 	if is_playstation:
-		return {"A": "✕", "B": "◯", "X": "☐", "Y": "△", "LB": "L1"}.get(button, button)
+		return {"A": "✕", "B": "◯", "X": "☐", "Y": "△", "LB": "L1", "RB": "R1"}.get(
+			button, button,
+		)
 	return {"A": "Ⓐ", "B": "Ⓑ", "X": "Ⓧ", "Y": "Ⓨ"}.get(button, button)

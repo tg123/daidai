@@ -42,6 +42,17 @@ Eating 5 beans of the same color in a row triggers a magic effect:
 | 🔵 Blue   | Rain       | Sudden downpour; +10 per bean          |
 | 🟣 Purple | Shrink     | Length halved                          |
 
+Beyond five of a kind, the **order of colors** you eat forms mixed-color chain recipes (only the last 5 beans count; the info bar shows this color sequence live):
+
+| Recipe           | Pattern (last 5 beans)               | Effect                                                    |
+| ---------------- | ------------------------------------ | --------------------------------------------------------- |
+| 🌈 Rainbow       | One of each color, any order         | Every bean turns gold for 10s (uneaten ones revert afterwards); the 5 beans' score is doubled |
+| 🎶 Duet          | A B A B A alternating two colors     | Both A's and B's magic at half strength (7.5s boost, half rain, half laser range, 3 skins, shrink by 1/4) |
+| 🎲 Three + Two   | A A A B B                            | A's magic at half strength, +20 bonus                     |
+
+Any chain (same-color or mixed) clears the color history and same-color counter, so each bean counts toward at most one chain and nothing double-triggers.
+While paused, open the **Recipe Book** with the 📖 button (keyboard R / gamepad RB): same-color magic is always listed, while mixed recipes unlock only once you discover them (31 variants in total, saved locally).
+
 A few neighbours share the pond. Most are harmless and just keep things lively:
 
 | Creature      | Behavior                                                                                          |
@@ -63,6 +74,7 @@ The remake keeps the core 1999 gameplay intact, with some extensions and modern 
 - **🟢 Green vitality** — Old shed skins turn back into edible beans (with a new random color), so old skins don't just clutter the field.
 - **🔵 Blue rain** — Screen enters a heavy-rain mode; all beans grant +10 bonus during it.
 - **🟣 Purple shrink** — Length is halved (rounded up); use it to save yourself.
+- **🌈 Mixed-color chains + recipe book** — The original only had five-of-a-kind combos. This version adds color-order recipes (Rainbow / Duet / Three + Two) that reward planning a route, and a recipe book in the pause menu that records the ones you've discovered.
 - **🌧️ Rain of beans** — Replaces the original "delete a random bean every 60s" rule. Starting 60–120s in, 0–3 beans drop from the sky at random times (at most once every 60s), complete with splash ripples.
 - **🐍 Molting** — Every 20 beans you molt; shed skin stays on the map permanently and kills you on contact (same as the original). The orange holy light/laser can convert shed into gold beans, and the green vitality magic can convert up to 5 random shed segments back into normal beans (both match the original).
 - **🐸 Pond creatures** — New fish, dragonflies, frogs, and turtles visit at random intervals of play time (they freeze while paused). Fish move beans, frogs steal them, and dragonfly beans pay a bonus; only turtles are lethal, and their entry is always telegraphed.
