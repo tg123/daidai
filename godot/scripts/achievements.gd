@@ -20,6 +20,8 @@ const DEFINITIONS: Array[Dictionary] = [
 	{"id": "red_x8", "icon": "🔥", "goal": 8},
 	{"id": "laser_10", "icon": "💫", "goal": 10},
 	{"id": "green_5", "icon": "🌿", "goal": 5},
+	{"id": "skin_fence", "icon": "🟨", "goal": 1},
+	{"id": "slipstream_20", "icon": "💨", "goal": 20},
 	{"id": "rain_20", "icon": "🌧️", "goal": 20},
 	{"id": "purple_rescue", "icon": "💜", "goal": 1},
 	{"id": "sky_catch", "icon": "🎯", "goal": 1},
@@ -118,6 +120,20 @@ func record_shed() -> void:
 	if suspended:
 		return
 	_advance("first_shed", 1)
+
+
+## beans is how many beans one shed-skin enclosure turned gold.
+func record_enclosure(beans: int) -> void:
+	if suspended or beans <= 0:
+		return
+	_advance("skin_fence", 1)
+
+
+## streak counts moves in a row gliding alongside shed skin.
+func record_slipstream(streak: int) -> void:
+	if suspended:
+		return
+	_advance("slipstream_20", streak)
 
 
 ## detail keys: "multiplier" (red), "converted" (green), "racing" (purple used

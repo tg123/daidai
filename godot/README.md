@@ -5,7 +5,8 @@
 ## Implemented parity
 
 - Dynamic 22-cell-short-side pond layout, responsive orthographic oblique camera, 360° movement, torus wrapping, self/skin collision, pause, restart, game over, timer, and persisted high score
-- Area-scaled free-cell bean density, canonical five-color palette with power-themed bean designs (red spiral shell, blue raindrop, green sprouting seed, orange gold gem, purple split orb), scoring, growth, body segments that wear the eaten bean's design, length-25 shedding, permanent shed-skin collision, and heartbeat
+- Area-scaled free-cell bean density, canonical five-color palette with power-themed bean designs (red spiral shell, blue raindrop, green sprouting seed, orange gold gem, purple split orb), scoring, growth, body segments that wear the eaten bean's design, length-25 shedding, shed-skin collision, and heartbeat
+- Shed-skin mechanics (`scripts/skin_mechanics.gd`): enclosures that gild the beans in small pockets closed by a shed, skin that darkens, cracks and crumbles after 60/90/120 s (Daidai/Normal/Hard; 90 s in daily and versus) leaving every other piece as a bean, and a slipstream beside skin (15% shorter ticks, +5 per bean). Off under `DAIDAI_TEST=1`; tests enable it explicitly
 - Five-bean combo magic: red boost/stacked multiplier, blue rain/bonus beans, green skin recovery, orange gold projectile, and purple length halving
 - Gold beans, falling beans, random sky drops, particles, ripples, rain, boost expiry, god mode, `daidai` meteor shower, Konami code, and heart-sequence tribute
 - Distinct animated head/body visuals with eyes, blinking, bean gaze, hands, toss/chew animation, death eyes, boost tint, and rainbow god mode
@@ -13,7 +14,7 @@
 - Keyboard, mouse, swipe/tap, Xbox/PlayStation gamepad controls and glyphs, responsive HUD, pause/restart/mute/language controls
 - All 13 web locales with the same fallback and placeholder rules
 - Original music and sound effects, with persisted mute state
-- Date-seeded daily challenge (shared layout/sky drops/pond creatures, one daily rule modifier, local best/streak, copyable share text) and 27 local achievements with toasts and an achievements wall
+- Date-seeded daily challenge (shared layout/sky drops/pond creatures, one daily rule modifier, local best/streak, copyable share text) and 29 local achievements with toasts and an achievements wall
 
 The same Godot scenes and scripts power WebAssembly and every native export.
 
@@ -148,6 +149,7 @@ godot --headless --path godot --script res://tests/rules_test.gd
 godot --headless --path godot --script res://tests/gameplay_test.gd
 godot --headless --path godot --script res://tests/integration_test.gd
 godot --headless --path godot --script res://tests/creatures_test.gd
+godot --headless --path godot --script res://tests/skin_mechanics_test.gd
 godot --headless --path godot --script res://tests/regression_test.gd
 godot --headless --path godot --script res://tests/progression_test.gd
 godot --headless --path godot --script res://tests/performance_test.gd

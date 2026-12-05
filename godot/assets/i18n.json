@@ -146,7 +146,13 @@
 	"versus.roundDraw": "第 {round} 局平局！\n{p1} : {p2}",
 	"versus.matchWin": "🏆 {player} 赢得比赛！\n{p1} : {p2}",
 	"fx.halveVs": "💜 {player} 长度减半！",
-	"fx.cut": "✂️ {player} 被激光切断！断尾变金豆！"
+	"fx.cut": "✂️ {player} 被激光切断！断尾变金豆！",
+	"fx.skinEnclose": "🟨 圈地成功！{count} 颗豆子变金豆！",
+	"fx.slipstream": "💨 滑流！贴着蜕皮走，加速又加分",
+	"ach.skin_fence.name": "圈地为王",
+	"ach.skin_fence.desc": "用蜕下的皮把豆子圈起来，让它们变成金豆",
+	"ach.slipstream_20.name": "贴皮滑翔",
+	"ach.slipstream_20.desc": "连续 20 步贴着蜕下的皮滑行"
   },
   "zh-tw": {
 	"title": "呆呆蟲之豆豆潭",
@@ -295,7 +301,13 @@
 	"versus.roundDraw": "第 {round} 局平手！\n{p1} : {p2}",
 	"versus.matchWin": "🏆 {player} 贏得比賽！\n{p1} : {p2}",
 	"fx.halveVs": "💜 {player} 長度減半！",
-	"fx.cut": "✂️ {player} 被雷射切斷！斷尾變金豆！"
+	"fx.cut": "✂️ {player} 被雷射切斷！斷尾變金豆！",
+	"fx.skinEnclose": "🟨 圈地成功！{count} 顆豆子變金豆！",
+	"fx.slipstream": "💨 滑流！貼著蛻皮走，加速又加分",
+	"ach.skin_fence.name": "圈地為王",
+	"ach.skin_fence.desc": "用蛻下的皮把豆子圈起來，讓它們變成金豆",
+	"ach.slipstream_20.name": "貼皮滑翔",
+	"ach.slipstream_20.desc": "連續 20 步貼著蛻下的皮滑行"
   },
   "en-us": {
 	"title": "\"DAIDAI\" Worm",
@@ -444,7 +456,13 @@
 	"versus.roundDraw": "Round {round} is a draw!\n{p1} : {p2}",
 	"versus.matchWin": "🏆 {player} wins the match!\n{p1} : {p2}",
 	"fx.halveVs": "💜 {player} halved!",
-	"fx.cut": "✂️ {player} cut! Tail → gold!"
+	"fx.cut": "✂️ {player} cut! Tail → gold!",
+	"fx.skinEnclose": "🟨 Fenced in! {count} beans → gold!",
+	"fx.slipstream": "💨 Slipstream! Faster + bonus",
+	"ach.skin_fence.name": "Pond Fence",
+	"ach.skin_fence.desc": "Enclose beans with shed skin to turn them gold",
+	"ach.slipstream_20.name": "Slipstreamer",
+	"ach.slipstream_20.desc": "Glide alongside shed skin for 20 moves in a row"
   },
   "ja-jp": {
 	"title": "豆豆池のダイダイ虫",
@@ -593,7 +611,13 @@
 	"versus.roundDraw": "ラウンド {round} は引き分け！\n{p1} : {p2}",
 	"versus.matchWin": "🏆 {player} の優勝！\n{p1} : {p2}",
 	"fx.halveVs": "💜 {player} の長さが半分に！",
-	"fx.cut": "✂️ {player} を切断！しっぽが金豆に！"
+	"fx.cut": "✂️ {player} を切断！しっぽが金豆に！",
+	"fx.skinEnclose": "🟨 囲い込み成功！豆 {count} 個 → 金豆！",
+	"fx.slipstream": "💨 スリップストリーム！加速＋ボーナス",
+	"ach.skin_fence.name": "池の囲い",
+	"ach.skin_fence.desc": "抜け殻で豆を囲んで金豆に変える",
+	"ach.slipstream_20.name": "スリップストリーマー",
+	"ach.slipstream_20.desc": "抜け殻に沿って 20 歩連続で滑る"
   },
   "ko-kr": {
 	"title": "콩 연못의 다이다이 벌레",
@@ -742,7 +766,13 @@
 	"versus.roundDraw": "라운드 {round} 무승부!\n{p1} : {p2}",
 	"versus.matchWin": "🏆 {player} 최종 승리!\n{p1} : {p2}",
 	"fx.halveVs": "💜 {player} 길이 절반!",
-	"fx.cut": "✂️ {player} 절단! 꼬리 → 금콩!"
+	"fx.cut": "✂️ {player} 절단! 꼬리 → 금콩!",
+	"fx.skinEnclose": "🟨 울타리 완성! 콩 {count}개 → 금콩!",
+	"fx.slipstream": "💨 슬립스트림! 가속 + 보너스",
+	"ach.skin_fence.name": "연못 울타리",
+	"ach.skin_fence.desc": "껍질로 콩을 둘러싸 금콩으로 바꾸기",
+	"ach.slipstream_20.name": "슬립스트리머",
+	"ach.slipstream_20.desc": "껍질을 따라 20번 연속으로 미끄러지기"
   },
   "es-es": {
 	"title": "Gusano DaiDai del Estanque DouDou",
@@ -891,7 +921,13 @@
 	"versus.roundDraw": "¡Ronda {round}: empate!\n{p1} : {p2}",
 	"versus.matchWin": "🏆 ¡{player} gana la partida!\n{p1} : {p2}",
 	"fx.halveVs": "💜 ¡{player} reducido a la mitad!",
-	"fx.cut": "✂️ ¡{player} cortado! Cola → oro"
+	"fx.cut": "✂️ ¡{player} cortado! Cola → oro",
+	"fx.skinEnclose": "🟨 ¡Cercado! {count} frijoles → oro!",
+	"fx.slipstream": "💨 ¡Rebufo! Más rápido + bonus",
+	"ach.skin_fence.name": "Cerca del estanque",
+	"ach.skin_fence.desc": "Encierra frijoles con piel mudada para volverlos de oro",
+	"ach.slipstream_20.name": "Rebufo",
+	"ach.slipstream_20.desc": "Deslízate junto a una piel mudada 20 movimientos seguidos"
   },
   "fr-fr": {
 	"title": "Ver DaiDai de l’étang DouDou",
@@ -1040,7 +1076,13 @@
 	"versus.roundDraw": "Manche {round} : égalité !\n{p1} : {p2}",
 	"versus.matchWin": "🏆 {player} remporte le match !\n{p1} : {p2}",
 	"fx.halveVs": "💜 {player} réduit de moitié !",
-	"fx.cut": "✂️ {player} coupé ! Queue → or"
+	"fx.cut": "✂️ {player} coupé ! Queue → or",
+	"fx.skinEnclose": "🟨 Enclos ! {count} graines → or !",
+	"fx.slipstream": "💨 Aspiration ! Plus vite + bonus",
+	"ach.skin_fence.name": "Clôture de l’étang",
+	"ach.skin_fence.desc": "Encercler des graines avec une mue pour les changer en or",
+	"ach.slipstream_20.name": "Dans l’aspiration",
+	"ach.slipstream_20.desc": "Glisser le long d’une mue 20 déplacements d’affilée"
   },
   "it-it": {
 	"title": "Verme DaiDai dello stagno DouDou",
@@ -1189,7 +1231,13 @@
 	"versus.roundDraw": "Round {round}: pareggio!\n{p1} : {p2}",
 	"versus.matchWin": "🏆 {player} vince la partita!\n{p1} : {p2}",
 	"fx.halveVs": "💜 {player} dimezzato!",
-	"fx.cut": "✂️ {player} tagliato! Coda → oro"
+	"fx.cut": "✂️ {player} tagliato! Coda → oro",
+	"fx.skinEnclose": "🟨 Recinto! {count} fagioli → oro!",
+	"fx.slipstream": "💨 Scia! Più veloce + bonus",
+	"ach.skin_fence.name": "Recinto dello stagno",
+	"ach.skin_fence.desc": "Racchiudi fagioli con la pelle mutata per trasformarli in oro",
+	"ach.slipstream_20.name": "In scia",
+	"ach.slipstream_20.desc": "Scivola accanto alla pelle mutata per 20 mosse di fila"
   },
   "de-de": {
 	"title": "„DaiDai“-Wurm vom DouDou-Teich",
@@ -1338,7 +1386,13 @@
 	"versus.roundDraw": "Runde {round}: Unentschieden!\n{p1} : {p2}",
 	"versus.matchWin": "🏆 {player} gewinnt das Match!\n{p1} : {p2}",
 	"fx.halveVs": "💜 {player} halbiert!",
-	"fx.cut": "✂️ {player} zerschnitten! Schwanz → Gold"
+	"fx.cut": "✂️ {player} zerschnitten! Schwanz → Gold",
+	"fx.skinEnclose": "🟨 Eingezäunt! {count} Bohnen → Gold!",
+	"fx.slipstream": "💨 Windschatten! Schneller + Bonus",
+	"ach.skin_fence.name": "Teichzaun",
+	"ach.skin_fence.desc": "Umschließe Bohnen mit abgestreifter Haut, um sie zu Gold zu machen",
+	"ach.slipstream_20.name": "Windschattenfahrer",
+	"ach.slipstream_20.desc": "Gleite 20 Züge am Stück dicht an abgestreifter Haut entlang"
   },
   "pt-br": {
 	"title": "Verme DaiDai do Lago DouDou",
@@ -1487,7 +1541,13 @@
 	"versus.roundDraw": "Rodada {round}: empate!\n{p1} : {p2}",
 	"versus.matchWin": "🏆 {player} vence a partida!\n{p1} : {p2}",
 	"fx.halveVs": "💜 {player} pela metade!",
-	"fx.cut": "✂️ {player} cortado! Cauda → ouro"
+	"fx.cut": "✂️ {player} cortado! Cauda → ouro",
+	"fx.skinEnclose": "🟨 Cercado! {count} feijões → ouro!",
+	"fx.slipstream": "💨 Vácuo! Mais rápido + bônus",
+	"ach.skin_fence.name": "Cerca do lago",
+	"ach.skin_fence.desc": "Cerque feijões com pele trocada para virá-los ouro",
+	"ach.slipstream_20.name": "No vácuo",
+	"ach.slipstream_20.desc": "Deslize ao lado da pele trocada por 20 movimentos seguidos"
   },
   "pl-pl": {
 	"title": "Robak DaiDai ze Stawu DouDou",
@@ -1636,7 +1696,13 @@
 	"versus.roundDraw": "Runda {round}: remis!\n{p1} : {p2}",
 	"versus.matchWin": "🏆 {player} wygrywa mecz!\n{p1} : {p2}",
 	"fx.halveVs": "💜 {player} skrócony o połowę!",
-	"fx.cut": "✂️ {player} przecięty! Ogon → złoto"
+	"fx.cut": "✂️ {player} przecięty! Ogon → złoto",
+	"fx.skinEnclose": "🟨 Ogrodzone! Fasolki: {count} → złoto!",
+	"fx.slipstream": "💨 Cień aerodynamiczny! Szybciej + bonus",
+	"ach.skin_fence.name": "Płot przy stawie",
+	"ach.skin_fence.desc": "Otocz fasolki zrzuconą skórą, aby zamienić je w złoto",
+	"ach.slipstream_20.name": "W cieniu aerodynamicznym",
+	"ach.slipstream_20.desc": "Sun wzdłuż zrzuconej skóry przez 20 ruchów z rzędu"
   },
   "ru-ru": {
 	"title": "Червяк ДайДай из пруда ДоуДоу",
@@ -1785,7 +1851,13 @@
 	"versus.roundDraw": "Раунд {round}: ничья!\n{p1} : {p2}",
 	"versus.matchWin": "🏆 {player} побеждает в матче!\n{p1} : {p2}",
 	"fx.halveVs": "💜 {player} укорочен вдвое!",
-	"fx.cut": "✂️ {player} разрезан! Хвост → золото"
+	"fx.cut": "✂️ {player} разрезан! Хвост → золото",
+	"fx.skinEnclose": "🟨 Огорожено! Бобы: {count} → золото!",
+	"fx.slipstream": "💨 Слипстрим! Быстрее + бонус",
+	"ach.skin_fence.name": "Изгородь у пруда",
+	"ach.skin_fence.desc": "Окружите бобы сброшенной шкурой, чтобы превратить их в золото",
+	"ach.slipstream_20.name": "В аэродинамической тени",
+	"ach.slipstream_20.desc": "Скользите вдоль сброшенной шкуры 20 ходов подряд"
   },
   "th-th": {
 	"title": "หนอนไต่ไต่แห่งบ่อโต้วโต้ว",
@@ -1934,6 +2006,12 @@
 	"versus.roundDraw": "รอบที่ {round} เสมอ!\n{p1} : {p2}",
 	"versus.matchWin": "🏆 {player} ชนะการแข่งขัน!\n{p1} : {p2}",
 	"fx.halveVs": "💜 {player} ความยาวลดครึ่ง!",
-	"fx.cut": "✂️ {player} ถูกตัด! หาง → ถั่วทอง"
+	"fx.cut": "✂️ {player} ถูกตัด! หาง → ถั่วทอง",
+	"fx.skinEnclose": "🟨 ล้อมสำเร็จ! ถั่ว {count} เม็ด → ทอง!",
+	"fx.slipstream": "💨 สลิปสตรีม! เร็วขึ้น + โบนัส",
+	"ach.skin_fence.name": "รั้วริมบึง",
+	"ach.skin_fence.desc": "ใช้คราบที่ลอกล้อมถั่วให้กลายเป็นถั่วทอง",
+	"ach.slipstream_20.name": "นักเกาะกระแส",
+	"ach.slipstream_20.desc": "เลื้อยเลียบคราบที่ลอกติดต่อกัน 20 ก้าว"
   }
 }

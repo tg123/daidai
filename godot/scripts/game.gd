@@ -120,6 +120,8 @@ var gameplay_delayed_calls: Array[Dictionary] = []
 var deferring_shared_effects := false
 var deferred_shared_effects: Array[Callable] = []
 var deferred_bean_spawns := 0
+## Enclosure, aging and slipstream for shed skin.
+var skin_mechanics: DaiDaiSkinMechanics
 
 # Player-one aliases keep the single-player API (and its tests) unchanged.
 var score: int:
@@ -216,6 +218,7 @@ func _enter_tree() -> void:
 
 func _ready() -> void:
 	rng.randomize()
+	skin_mechanics = DaiDaiSkinMechanics.new(self)
 	player_one = DaiDaiPlayer.new(0, snake)
 	players = [player_one]
 	_install_web_focus_handlers()
@@ -336,6 +339,7 @@ func reset_game(run_immediately: bool = false) -> void:
 	mouse_steering = false
 	_play_audio("heartbeat_stop")
 	_apply_run_rules()
+	skin_mechanics.reset()
 	if versus:
 		# Achievements are single-player progression; versus runs never feed them.
 		achievements.suspended = true
@@ -368,8 +372,8 @@ func _process(delta: float) -> void:
 		if versus:
 			_run_versus_timeline(delta)
 		else:
-			while player_one.accumulator_ms >= player_one.speed_ms:
-				player_one.accumulator_ms -= player_one.speed_ms
+			while player_one.accumulator_ms >= player_one.tick_ms():
+				player_one.accumulator_ms -= player_one.tick_ms()
 				_step_player(player_one)
 				if game_over:
 					break
@@ -388,7 +392,7 @@ func _process(delta: float) -> void:
 		bean_spawner.advance_drops(delta)
 	for player in players:
 		if not paused and not game_over:
-			player.snake.interpolate_visuals(player.accumulator_ms / player.speed_ms)
+			player.snake.interpolate_visuals(player.accumulator_ms / player.tick_ms())
 		else:
 			player.snake.hide_wrap_mirrors()
 	# Versus steps lasers on the worms' timeline in _run_versus_timeline.
@@ -441,7 +445,7 @@ func _run_versus_timeline(delta: float) -> void:
 		var tick_overshoot := -INF
 		for player in players:
 			if player.alive:
-				tick_overshoot = maxf(tick_overshoot, player.accumulator_ms - player.speed_ms)
+				tick_overshoot = maxf(tick_overshoot, player.accumulator_ms - player.tick_ms())
 		var projectile_overshoot := (projectile_accumulator - PROJECTILE_STEP_SECONDS) * 1000.0
 		var earliest := maxf(tick_overshoot, projectile_overshoot)
 		if earliest <= -VERSUS_TICK_EPSILON_MS:
@@ -450,9 +454,9 @@ func _run_versus_timeline(delta: float) -> void:
 		if tick_overshoot >= earliest - VERSUS_TICK_EPSILON_MS:
 			var movers: Array[DaiDaiPlayer] = []
 			for player in players:
-				var overshoot := player.accumulator_ms - player.speed_ms
+				var overshoot := player.accumulator_ms - player.tick_ms()
 				if player.alive and overshoot >= tick_overshoot - VERSUS_TICK_EPSILON_MS:
-					player.accumulator_ms -= player.speed_ms
+					player.accumulator_ms -= player.tick_ms()
 					movers.append(player)
 			_step_players(movers)
 		else:
@@ -469,6 +473,7 @@ func _step_player(player: DaiDaiPlayer) -> void:
 ## the positions before anyone moves, so the order of `movers` does not matter.
 func _step_players(movers: Array[DaiDaiPlayer]) -> void:
 	_revert_expired_rainbow_gold()
+	skin_mechanics.update_aging()
 	# Versus ticks may land a hair before a deadline due at the same instant.
 	var expiry_slack := VERSUS_TICK_EPSILON_MS if versus else 0.0
 	var previous_heads: Array[Vector2] = []
@@ -554,12 +559,17 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 	var worm := player.snake
 	worm.cells.push_front(head)
 	effects.spawn_ripple(worm.cell_to_world(head))
+	skin_mechanics.after_move(player, previous_head, head)
 
 	sweep_pending = bean_spawner.consume_along(previous_head, head)
 	while not sweep_pending.is_empty():
 		var bean: Dictionary = sweep_pending.pop_front()
 		worm.eaten_colors.push_front(int(bean["color"]))
-		_eat_bean(bean, creatures.claim_bean_bonus(bean), player)
+		var bonus := (
+			creatures.claim_bean_bonus(bean)
+			+ skin_mechanics.bean_bonus(player, Vector2(bean["x"], bean["y"]))
+		)
+		_eat_bean(bean, bonus, player)
 		_spawn_replacement_bean()
 
 	for gold_index in range(gold_beans.size() - 1, -1, -1):
@@ -732,12 +742,15 @@ func _eat_bean(bean: Dictionary, bonus: int = 0, player: DaiDaiPlayer = null) ->
 	if projected_length >= shed_length:
 		_play_audio("heartbeat_stop")
 		_play_audio("freeze")
+		var pieces: Array[Dictionary] = []
 		while worm.cells.size() > start_length:
 			var tail: Vector2 = worm.cells.pop_back()
-			shed_skin.append(
+			pieces.append(
 				{"x": tail.x, "y": tail.y, "life": SHED_VISUAL_LIFE, "owner": player.index},
 			)
+		shed_skin.append_array(pieces)
 		worm.trim_colors(start_length - 1)
+		skin_mechanics.on_shed(player, pieces)
 		player.growth_pending = 1
 		achievements.record_shed()
 		_show_player_effect(player, _t("fx.shed"))

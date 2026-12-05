@@ -83,6 +83,16 @@ jobs:
             throw "Godot pond creature tests failed with exit code $($process.ExitCode)."
           }
 
+      - name: Run shed-skin mechanics tests
+        shell: pwsh
+        run: |
+          $process = Start-Process -FilePath $env:GODOT `
+            -ArgumentList @("--headless", "--path", "godot", "--script", "res://tests/skin_mechanics_test.gd") `
+            -NoNewWindow -Wait -PassThru
+          if ($process.ExitCode -ne 0) {
+            throw "Godot shed-skin mechanics tests failed with exit code $($process.ExitCode)."
+          }
+
       - name: Run migrated E2E regressions
         shell: pwsh
         run: |

@@ -34,6 +34,12 @@ The Xbox edition on Microsoft Store is now a native Godot build, not a PWA or We
 Movement speed is the same in every direction. Releasing the stick or ending a swipe keeps the current heading; direct reversals are blocked.
 
 Each bean eaten grows you by one segment and gives 5 points; every 20 beans you molt.
+
+Shed skin is a deadly wall, but it is also useful:
+
+- 🟨 **Enclosure**: when a fresh shed, together with older skin and your own body, closes off a small pocket (at most a quarter of the open pond and 240 cells — the pond wraps at the edges, so there is no outer wall), every bean inside turns gold. Where you molt becomes a strategic choice.
+- ⌛ **Aging**: skin slowly darkens, cracks and trembles for its last 5 seconds, then crumbles piece by piece from the old tail end; every other piece leaves a random-color bean (only dust when the pond is already full of beans). Skin lasts 60 s in Daidai Mode, 90 s in Normal, 120 s in Hard, and 90 s in the daily challenge and versus. Skin within 2 cells of a worm head waits until the worm moves on, so beans never pop up in your face.
+- 💨 **Slipstream**: gliding right alongside skin makes you slightly faster (15% shorter moves, lingering 2 moves after you leave; stacks with the red boost), and beans eaten while drafting score +5.
 Eating 5 beans of the same color in a row triggers a magic effect:
 
 | Color     | Magic      | Effect                                 |
@@ -83,7 +89,7 @@ Your best score per day and your consecutive-day streak are tracked locally (no 
 
 ### 🏆 Achievements
 
-27 local achievements cover onboarding (first molt, first magic, first mixed-color chain), skill (stack red to ×8, convert 10+ objects with one laser, turn 5 skins back into beans with one green magic, halve with purple while your heart is racing, eat a sky-dropped bean within 1s of landing, score 200 without any magic or chain, 500 in Hard mode, …), the pond (eat a bean a dragonfly is perched on, scare off a frog, collect a 1UP mushroom) and collection (trigger all five magics, a rainbow chain, discover 10 recipes, eat 1000 beans in total, a 7-day daily streak), plus one secret. A toast pops up on unlock, and **🏆 Achievements** (keyboard E / gamepad R3) on the start/pause/game-over screen opens the achievements wall with progress. IDs are stable strings so they can later map onto Google Play Games / Xbox / Microsoft Store achievements. Achievements are suspended while the god-mode cheat is active, and score/length/survival goals do not count in Daidai Mode (unlimited lives).
+29 local achievements cover onboarding (first molt, first magic, first mixed-color chain), skill (stack red to ×8, convert 10+ objects with one laser, turn 5 skins back into beans with one green magic, fence beans in with shed skin, slipstream along skin for 20 moves in a row, halve with purple while your heart is racing, eat a sky-dropped bean within 1s of landing, score 200 without any magic or chain, 500 in Hard mode, …), the pond (eat a bean a dragonfly is perched on, scare off a frog, collect a 1UP mushroom) and collection (trigger all five magics, a rainbow chain, discover 10 recipes, eat 1000 beans in total, a 7-day daily streak), plus one secret. A toast pops up on unlock, and **🏆 Achievements** (keyboard E / gamepad R3) on the start/pause/game-over screen opens the achievements wall with progress. IDs are stable strings so they can later map onto Google Play Games / Xbox / Microsoft Store achievements. Achievements are suspended while the god-mode cheat is active, and score/length/survival goals do not count in Daidai Mode (unlimited lives).
 
 Daily records and achievement progress are stored next to the high score in `user://settings.cfg`.
 
@@ -93,7 +99,7 @@ Desktop and console (keyboard, gamepad or mouse) support same-screen two-player 
 
 - Controls: each player picks their own input device — keyboard WASD, keyboard arrow keys, gamepad 1, gamepad 2 or the mouse (hold the left button to steer toward the cursor). P1 starts on WASD and P2 on the arrow keys. On the start / pause / game-over screen, click the P1 / P2 button (or press F1 / F2) to cycle to the next device; both players can never hold the same one, and the choice is saved locally. Each player steers only with their own device, and a chosen gamepad that is not connected shows ⚠ on its button. Controllers alone work too: on those screens, press LB (L1 on PlayStation) to claim that gamepad — an unclaimed pad goes to P1 (or to P2 when P1 already uses a gamepad), and pressing it again hands it to the other player, swapping their devices; two players pressing LB once each get P1 = gamepad 1 and P2 = gamepad 2. Menu buttons such as A / B / Select work from any gamepad. P2 is the pink worm.
 - Best of 3 rounds: hitting the opponent's body or the opponent's shed skin loses the round. In a head-on collision the longer worm wins; equal lengths knock each other out (a draw).
-- Shed skin still stays in the pond as a wall (your own skin kills you too), so you can use it to trap your opponent; each player's skin has its own color.
+- Shed skin still stays in the pond as a wall (your own skin kills you too), so you can use it to trap your opponent; each player's skin has its own color. Enclosures count both players' skin as walls and their gold beans go to whoever eats them; aging and slipstream work the same for both worms.
 - Scores add up over the whole match and never touch the single-player high score. The top bar shows both players' scores, lengths, same-color combo progress, color sequences, and the round score.
 - Mixed-color chains track each player's own eaten colors, and the magic they fire targets the opponent too; a rainbow turns every bean gold for whoever eats them first.
 
@@ -119,7 +125,7 @@ The remake keeps the core 1999 gameplay intact, with some extensions and modern 
 - **🟣 Purple shrink** — Length is halved (rounded up); use it to save yourself.
 - **🌈 Mixed-color chains + recipe book** — The original only had five-of-a-kind combos. This version adds color-order recipes (Rainbow / Duet / Three + Two) that reward planning a route, and a recipe book in the pause menu that records the ones you've discovered.
 - **🌧️ Rain of beans** — Replaces the original "delete a random bean every 60s" rule. Starting 60–120s in, 0–3 beans drop from the sky at random times (at most once every 60s), complete with splash ripples.
-- **🐍 Molting** — Every 20 beans you molt; shed skin stays on the map permanently and kills you on contact (same as the original). The orange holy light/laser can convert shed into gold beans, and the green vitality magic can convert up to 5 random shed segments back into normal beans (both match the original).
+- **🐍 Molting** — Every 20 beans you molt; shed skin stays on the map and kills you on contact (same as the original). The orange holy light/laser can convert shed into gold beans, and the green vitality magic can convert up to 5 random shed segments back into normal beans (both match the original). In the original, skin was permanent; here it ages and crumbles after 60–120 s depending on difficulty, leaving some beans behind, so the map never clogs for good. Enclosures (fenced-in beans turn gold) and slipstream (faster, +5 per bean while drafting) are new.
 - **🐸 Pond creatures** — New fish, dragonflies, frogs, and turtles visit at random intervals of play time (they freeze while paused). Fish move beans, frogs steal them, and dragonfly beans pay a bonus; only turtles are lethal, and their entry is always telegraphed.
 - **🎵 Audio / music** — Fully rebuilt with Godot's audio system and played through the Web Audio API in browsers.
 - **🎮 Multi-input** — Keyboard / mouse / touch swipe / Xbox & PlayStation gamepads all supported, with automatic detection and matching on-screen prompts.

@@ -41,6 +41,11 @@ var boost_multiplier := 1
 var boost_deadline_ms := 0.0
 var is_raining := false
 var rain_generation := 0
+## Shed-skin slipstream (DaiDaiSkinMechanics): ticks it lingers after leaving
+## the skin, moves in a row beside skin, and the tick-interval scale it grants.
+var slipstream_linger := 0
+var slipstream_streak := 0
+var tick_scale := 1.0
 
 
 func _init(player_index: int, player_snake: DaiDaiSnake) -> void:
@@ -85,6 +90,11 @@ static func device_label(device: String) -> String:
 	return device
 
 
+## Milliseconds between grid ticks: the current speed scaled by slipstream.
+func tick_ms() -> float:
+	return speed_ms * tick_scale
+
+
 func reset_round(base_speed: float) -> void:
 	alive = true
 	accumulator_ms = 0.0
@@ -100,3 +110,6 @@ func reset_round(base_speed: float) -> void:
 	boost_deadline_ms = 0.0
 	is_raining = false
 	rain_generation += 1
+	slipstream_linger = 0
+	slipstream_streak = 0
+	tick_scale = 1.0

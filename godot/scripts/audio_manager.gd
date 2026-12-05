@@ -186,6 +186,15 @@ func play(type: String) -> void:
 			_play_oneshot("freeze", 0.9)
 		"plop":
 			_play_oneshot("drop", 0.35)
+		"skin_enclose":
+			_play_oneshot("select", 0.9)
+			get_tree().create_timer(0.1).timeout.connect(
+				func() -> void: _play_oneshot("popo", 0.7)
+			)
+		"skin_crumble":
+			_play_oneshot("drop", 0.2)
+		"slipstream":
+			_play_oneshot("speedup", 0.3)
 		"heartbeat_start":
 			_start_loop("beat", 0.25)
 		"heartbeat_stop":

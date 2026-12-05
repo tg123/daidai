@@ -17,6 +17,7 @@ const MAX_RIPPLES := 96
 const BED_RIPPLE_HEIGHT := 0.04
 const WATER_SURFACE_Y := 4.5
 const SKIN_COLOR := Color(0.53, 0.53, 0.53)
+const AGED_SKIN_COLOR := Color(0.24, 0.2, 0.15)
 const MUSHROOM_BLINK_LIFE := 40
 const MUSHROOM_SCALE := 1.3
 
@@ -47,6 +48,8 @@ var falling_beans: Array[Dictionary] = []
 var gameplay_driven_falls := false
 var bubbles: Array[Dictionary] = []
 var skin_nodes: Array[MeshInstance3D] = []
+## Skin pieces about to crumble; they tremble every frame (full quality only).
+var cracking_skin: Array[MeshInstance3D] = []
 var gold_nodes: Array[MeshInstance3D] = []
 var mushroom_nodes: Array[Node3D] = []
 var mushroom_cap_material: StandardMaterial3D
@@ -97,6 +100,7 @@ func reset(new_cols: int, new_rows: int) -> void:
 	rain_splash_budget = 0.0
 	falling_beans.clear()
 	skin_nodes.clear()
+	cracking_skin.clear()
 	gold_nodes.clear()
 	mushroom_nodes.clear()
 	for child in gold_overlay_root.get_children():
@@ -432,6 +436,7 @@ func sync_entities(
 		skin_nodes.append(skin)
 	while skin_nodes.size() > shed_skin.size():
 		skin_nodes.pop_back().free()
+	cracking_skin.clear()
 	for i in range(shed_skin.size()):
 		var item := shed_skin[i]
 		var node := skin_nodes[i]
@@ -441,7 +446,13 @@ func sync_entities(
 		var owner := int(item.get("owner", -1))
 		if owner >= 0 and owner < skin_palette.size():
 			tint = skin_palette[owner]
+		# Aging skin (DaiDaiSkinMechanics) darkens, then sags while it cracks.
+		tint = tint.lerp(AGED_SKIN_COLOR, float(item.get("age", 0.0)) * 0.75)
+		var cracking := bool(item.get("crack", false))
 		material.albedo_color = Color(tint, minf(0.7, int(item["life"]) / 100.0))
+		node.scale = Vector3(1.0, 0.7, 1.0) if cracking else Vector3.ONE
+		if cracking and not reduced_web_quality:
+			cracking_skin.append(node)
 
 	while gold_nodes.size() < gold_beans.size():
 		var gold := MeshInstance3D.new()
@@ -464,6 +475,16 @@ func sync_entities(
 		var item := gold_beans[i]
 		var node := gold_nodes[i]
 		node.position = Vector3(float(item["x"]), 0.6, float(item["y"]))
+
+
+func _update_cracking_skin() -> void:
+	var now := Time.get_ticks_msec()
+	for node in cracking_skin:
+		if not is_instance_valid(node):
+			continue
+		var phase := node.position.x * 1.7 + node.position.z * 2.3
+		var tremble := sin(now * 0.04 + phase)
+		node.scale = Vector3(1.0 + tremble * 0.08, 0.7 - absf(tremble) * 0.12, 1.0 - tremble * 0.08)
 
 
 func _sync_mushrooms(mushrooms: Array[Dictionary]) -> void:
@@ -577,6 +598,7 @@ func _process(delta: float) -> void:
 
 	_update_rain_splashes(delta)
 	_update_ripples(delta)
+	_update_cracking_skin()
 	if not gameplay_driven_falls:
 		advance_falling_beans(delta)
 
