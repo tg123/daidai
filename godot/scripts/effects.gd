@@ -16,11 +16,14 @@ const MARINE_SNOW_COUNT := 160
 const MAX_RIPPLES := 96
 const BED_RIPPLE_HEIGHT := 0.04
 const WATER_SURFACE_Y := 4.5
+const SKIN_COLOR := Color(0.53, 0.53, 0.53)
 const MUSHROOM_BLINK_LIFE := 40
 const MUSHROOM_SCALE := 1.3
 
 var cols := 40
 var rows := 30
+## Optional shed-skin tint per owning player (versus mode); empty keeps gray.
+var skin_palette: Array[Color] = []
 var rng := RandomNumberGenerator.new()
 var floor_mesh: MeshInstance3D
 var water_mesh: MeshInstance3D
@@ -424,7 +427,7 @@ func sync_entities(
 ) -> void:
 	_sync_mushrooms(mushrooms)
 	while skin_nodes.size() < shed_skin.size():
-		var skin := _make_sphere(0.35, Color(0.53, 0.53, 0.53, 0.7))
+		var skin := _make_sphere(0.35, Color(SKIN_COLOR, 0.7))
 		ephemeral_node.add_child(skin)
 		skin_nodes.append(skin)
 	while skin_nodes.size() > shed_skin.size():
@@ -434,7 +437,11 @@ func sync_entities(
 		var node := skin_nodes[i]
 		node.position = Vector3(float(item["x"]), 0.1, float(item["y"]))
 		var material := node.material_override as StandardMaterial3D
-		material.albedo_color.a = minf(0.7, int(item["life"]) / 100.0)
+		var tint := SKIN_COLOR
+		var owner := int(item.get("owner", -1))
+		if owner >= 0 and owner < skin_palette.size():
+			tint = skin_palette[owner]
+		material.albedo_color = Color(tint, minf(0.7, int(item["life"]) / 100.0))
 
 	while gold_nodes.size() < gold_beans.size():
 		var gold := MeshInstance3D.new()

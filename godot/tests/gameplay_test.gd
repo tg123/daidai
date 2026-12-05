@@ -23,6 +23,8 @@ func _run() -> void:
 	game.set_process(false)
 	(game.audio as DaiDaiAudio).set_muted(true)
 	game.set_mode(DaiDaiGame.MODE_NORMAL)
+	# The headless window is 64x64; versus tests simulate a desktop screen.
+	game.screen_size_override = Vector2(1280, 720)
 	var snake := game.snake
 	var spawner := game.bean_spawner
 
@@ -571,6 +573,10 @@ func _run() -> void:
 	_test_multiple_pickups(game)
 	_test_sequence_pickup_edge_cases(game)
 	_test_rainbow_pickup_edge_cases(game)
+	_test_versus(game)
+	_test_versus_with_main_features(game)
+	_test_versus_input_devices(game)
+	_test_versus_gamepad_claims(game)
 
 	main.free()
 	packed_scene = null
@@ -1197,6 +1203,962 @@ func _test_multiple_pickups(game: DaiDaiGame) -> void:
 		game.score == 70 and game.beans_eaten == 2 and spawner.beans.size() == 4,
 		"a sweep never collects freshly spawned regular or gold-pickup replacements",
 	)
+	game.reset_game(false)
+
+
+func _clear_beans(game: DaiDaiGame) -> void:
+	while not game.bean_spawner.beans.is_empty():
+		game.bean_spawner.remove_at(0)
+
+
+func _place_worm(worm: DaiDaiSnake, cells: Array[Vector2], heading: Vector2) -> void:
+	worm.cells = cells
+	worm.previous_cells = cells.duplicate()
+	worm.direction = heading
+	worm.next_direction = heading
+	worm.sync_visuals()
+
+
+func _test_versus(game: DaiDaiGame) -> void:
+	game.reset_game(false)
+	var hi_before := game.hi_score
+	var tab := InputEventKey.new()
+	tab.keycode = KEY_TAB
+	tab.pressed = true
+	game._unhandled_input(tab)
+	_check(game.versus and game.players.size() == 2, "Tab switches to two-player versus")
+	var p1 := game.player_one
+	var p2 := game.player_two
+	# A developer's saved device choice must not change the default-binding checks below.
+	p1.input_device = DaiDaiPlayer.INPUT_WASD
+	p2.input_device = DaiDaiPlayer.INPUT_ARROWS
+	_check(p2.snake.visible and p2.snake.is_processing(), "second worm appears in versus")
+	_check(
+		not p2.snake.head_material.albedo_color.is_equal_approx(
+			p1.snake.head_material.albedo_color,
+		),
+		"versus worms use distinct colors",
+	)
+	_check(game.effects.skin_palette.size() == 2, "versus tints shed skin by owner")
+	var overlap := false
+	for cell in p2.snake.cells:
+		overlap = overlap or p1.snake.has_cell(cell)
+	_check(not overlap, "versus worms start apart")
+	_check(
+		game.hud.p2_score_label.visible
+		and game.hud.round_label.visible
+		and not game.hud.hi_label.visible
+		and game.hud.players_button.text == "2P",
+		"HUD shows both players and the round score in versus",
+	)
+	var m_key := InputEventKey.new()
+	m_key.keycode = KEY_M
+	m_key.pressed = true
+	var mode_before := game.mode
+	game._unhandled_input(m_key)
+	game.cycle_mode()
+	_check(
+		game.versus
+		and game.mode == mode_before
+		and not game.hud.mode_button.visible
+		and not game.hud.lives_label.visible,
+		"difficulty modes and lives are hidden and locked in versus",
+	)
+	_check(not game.spawn_mushroom(), "1UP mushrooms never spawn in versus")
+
+	Input.action_press("p1_up")
+	game._poll_direction()
+	Input.action_release("p1_up")
+	_check(not game.paused, "a player direction starts the versus round")
+	_check(
+		p1.snake.next_direction == Vector2.UP and p2.snake.next_direction == Vector2.LEFT,
+		"WASD steers only player one",
+	)
+	Input.action_press("p2_down")
+	game._poll_direction()
+	Input.action_release("p2_down")
+	_check(
+		p2.snake.next_direction == Vector2.DOWN and p1.snake.next_direction == Vector2.UP,
+		"arrow keys steer only player two",
+	)
+	game._unhandled_input(tab)
+	_check(game.versus, "mode cannot change during active play")
+
+	game.reset_game(true)
+	_clear_beans(game)
+	p1.score = 50
+	_place_worm(p1.snake, [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)], Vector2.RIGHT)
+	_place_worm(
+		p2.snake,
+		[Vector2(6, 8), Vector2(6, 7), Vector2(6, 6), Vector2(6, 5), Vector2(6, 4)],
+		Vector2.DOWN,
+	)
+	game._step_player(p1)
+	_check(not p1.alive and p2.alive, "hitting the opponent's body kills the mover")
+	_check(
+		game.game_over and not game.match_over and game.round_wins == [0, 1],
+		"the survivor takes the round",
+	)
+	# Narrow windows wrap overlay button labels at spaces, so compare the unwrapped text.
+	_check(
+		game.hud.restart_button.text.replace("\n", " ").contains(game.hud.translate("btn.nextRound")),
+		"next round button",
+	)
+	game.reset_game(true)
+	_check(
+		game.round_number == 2 and game.round_wins == [0, 1] and p1.score == 50,
+		"next round keeps round wins and match scores",
+	)
+	_check(p1.alive and p2.alive and not game.paused, "next round revives both worms")
+
+	_clear_beans(game)
+	_place_worm(p1.snake, [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)], Vector2.RIGHT)
+	_place_worm(p2.snake, [Vector2(5, 6), Vector2(4, 6), Vector2(3, 6)], Vector2.RIGHT)
+	game._step_player(p1)
+	game._step_player(p2)
+	_check(p1.alive and p2.alive and not game.game_over, "worms racing in adjacent lanes do not collide")
+	for first in [p1, p2]:
+		var second := p2 if first == p1 else p1
+		var order: Array[DaiDaiPlayer] = [first, second]
+		game.reset_game(true)
+		_clear_beans(game)
+		_place_worm(p1.snake, [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)], Vector2.RIGHT)
+		_place_worm(p2.snake, [Vector2(8, 5), Vector2(7, 5), Vector2(6, 5)], Vector2.RIGHT)
+		game._step_players(order)
+		_check(
+			p1.alive and p2.alive and not game.game_over,
+			"chasing the opponent's moving tail is safe regardless of step order",
+		)
+	_test_versus_timing(game)
+	game.reset_game(true)
+	game.round_wins = [0, 1]
+	game.round_number = 2
+
+	_clear_beans(game)
+	_place_worm(
+		p1.snake, [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5), Vector2(2, 5)], Vector2.RIGHT,
+	)
+	_place_worm(p2.snake, [Vector2(6, 5), Vector2(7, 5), Vector2(8, 5)], Vector2.LEFT)
+	game._step_player(p1)
+	_check(p1.alive and not p2.alive, "head-on collision is won by the longer worm")
+	_check(game.round_wins == [1, 1] and not game.match_over, "head-on winner takes the round")
+
+	game.reset_game(true)
+	_clear_beans(game)
+	_place_worm(p1.snake, [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)], Vector2.RIGHT)
+	_place_worm(p2.snake, [Vector2(6, 5), Vector2(7, 5), Vector2(8, 5)], Vector2.LEFT)
+	game._step_player(p1)
+	_check(not p1.alive and not p2.alive, "equal-length head-on collision kills both")
+	_check(game.round_wins == [1, 1] and not game.match_over, "a double knockout is a draw")
+
+	game.reset_game(true)
+	_clear_beans(game)
+	game.shed_skin = [{"x": 6, "y": 5, "life": 600, "owner": 1}]
+	_place_worm(p1.snake, [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)], Vector2.RIGHT)
+	game._step_player(p1)
+	_check(not p1.alive, "the opponent's shed skin kills")
+	_check(game.match_over and game.round_wins == [1, 2], "two round wins take the match")
+	_check(game.hud.message_label.text.contains("P2"), "match result names the winner")
+	_check(game.hi_score == hi_before, "versus does not touch the single-player high score")
+	_check(game.lives == DaiDaiGame.START_LIVES, "versus hits are lethal and do not spend lives")
+	game.reset_game(true)
+	_check(
+		game.round_wins == [0, 0] and game.round_number == 1 and p1.score == 0,
+		"restarting after the match starts a fresh match",
+	)
+
+	game.reset_game(false)
+	game.trigger_magic(0, 1.0, true, p2)
+	_check(
+		p2.boost_active and p2.speed_ms == 100.0 and not p1.boost_active and p1.speed_ms == 150.0,
+		"red boost only speeds up its caster",
+	)
+	p1.is_raining = true
+	var p2_score := p2.score
+	game._eat_bean({"x": 0, "y": 0, "color": 2}, 0, p2)
+	_check(p2.score - p2_score == 10, "the rain bonus only applies to its caster")
+
+	game.reset_game(false)
+	var long_cells: Array[Vector2] = []
+	for i in range(10):
+		long_cells.append(Vector2(20 - i, 10))
+	_place_worm(p2.snake, long_cells, Vector2.RIGHT)
+	game.trigger_magic(4, 1.0, true, p1)
+	_check(
+		p2.snake.cells.size() == 5 and p1.snake.cells.size() == DaiDaiRules.START_LENGTH,
+		"purple halves the opponent instead of the caster",
+	)
+
+	game.shed_skin = [
+		{"x": 1, "y": 1, "life": 600, "owner": 0},
+		{"x": 2, "y": 1, "life": 600, "owner": 0},
+		{"x": 3, "y": 1, "life": 600, "owner": 1},
+		{"x": 4, "y": 1, "life": 600, "owner": 1},
+		{"x": 5, "y": 1, "life": 600, "owner": 1},
+	]
+	game.trigger_magic(2, 1.0, true, p1)
+	_check(
+		game.shed_skin.size() == 2
+		and game.shed_skin.all(func(skin: Dictionary) -> bool: return int(skin["owner"]) == 0),
+		"green only turns the opponent's shed skin into beans",
+	)
+
+	game.reset_game(false)
+	game.set_paused(false)
+	_clear_beans(game)
+	game.shed_skin.clear()
+	_place_worm(p1.snake, [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)], Vector2.RIGHT)
+	var crossing: Array[Vector2] = []
+	for y in range(2, 9):
+		crossing.append(Vector2(8, y))
+	_place_worm(p2.snake, crossing, Vector2.UP)
+	game.trigger_magic(3, 1.0, true, p1)
+	for _i in range(12):
+		game._update_projectiles()
+	_check(
+		p2.snake.cells.size() == 3 and game.gold_beans.size() == 4,
+		"orange laser cuts the opponent and turns the severed body into gold",
+	)
+	_check(game.golden_projectiles.is_empty(), "a laser stops after cutting a worm")
+
+	game.reset_game(false)
+	var settings_path := "user://test_versus_records.cfg"
+	var absolute_path := ProjectSettings.globalize_path(settings_path)
+	var previous_path := game.settings_path
+	DirAccess.remove_absolute(absolute_path)
+	game.settings_path = settings_path
+	p1.score = 9999
+	game.set_paused(true)
+	game._unhandled_input(tab)
+	var records := ConfigFile.new()
+	var saved_record := 0
+	if records.load(settings_path) == OK:
+		saved_record = int(records.get_value("game", "hi_score", 0))
+	_check(
+		saved_record == 0 and game.hi_score < 9999,
+		"leaving versus does not save the match score as a single-player record",
+	)
+	game.settings_path = previous_path
+	DirAccess.remove_absolute(absolute_path)
+	_check(
+		not game.versus
+		and game.players.size() == 1
+		and not p2.snake.visible
+		and not game.hud.p2_score_label.visible
+		and game.hud.lives_label.visible
+		and game.hud.players_button.text == "1P",
+		"Tab returns to single-player",
+	)
+
+
+func _versus_crossing_after(game: DaiDaiGame, frames: Array[float]) -> Array:
+	game.reset_game(true)
+	_clear_beans(game)
+	_place_worm(
+		game.player_one.snake, [Vector2(3, 5), Vector2(2, 5), Vector2(1, 5)], Vector2.RIGHT,
+	)
+	_place_worm(
+		game.player_two.snake, [Vector2(5, 6), Vector2(5, 5), Vector2(5, 4)], Vector2.DOWN,
+	)
+	for frame in frames:
+		game._process(frame)
+	return [
+		game.player_one.alive, game.player_two.alive,
+		game.player_one.snake.cells.duplicate(), game.player_two.snake.cells.duplicate(),
+	]
+
+
+func _versus_laser_after(game: DaiDaiGame, frames: Array[float]) -> Array:
+	game.reset_game(true)
+	_clear_beans(game)
+	var p1 := game.player_one
+	var p2 := game.player_two
+	_place_worm(p1.snake, [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)], Vector2.RIGHT)
+	_place_worm(
+		p2.snake,
+		[Vector2(6, 2), Vector2(6, 3), Vector2(6, 4), Vector2(6, 5), Vector2(6, 6)],
+		Vector2.UP,
+	)
+	game.trigger_magic(3, 1.0, false, p1)
+	for frame in frames:
+		game._process(frame)
+	return [p1.alive, p2.alive, p1.snake.cells.duplicate(), p2.snake.cells.duplicate()]
+
+
+func _versus_boost_after(game: DaiDaiGame, frames: Array[float]) -> Array:
+	game.reset_game(true)
+	_clear_beans(game)
+	var p1 := game.player_one
+	var p2 := game.player_two
+	_place_worm(p1.snake, [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)], Vector2.RIGHT)
+	_place_worm(p2.snake, [Vector2(20, 15), Vector2(21, 15), Vector2(22, 15)], Vector2.LEFT)
+	game.trigger_magic(0, 1.0, false, p1)
+	game.game_clock_ms = 14900.0
+	# The second move after the boost ends eats a fifth red bean and boosts again.
+	p1.combo_color = 0
+	p1.combo_count = 4
+	game.bean_spawner.add_bean(Vector2(7, 5), 0, false)
+	for frame in frames:
+		game._process(frame)
+	return [
+		p1.snake.cells.duplicate(), p2.snake.cells.duplicate(),
+		p1.boost_active, p1.speed_ms, roundf(p1.boost_deadline_ms),
+	]
+
+
+func _test_versus_timing(game: DaiDaiGame) -> void:
+	var p1 := game.player_one
+	var p2 := game.player_two
+	var long_frame := _versus_crossing_after(game, [0.31])
+	var short_frames := _versus_crossing_after(game, [0.155, 0.155])
+	_check(
+		long_frame == short_frames and long_frame[0] and long_frame[1],
+		"one long frame resolves versus ticks like equivalent short frames",
+	)
+
+	var laser_long := _versus_laser_after(game, [0.15])
+	var sixtieths: Array[float] = []
+	for _i in range(9):
+		sixtieths.append(1.0 / 60.0)
+	var laser_short := _versus_laser_after(game, sixtieths)
+	_check(
+		laser_long == laser_short and laser_long[0] and laser_long[1],
+		"a laser cuts the opponent on the worms' timeline however frames split it",
+	)
+
+	var boost_long := _versus_boost_after(game, [0.31])
+	var boost_short := _versus_boost_after(game, [0.155, 0.155])
+	_check(
+		boost_long == boost_short
+		and (boost_long[0] as Array)[0] == Vector2(7, 5)
+		and boost_long[4] == 30150.0,
+		"boost expiry and new boost deadlines follow each versus tick's timestamp",
+	)
+
+	game.reset_game(true)
+	_clear_beans(game)
+	game.trigger_magic(0, 1.0, true, p1)
+	_place_worm(p1.snake, [Vector2(4, 5), Vector2(3, 5), Vector2(2, 5)], Vector2.RIGHT)
+	_place_worm(
+		p2.snake, [Vector2(5, 8), Vector2(5, 7), Vector2(5, 6), Vector2(5, 5)], Vector2.DOWN,
+	)
+	game._process(0.105)
+	_check(
+		not p1.alive and p2.alive,
+		"a boosted worm dies on a slower opponent's stationary tail",
+	)
+
+	for grows in [false, true]:
+		game.reset_game(true)
+		_clear_beans(game)
+		_place_worm(p1.snake, [Vector2(5, 7), Vector2(5, 6), Vector2(5, 5)], Vector2.DOWN)
+		_place_worm(p2.snake, [Vector2(6, 5), Vector2(7, 5), Vector2(8, 5)], Vector2.LEFT)
+		if grows:
+			p1.growth_pending = 1
+		game._game_update()
+		_check(
+			p2.alive != grows and p1.alive,
+			(
+				"a perpendicular hit on a growing tail kills" if grows
+				else "a perpendicular hit on a tail leaving that instant is safe"
+			),
+		)
+
+	game.reset_game(true)
+	_clear_beans(game)
+	_place_worm(p1.snake, [Vector2(5, 7), Vector2(5, 6), Vector2(5, 5)], Vector2.DOWN)
+	_place_worm(p2.snake, [Vector2(6, 5), Vector2(7, 5), Vector2(8, 5)], Vector2.LEFT)
+	game.bean_spawner.add_bean(Vector2(5, 8), 0, false)
+	game._game_update()
+	_check(not p2.alive and p1.alive, "a tail held by a bean eaten that instant stays solid")
+
+	game.reset_game(true)
+	_clear_beans(game)
+	_place_worm(p1.snake, [Vector2(5, 6), Vector2(5, 5), Vector2(5, 4)], Vector2.DOWN)
+	_place_worm(p2.snake, [Vector2(6, 5), Vector2(7, 5), Vector2(8, 5)], Vector2.LEFT)
+	game._game_update()
+	_check(
+		not p2.alive and p1.alive,
+		"a perpendicular hit on the segment that becomes the new tail kills",
+	)
+
+	game.reset_game(true)
+	_clear_beans(game)
+	_place_worm(p1.snake, [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)], Vector2.RIGHT)
+	_place_worm(p2.snake, [Vector2(6, 5), Vector2(6, 4), Vector2(6, 3)], Vector2.RIGHT)
+	game._game_update()
+	_check(not p1.alive and p2.alive, "entering the cell a moving head just left hits its neck")
+
+	for first in [p1, p2]:
+		var order: Array[DaiDaiPlayer] = [first, p2 if first == p1 else p1]
+		game.reset_game(true)
+		_clear_beans(game)
+		var top: Array[Vector2] = []
+		var bottom: Array[Vector2] = []
+		for i in range(10):
+			top.append(Vector2(14 - i, 5))
+			bottom.append(Vector2(5 + i, 15))
+		_place_worm(p1.snake, top, Vector2.RIGHT)
+		_place_worm(p2.snake, bottom, Vector2.LEFT)
+		for player in [p1, p2]:
+			player.combo_color = 4
+			player.combo_count = 4
+		game.bean_spawner.add_bean(Vector2(15, 5), 4, false)
+		game.bean_spawner.add_bean(Vector2(4, 15), 4, false)
+		game._step_players(order)
+		_check(
+			p1.snake.cells.size() == 5 and p2.snake.cells.size() == 5,
+			"simultaneous purple combos halve both worms regardless of mover order",
+		)
+
+	for first in [p1, p2]:
+		var order: Array[DaiDaiPlayer] = [first, p2 if first == p1 else p1]
+		game.reset_game(true)
+		_clear_beans(game)
+		_place_worm(p1.snake, [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)], Vector2.RIGHT)
+		_place_worm(p2.snake, [Vector2(20, 15), Vector2(21, 15), Vector2(22, 15)], Vector2.LEFT)
+		for color in [0, 1, 2, 3]:
+			game._eat_bean({"x": 0, "y": 0, "color": color}, 0, p1)
+		p1.growth_pending = 0
+		game.bean_spawner.add_bean(Vector2(6, 5), 4, false)
+		game.bean_spawner.add_bean(Vector2(19, 15), 0, false)
+		game._step_players(order)
+		_check(
+			p2.beans_eaten == 1 and p2.snake.cells.size() == 4,
+			"a simultaneous rainbow does not gild the bean the other mover eats",
+		)
+
+	var opponent_skin: Array[int] = []
+	for first in [p1, p2]:
+		var order: Array[DaiDaiPlayer] = [first, p2 if first == p1 else p1]
+		game.reset_game(true)
+		_clear_beans(game)
+		game.shed_length = 11
+		_place_worm(p1.snake, [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)], Vector2.RIGHT)
+		var p2_cells: Array[Vector2] = []
+		for i in range(9):
+			p2_cells.append(Vector2(11 + i, 15))
+		_place_worm(p2.snake, p2_cells, Vector2.LEFT)
+		p1.combo_color = 2
+		p1.combo_count = 4
+		game.bean_spawner.add_bean(Vector2(6, 5), 2, false)
+		game.bean_spawner.add_bean(Vector2(10, 15), 0, false)
+		game._step_players(order)
+		opponent_skin.append(
+			game.shed_skin.filter(func(skin: Dictionary) -> bool: return int(skin["owner"]) == 1).size(),
+		)
+	_check(
+		opponent_skin[0] == opponent_skin[1],
+		"a simultaneous green combo reclaims the same opponent skin regardless of mover order",
+	)
+	game.reset_game(true)
+
+	for first in [p1, p2]:
+		var order: Array[DaiDaiPlayer] = [first, p2 if first == p1 else p1]
+		game.reset_game(true)
+		_clear_beans(game)
+		_place_worm(p1.snake, [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)], Vector2.RIGHT)
+		_place_worm(p2.snake, [Vector2(6, 3), Vector2(6, 4), Vector2(6, 5)], Vector2.UP)
+		# P1 eats a bean on the cell P2's tail is leaving.
+		game.bean_spawner.add_bean(Vector2(6, 5), 2, false)
+		# Every replacement lands on P2's next cell whenever that cell is free.
+		var forced := [false]
+		game.bean_spawner.occupied_check = func(_cell: Vector2i) -> bool:
+			if not forced[0] and not game._is_occupied(Vector2(6, 2)):
+				forced[0] = true
+				game.bean_spawner.add_bean(Vector2(6, 2), 2, false)
+			return true
+		game._step_players(order)
+		game.bean_spawner.occupied_check = game._is_occupied
+		_check(
+			p1.alive and p2.alive
+			and p2.snake.cells == [Vector2(6, 2), Vector2(6, 3), Vector2(6, 4)]
+			and p2.growth_pending == 0,
+			"a replacement bean never lands on the other mover's path in the same tick",
+		)
+
+
+## Combo chains, pond creatures, daily challenge, achievements and the new
+## menu bindings from main, as they interact with versus.
+func _test_versus_with_main_features(game: DaiDaiGame) -> void:
+	game.reset_game(false)
+	var select := InputEventJoypadButton.new()
+	select.button_index = JOY_BUTTON_BACK
+	select.pressed = true
+	game._unhandled_input(select)
+	_check(game.versus, "gamepad Select switches to versus from the menu")
+	var p1 := game.player_one
+	var p2 := game.player_two
+	_check(game.achievements.suspended, "achievements are suspended during versus")
+
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = Vector2(100, 100)
+	game._unhandled_input(click)
+	_check(
+		not game.mouse_steering and game.paused,
+		"the mouse neither starts nor steers in versus while no player holds it",
+	)
+
+	for color in [0, 3, 0, 3]:
+		game._eat_bean({"x": 0, "y": 0, "color": color}, 0, p2)
+	game._refresh_ui()
+	_check(
+		p2.color_history == [0, 3, 0, 3] and p1.color_history.is_empty(),
+		"each player keeps their own color sequence",
+	)
+	_check(
+		game.hud.p2_sequence_label.visible
+		and game.hud.p2_sequence_label.text == DaiDaiHUD.sequence_text([0, 3, 0, 3])
+		and game.hud.sequence_label.text.is_empty(),
+		"HUD shows each player's color sequence",
+	)
+	game._eat_bean({"x": 0, "y": 0, "color": 0}, 0, p2)
+	_check(
+		p2.boost_active
+		and not p1.boost_active
+		and p2.color_history.is_empty()
+		and game.golden_projectiles.size() == 1
+		and int(game.golden_projectiles[0]["owner"]) == 1,
+		"a duet chain fires its magics for the player who ate it",
+	)
+
+	game.reset_game(false)
+	var long_cells: Array[Vector2] = []
+	for i in range(12):
+		long_cells.append(Vector2(20 - i, 10))
+	_place_worm(p1.snake, long_cells, Vector2.RIGHT)
+	var p2_score := p2.score
+	for color in [4, 4, 4, 2, 2]:
+		game._eat_bean({"x": 0, "y": 0, "color": color}, 0, p2)
+	_check(
+		p1.snake.cells.size() == 9
+		and p2.snake.cells.size() == DaiDaiRules.START_LENGTH
+		and p2.score - p2_score == 25 + DaiDaiRules.MIX_BONUS,
+		"a three-plus-two purple chain shrinks the opponent and scores for the caster",
+	)
+
+	game.reset_game(true)
+	_clear_beans(game)
+	for _i in range(5):
+		game._process(0.2)
+	_check(
+		is_zero_approx(game.creatures.clock) and game.creatures.creatures.is_empty(),
+		"pond creatures stay away during versus",
+	)
+
+	game.reset_game(false)
+	var meta := game.meta_ui
+	var l3 := InputEventJoypadButton.new()
+	l3.button_index = JOY_BUTTON_LEFT_STICK
+	l3.pressed = true
+	var r3 := InputEventJoypadButton.new()
+	r3.button_index = JOY_BUTTON_RIGHT_STICK
+	r3.pressed = true
+	var q_key := InputEventKey.new()
+	q_key.keycode = KEY_Q
+	q_key.pressed = true
+	var e_key := InputEventKey.new()
+	e_key.keycode = KEY_E
+	e_key.pressed = true
+	for state in ["start", "paused", "round over"]:
+		game.paused = true
+		game.has_started = state != "start"
+		game.game_over = state == "round over"
+		game._refresh_ui()
+		_check(
+			not meta.menu_row.visible,
+			"the versus %s screen hides the daily and achievements buttons" % state,
+		)
+		game._unhandled_input(l3)
+		for event in [l3, r3, q_key, e_key]:
+			meta._unhandled_input(event)
+			_check(
+				game.versus and game.daily == null and not meta.is_wall_open(),
+				"%s does nothing on the versus %s screen" % [event.as_text(), state],
+			)
+	game.reset_game(false)
+	game.set_daily_mode(true)
+	_check(
+		game.daily != null
+		and not game.versus
+		and game.players.size() == 1
+		and not p2.snake.visible
+		and not game.achievements.suspended,
+		"starting a daily run directly still returns to single-player",
+	)
+	_check(
+		meta.menu_row.visible and meta.daily_button.visible and meta.achievements_button.visible,
+		"single-player keeps the daily and achievements buttons",
+	)
+	meta._unhandled_input(q_key)
+	_check(game.daily == null and not game.versus, "Q still toggles the daily challenge in 1P")
+	game._unhandled_input(l3)
+	_check(game.daily != null, "L3 still toggles the daily challenge in 1P")
+	meta._unhandled_input(e_key)
+	_check(meta.is_wall_open(), "E still opens the achievements wall in 1P")
+	meta._unhandled_input(e_key)
+	meta._unhandled_input(r3)
+	_check(meta.is_wall_open(), "R3 still opens the achievements wall in 1P")
+	meta._unhandled_input(r3)
+	_check(not meta.is_wall_open(), "R3 closes the achievements wall")
+	game._unhandled_input(select)
+	_check(game.versus and game.daily == null, "switching to 2P leaves the daily challenge")
+
+	var b_button := InputEventJoypadButton.new()
+	b_button.button_index = JOY_BUTTON_B
+	b_button.pressed = true
+	game._unhandled_input(b_button)
+	_check(game.versus and game.has_started, "gamepad B still starts instead of switching modes")
+	game.set_paused(true)
+	game._unhandled_input(select)
+	_check(not game.versus, "gamepad Select switches back to single-player")
+	game.reset_game(false)
+
+
+func _joy_axis(device: int, axis: JoyAxis, value: float) -> void:
+	var motion := InputEventJoypadMotion.new()
+	motion.device = device
+	motion.axis = axis
+	motion.axis_value = value
+	Input.parse_input_event(motion)
+	Input.flush_buffered_events()
+
+
+func _test_versus_input_devices(game: DaiDaiGame) -> void:
+	var settings_path := "user://test_versus_inputs.cfg"
+	var absolute_path := ProjectSettings.globalize_path(settings_path)
+	var previous_path := game.settings_path
+	var previous_joypads := game.connected_joypads
+	DirAccess.remove_absolute(absolute_path)
+	game.settings_path = settings_path
+	game.connected_joypads = func() -> Array: return []
+	game.reset_game(false)
+	game.set_versus(true)
+	game.load_input_devices()
+	var p1 := game.player_one
+	var p2 := game.player_two
+	var hud := game.hud
+	_check(
+		p1.input_device == DaiDaiPlayer.INPUT_WASD and p2.input_device == DaiDaiPlayer.INPUT_ARROWS,
+		"without a saved choice P1 uses WASD and P2 the arrow keys",
+	)
+	_check(
+		hud.input_buttons[0].visible
+		and hud.input_buttons[1].visible
+		and hud.input_buttons[0].text.contains("F1")
+		and hud.input_buttons[0].text.contains("P1 ⌨️ WASD")
+		and hud.input_buttons[1].text.contains("F2")
+		and hud.input_buttons[1].text.contains("P2 ⌨️ ←↑↓→"),
+		"the versus start screen shows each player's device with its shortcut",
+	)
+
+	var f1 := InputEventKey.new()
+	f1.keycode = KEY_F1
+	f1.pressed = true
+	var f2 := InputEventKey.new()
+	f2.keycode = KEY_F2
+	f2.pressed = true
+	game._unhandled_input(f1)
+	_check(p1.input_device == DaiDaiPlayer.INPUT_PAD1, "F1 cycles P1 past the arrow keys P2 holds")
+	hud.input_buttons[1].pressed.emit()
+	_check(p2.input_device == DaiDaiPlayer.INPUT_PAD2, "the P2 button cycles past P1's gamepad")
+	game._unhandled_input(f2)
+	game._unhandled_input(f2)
+	_check(
+		p2.input_device == DaiDaiPlayer.INPUT_WASD,
+		"cycling wraps around and never lands on the other player's device",
+	)
+	game._unhandled_input(f1)
+	game._unhandled_input(f1)
+	_check(p1.input_device == DaiDaiPlayer.INPUT_MOUSE, "P1 can pick the mouse")
+	game._unhandled_input(f2)
+	_check(p2.input_device == DaiDaiPlayer.INPUT_ARROWS, "P2 can pick the arrow keys")
+	game._unhandled_input(f1)
+	_check(
+		p1.input_device == DaiDaiPlayer.INPUT_WASD,
+		"cycling from the mouse wraps to WASD while P2 holds the arrows",
+	)
+	game.cycle_input_device(0)
+	_check(
+		hud.input_buttons[0].text.contains("🎮 1 ⚠")
+		and hud.input_buttons[0].tooltip_text.contains("⚠")
+		and hud.message_label.text.contains("🎮 1 ⚠")
+		and hud.message_label.text.contains("⌨️ ←↑↓→"),
+		"a gamepad that is not connected is flagged on its button and in the start prompt",
+	)
+
+	var saved := ConfigFile.new()
+	saved.load(settings_path)
+	_check(
+		str(saved.get_value("versus", "p1_input", "")) == DaiDaiPlayer.INPUT_PAD1
+		and str(saved.get_value("versus", "p2_input", "")) == DaiDaiPlayer.INPUT_ARROWS,
+		"each player's device choice is saved",
+	)
+	p1.input_device = DaiDaiPlayer.INPUT_WASD
+	game.load_input_devices()
+	_check(
+		p1.input_device == DaiDaiPlayer.INPUT_PAD1 and p2.input_device == DaiDaiPlayer.INPUT_ARROWS,
+		"saved device choices reload",
+	)
+	saved.set_value("versus", "p1_input", "joystick9")
+	saved.set_value("versus", "p2_input", DaiDaiPlayer.INPUT_WASD)
+	saved.save(settings_path)
+	game.load_input_devices()
+	_check(
+		p1.input_device == DaiDaiPlayer.INPUT_ARROWS and p2.input_device == DaiDaiPlayer.INPUT_WASD,
+		"an unknown saved device falls back without taking the other player's device",
+	)
+	saved.set_value("versus", "p1_input", DaiDaiPlayer.INPUT_MOUSE)
+	saved.set_value("versus", "p2_input", DaiDaiPlayer.INPUT_MOUSE)
+	saved.save(settings_path)
+	game.load_input_devices()
+	_check(
+		p1.input_device == DaiDaiPlayer.INPUT_MOUSE and p2.input_device == DaiDaiPlayer.INPUT_ARROWS,
+		"a device saved for both players goes to P1 only",
+	)
+
+	# Gamepad routing: pads 5 and 6 are connected; P1 picks the second one.
+	game.connected_joypads = func() -> Array: return [5, 6]
+	p1.input_device = DaiDaiPlayer.INPUT_PAD2
+	p2.input_device = DaiDaiPlayer.INPUT_WASD
+	game.reset_game(false)
+	_check(
+		not hud.input_buttons[0].text.contains("⚠"),
+		"a connected gamepad is not flagged",
+	)
+	_joy_axis(5, JOY_AXIS_LEFT_X, 1.0)
+	game._poll_direction()
+	_joy_axis(5, JOY_AXIS_LEFT_X, 0.0)
+	Input.action_press("p2_up")
+	game._poll_direction()
+	Input.action_release("p2_up")
+	var arrow := InputEventKey.new()
+	arrow.keycode = KEY_UP
+	arrow.pressed = true
+	game._unhandled_input(arrow)
+	_check(
+		game.paused
+		and p1.snake.next_direction == Vector2.RIGHT
+		and p2.snake.next_direction == Vector2.LEFT,
+		"unassigned gamepads and keys neither start nor steer a versus round",
+	)
+	_joy_axis(6, JOY_AXIS_LEFT_Y, -1.0)
+	game._poll_direction()
+	_joy_axis(6, JOY_AXIS_LEFT_Y, 0.0)
+	_check(
+		not game.paused
+		and p1.snake.next_direction == Vector2.UP
+		and p2.snake.next_direction == Vector2.LEFT,
+		"P1's chosen gamepad starts the round and steers only P1",
+	)
+	Input.action_press("p1_down")
+	game._poll_direction()
+	Input.action_release("p1_down")
+	_check(
+		p2.snake.next_direction == Vector2.DOWN and p1.snake.next_direction == Vector2.UP,
+		"WASD steers P2 once P2 picks it",
+	)
+	game.set_paused(true)
+	game.cycle_input_device(0)
+	game.set_paused(false)
+	_check(
+		p1.input_device == DaiDaiPlayer.INPUT_MOUSE
+		and not hud.input_buttons[0].visible
+		and not hud.input_buttons[1].visible,
+		"the pause screen cycles devices and active play hides the pickers",
+	)
+	game._unhandled_input(f1)
+	_check(p1.input_device == DaiDaiPlayer.INPUT_MOUSE, "F1 does nothing during active play")
+	game._kill_players([p2])
+	_check(
+		hud.input_buttons[0].visible and hud.input_buttons[1].visible,
+		"the round-over screen shows the pickers",
+	)
+
+	# Mouse routing: only the player holding the mouse follows a held click.
+	var camera := game.get_node("Camera3D") as Camera3D
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	for mouse_index in [1, 0]:
+		var mouse_player := game.players[mouse_index]
+		var other := game.players[1 - mouse_index]
+		mouse_player.input_device = DaiDaiPlayer.INPUT_MOUSE
+		other.input_device = DaiDaiPlayer.INPUT_ARROWS
+		game.reset_game(false)
+		var other_heading := other.snake.direction
+		var head := mouse_player.snake.head_node.global_position
+		click.position = camera.unproject_position(head + Vector3(0, 0, 8))
+		game._unhandled_input(click)
+		_check(
+			not game.paused
+			and game.mouse_steering
+			and mouse_player.snake.next_direction.is_equal_approx(Vector2.DOWN)
+			and other.snake.next_direction == other_heading,
+			"%s's mouse starts the round and steers only %s" % [
+				mouse_player.display_name(), mouse_player.display_name(),
+			],
+		)
+		Input.action_press("p2_up")
+		game._poll_direction()
+		Input.action_release("p2_up")
+		_check(
+			other.snake.next_direction == Vector2.UP
+			and mouse_player.snake.next_direction.is_equal_approx(Vector2.DOWN),
+			"keys steer the other player while %s holds the mouse" % mouse_player.display_name(),
+		)
+		click.pressed = false
+		game._input(click)
+		click.pressed = true
+	p1.input_device = DaiDaiPlayer.INPUT_WASD
+	p2.input_device = DaiDaiPlayer.INPUT_ARROWS
+	game.reset_game(false)
+	game._unhandled_input(click)
+	_check(
+		game.paused and not game.mouse_steering,
+		"a click neither starts nor steers when no player holds the mouse",
+	)
+
+	game.set_versus(false)
+	_check(
+		not hud.input_buttons[0].visible and not hud.input_buttons[1].visible,
+		"single-player hides the versus input pickers",
+	)
+	game._unhandled_input(f1)
+	_check(p1.input_device == DaiDaiPlayer.INPUT_WASD, "F1 does nothing in single-player")
+	game.connected_joypads = previous_joypads
+	game.settings_path = previous_path
+	DirAccess.remove_absolute(absolute_path)
+	game.reset_game(false)
+
+
+func _joy_button(device: int, button: JoyButton) -> InputEventJoypadButton:
+	var event := InputEventJoypadButton.new()
+	event.device = device
+	event.button_index = button
+	event.pressed = true
+	return event
+
+
+## Controller-only players: Select enters versus and LB on each pad claims it.
+func _test_versus_gamepad_claims(game: DaiDaiGame) -> void:
+	var settings_path := "user://test_versus_pad_claims.cfg"
+	var absolute_path := ProjectSettings.globalize_path(settings_path)
+	var previous_path := game.settings_path
+	var previous_joypads := game.connected_joypads
+	DirAccess.remove_absolute(absolute_path)
+	game.settings_path = settings_path
+	game.connected_joypads = func() -> Array: return [5, 6]
+	game.set_versus(false)
+	game.reset_game(false)
+	var hud := game.hud
+	var lb_a := _joy_button(5, JOY_BUTTON_LEFT_SHOULDER)
+	var lb_b := _joy_button(6, JOY_BUTTON_LEFT_SHOULDER)
+	var mode_before := game.mode
+	game._unhandled_input(lb_a)
+	_check(game.mode != mode_before, "single-player LB still cycles the difficulty")
+	game.set_mode(mode_before)
+
+	game._unhandled_input(_joy_button(5, JOY_BUTTON_BACK))
+	game.load_input_devices()
+	var p1 := game.player_one
+	var p2 := game.player_two
+	_check(
+		game.versus
+		and p1.input_device == DaiDaiPlayer.INPUT_WASD
+		and p2.input_device == DaiDaiPlayer.INPUT_ARROWS,
+		"a gamepad's Select enters versus with the default keyboard devices",
+	)
+	var hint := hud._claim_pad_hint()
+	_check(
+		hud.instructions.text.contains(hint)
+		and hud.input_buttons[0].tooltip_text.contains(hint)
+		and hud.input_buttons[1].tooltip_text.contains(hint),
+		"the versus menu shows how to claim a gamepad",
+	)
+	game._unhandled_input(lb_a)
+	_check(
+		p1.input_device == DaiDaiPlayer.INPUT_PAD1 and p2.input_device == DaiDaiPlayer.INPUT_ARROWS,
+		"the first gamepad to press LB goes to P1",
+	)
+	game._unhandled_input(lb_b)
+	_check(
+		p1.input_device == DaiDaiPlayer.INPUT_PAD1 and p2.input_device == DaiDaiPlayer.INPUT_PAD2,
+		"the second gamepad to press LB goes to P2",
+	)
+	_check(game.mode == mode_before, "LB does not change the difficulty in versus")
+	var saved := ConfigFile.new()
+	saved.load(settings_path)
+	_check(
+		str(saved.get_value("versus", "p1_input", "")) == DaiDaiPlayer.INPUT_PAD1
+		and str(saved.get_value("versus", "p2_input", "")) == DaiDaiPlayer.INPUT_PAD2,
+		"claimed gamepads are saved",
+	)
+
+	game.reset_game(false)
+	_joy_axis(6, JOY_AXIS_LEFT_Y, -1.0)
+	game._poll_direction()
+	_joy_axis(6, JOY_AXIS_LEFT_Y, 0.0)
+	_check(
+		not game.paused
+		and p2.snake.next_direction == Vector2.UP
+		and p1.snake.next_direction == Vector2.RIGHT,
+		"the second gamepad starts the round and steers only P2",
+	)
+	_joy_axis(5, JOY_AXIS_LEFT_Y, 1.0)
+	game._poll_direction()
+	_joy_axis(5, JOY_AXIS_LEFT_Y, 0.0)
+	_check(
+		p1.snake.next_direction == Vector2.DOWN and p2.snake.next_direction == Vector2.UP,
+		"the first gamepad steers only P1",
+	)
+	game._unhandled_input(lb_a)
+	_check(p1.input_device == DaiDaiPlayer.INPUT_PAD1, "LB does nothing during active play")
+
+	game.set_paused(true)
+	game._unhandled_input(lb_a)
+	_check(
+		p1.input_device == DaiDaiPlayer.INPUT_PAD2 and p2.input_device == DaiDaiPlayer.INPUT_PAD1,
+		"LB on a claimed gamepad hands it to the other player, swapping devices",
+	)
+	saved.load(settings_path)
+	_check(
+		str(saved.get_value("versus", "p1_input", "")) == DaiDaiPlayer.INPUT_PAD2
+		and str(saved.get_value("versus", "p2_input", "")) == DaiDaiPlayer.INPUT_PAD1,
+		"swapped gamepads are saved",
+	)
+	game.load_input_devices()
+	_check(
+		p1.input_device == DaiDaiPlayer.INPUT_PAD2 and p2.input_device == DaiDaiPlayer.INPUT_PAD1,
+		"claimed gamepads reload",
+	)
+
+	# One gamepad and the keyboard.
+	game.connected_joypads = func() -> Array: return [5]
+	p1.input_device = DaiDaiPlayer.INPUT_WASD
+	p2.input_device = DaiDaiPlayer.INPUT_ARROWS
+	game._unhandled_input(_joy_button(9, JOY_BUTTON_LEFT_SHOULDER))
+	_check(
+		p1.input_device == DaiDaiPlayer.INPUT_WASD and p2.input_device == DaiDaiPlayer.INPUT_ARROWS,
+		"LB from an unknown gamepad changes nothing",
+	)
+	game._unhandled_input(lb_a)
+	_check(
+		p1.input_device == DaiDaiPlayer.INPUT_PAD1 and p2.input_device == DaiDaiPlayer.INPUT_ARROWS,
+		"a lone gamepad goes to P1 beside P2's keyboard",
+	)
+	game._unhandled_input(lb_a)
+	_check(
+		p1.input_device == DaiDaiPlayer.INPUT_ARROWS and p2.input_device == DaiDaiPlayer.INPUT_PAD1,
+		"pressing LB again hands the lone gamepad to P2",
+	)
+
+	game.set_versus(false)
+	game.connected_joypads = previous_joypads
+	game.settings_path = previous_path
+	DirAccess.remove_absolute(absolute_path)
 	game.reset_game(false)
 
 
