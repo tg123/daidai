@@ -73,6 +73,8 @@ var rain_generation := 0
 var rain_waves_remaining := 0
 var shed_skin: Array[Dictionary] = []
 var gold_beans: Array[Dictionary] = []
+# Beans swept up by the current move but not yet eaten; a rainbow turns them gold too.
+var sweep_pending: Array[Dictionary] = []
 var mushrooms: Array[Dictionary] = []
 var golden_projectiles: Array[Dictionary] = []
 var touch_start := Vector2.ZERO
@@ -316,11 +318,11 @@ func _game_update() -> void:
 	snake.cells.push_front(head)
 	effects.spawn_ripple(snake.cell_to_world(head))
 
-	var consumed_beans := bean_spawner.consume_along(previous_head, head)
-	for bean in consumed_beans:
+	sweep_pending = bean_spawner.consume_along(previous_head, head)
+	while not sweep_pending.is_empty():
+		var bean: Dictionary = sweep_pending.pop_front()
 		snake.eaten_colors.push_front(int(bean["color"]))
-		score += creatures.claim_bean_bonus(bean)
-		_eat_bean(bean)
+		_eat_bean(bean, creatures.claim_bean_bonus(bean))
 		bean_spawner.spawn_bean()
 
 	for gold_index in range(gold_beans.size() - 1, -1, -1):
@@ -369,12 +371,13 @@ func _game_update() -> void:
 	_refresh_ui()
 
 
-func _eat_bean(bean: Dictionary) -> void:
+## bonus is extra score earned by this bean (e.g. a dragonfly perched on it).
+func _eat_bean(bean: Dictionary, bonus: int = 0) -> void:
 	var color_index := int(bean["color"])
 	beans_eaten += 1
 	var points := DaiDaiRules.eat_score(
 		is_raining, boost_multiplier if boost_active else 1, god_mode,
-	)
+	) + bonus
 	score += points
 	growth_pending += 1
 	_play_audio("eat")
@@ -541,8 +544,11 @@ func _clear_combo_progress() -> void:
 
 func _turn_beans_gold(duration_ms: float) -> void:
 	var expires_ms := game_clock_ms + duration_ms
+	var converted := sweep_pending.duplicate()
+	sweep_pending.clear()
 	for i in range(bean_spawner.beans.size() - 1, -1, -1):
-		var bean := bean_spawner.remove_at(i)
+		converted.append(bean_spawner.remove_at(i))
+	for bean in converted:
 		gold_beans.append(
 			{
 				"x": bean["x"],
@@ -824,12 +830,14 @@ func _try_debug_cheat(keycode: Key, shift: bool = false) -> bool:
 		return false
 	if shift:
 		match keycode:
-			KEY_7:
-				trigger_sequence_combo({"kind": "rainbow", "colors": []}, 0, false)
-			KEY_8:
-				trigger_sequence_combo({"kind": "duet", "colors": [0, 1]}, 0, false)
-			KEY_9:
-				trigger_sequence_combo({"kind": "mix", "colors": [0, 4]}, 0, false)
+			KEY_1:
+				creatures.spawn_fish()
+			KEY_2:
+				creatures.spawn_dragonfly()
+			KEY_3:
+				creatures.spawn_frog()
+			KEY_4:
+				creatures.spawn_turtle()
 			_:
 				return false
 		return true
@@ -853,13 +861,11 @@ func _try_debug_cheat(keycode: Key, shift: bool = false) -> bool:
 			growth_pending += 1
 			_show_effect(_t("fx.lenPlus"))
 		KEY_7:
-			creatures.spawn_fish()
+			trigger_sequence_combo({"kind": "rainbow", "colors": []}, 0, false)
 		KEY_8:
-			creatures.spawn_dragonfly()
+			trigger_sequence_combo({"kind": "duet", "colors": [0, 1]}, 0, false)
 		KEY_9:
-			creatures.spawn_frog()
-		KEY_0:
-			creatures.spawn_turtle()
+			trigger_sequence_combo({"kind": "mix", "colors": [0, 4]}, 0, false)
 		_:
 			return false
 	return true

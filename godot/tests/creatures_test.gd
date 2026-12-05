@@ -416,14 +416,14 @@ func _test_debug_keys(game: DaiDaiGame) -> void:
 	_add_bean(game, Vector2(8, 20))
 	_add_bean(game, Vector2(4, 40))
 	var keys := {
-		KEY_7: DaiDaiPondCreatures.Kind.FISH,
-		KEY_8: DaiDaiPondCreatures.Kind.DRAGONFLY,
-		KEY_9: DaiDaiPondCreatures.Kind.FROG,
-		KEY_0: DaiDaiPondCreatures.Kind.TURTLE,
+		KEY_1: DaiDaiPondCreatures.Kind.FISH,
+		KEY_2: DaiDaiPondCreatures.Kind.DRAGONFLY,
+		KEY_3: DaiDaiPondCreatures.Kind.FROG,
+		KEY_4: DaiDaiPondCreatures.Kind.TURTLE,
 	}
 	for key in keys:
-		_check(game._try_debug_cheat(key), "debug key %d is handled" % key)
-		_check(creatures.count(keys[key]) == 1, "debug key %d summons its creature" % key)
+		_check(game._try_debug_cheat(key, true), "shift+debug key %d is handled" % key)
+		_check(creatures.count(keys[key]) == 1, "shift+debug key %d summons its creature" % key)
 
 
 func _test_translations() -> void:

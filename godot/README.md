@@ -63,7 +63,7 @@ Controls are consistent across targets:
 
 All headings use the same movement speed. Releasing direction input keeps the current heading. Direct reversals and backward turns into the segment immediately behind the head are ignored, preserving the last valid heading or pending turn. Other body and shed-skin collisions still end the game. Movement, body following, pickups, and collisions use floating-point positions with wraparound at the pond edges.
 
-Debug builds also expose direct effect testing: `1`–`5` trigger the five color powers, `6` adds one growth unit, and `7`/`8`/`9`/`0` summon a fish, dragonfly, frog, or turtle; `Shift`+`7`/`8`/`9` fire a rainbow, red-blue duet, or red-purple three-plus-two sequence combo without recording a recipe discovery. Release exports disable these shortcuts.
+Debug builds also expose direct effect testing: `1`–`5` trigger the five color powers, `6` adds one growth unit, `7`/`8`/`9` fire a rainbow, red-blue duet, or red-purple three-plus-two sequence combo without recording a recipe discovery, and `Shift`+`1`/`2`/`3`/`4` summon a fish, dragonfly, frog, or turtle. Release exports disable these shortcuts.
 
 ## Browser export
 

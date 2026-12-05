@@ -536,10 +536,17 @@ func _run() -> void:
 		_check(not game._try_debug_cheat(KEY_MINUS), "unmapped debug keys pass through")
 		game.reset_game(false)
 		var creatures_before := game.creatures.creatures.size()
-		_check(game._try_debug_cheat(KEY_8, true), "shift+8 debug key is accepted")
+		_check(game._try_debug_cheat(KEY_8), "debug key 8 is accepted")
 		_check(
 			game.boost_active and game.creatures.creatures.size() == creatures_before,
-			"shift+8 fires the duet instead of summoning a dragonfly",
+			"debug key 8 fires the duet without summoning a creature",
+		)
+		game.reset_game(false)
+		_check(game._try_debug_cheat(KEY_1, true), "shift+1 debug key is accepted")
+		_check(
+			not game.boost_active
+			and game.creatures.count(DaiDaiPondCreatures.Kind.FISH) == 1,
+			"shift+1 summons a fish instead of red magic",
 		)
 		game.reset_game(false)
 		_check(game._try_debug_cheat(KEY_3), "debug key 3 is accepted")
@@ -552,6 +559,7 @@ func _run() -> void:
 	await _test_mouse_movement(game)
 	_test_multiple_pickups(game)
 	_test_sequence_pickup_edge_cases(game)
+	_test_rainbow_pickup_edge_cases(game)
 
 	main.free()
 	packed_scene = null
@@ -1057,6 +1065,56 @@ func _test_sequence_pickup_edge_cases(game: DaiDaiGame) -> void:
 		and Vector2(spawner.beans[0]["x"], spawner.beans[0]["y"]).is_equal_approx(restored)
 		and int(spawner.beans[0]["color"]) == 1,
 		"rainbow gold beans near the snake revert in place with their color",
+	)
+	game.reset_game(false)
+
+
+func _test_rainbow_pickup_edge_cases(game: DaiDaiGame) -> void:
+	var spawner := game.bean_spawner
+	var creatures := game.creatures
+
+	_prepare_multiple_pickups(game)
+	creatures.auto_spawn = false
+	for color_index in [4, 3, 2, 1]:
+		game._eat_bean({"x": 0, "y": 0, "color": color_index})
+	spawner.add_bean(Vector2(5.5, 5.5), 0, false)
+	var perched := spawner.beans[spawner.beans.size() - 1]
+	_check(creatures.spawn_dragonfly(perched), "a dragonfly can target the rainbow bean")
+	for _i in range(40):
+		creatures.advance(0.05)
+	game._game_update()
+	var bonus := DaiDaiPondCreatures.DRAGONFLY_BONUS
+	_check(
+		game.score == 2 * (25 + bonus),
+		"rainbow doubles a dragonfly bonus earned by one of its beans",
+	)
+
+	_prepare_multiple_pickups(game)
+	creatures.auto_spawn = false
+	for color_index in [4, 3, 2, 1]:
+		game._eat_bean({"x": 0, "y": 0, "color": color_index})
+	# The nearer bean completes the rainbow; the farther one is in the same sweep.
+	spawner.add_bean(Vector2(5.5, 5.4), 2, false)
+	spawner.add_bean(Vector2(5.5, 5.0), 0, false)
+	spawner.add_bean(Vector2(9, 9), 3, false)
+	var growth_before := game.growth_pending
+	game._game_update()
+	_check(
+		game.score == 20 + 5 + 25 + 30,
+		"a bean swept after a rainbow is collected as gold",
+	)
+	_check(
+		game.beans_eaten == 5
+		and game.color_history.is_empty()
+		and game.snake.eaten_colors == [0]
+		and game.growth_pending == growth_before,
+		"a bean swept after a rainbow is not eaten as a regular bean",
+	)
+	_check(
+		game.gold_beans.size() == 1
+		and Vector2(game.gold_beans[0]["x"], game.gold_beans[0]["y"]) == Vector2(9, 9)
+		and spawner.beans.size() == 2,
+		"a mid-sweep rainbow keeps bean counts consistent",
 	)
 	game.reset_game(false)
 
