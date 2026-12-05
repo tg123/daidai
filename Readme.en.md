@@ -93,6 +93,8 @@ Press **📅 Daily Challenge** (keyboard Q / gamepad L3) on the start or game-ov
 | 🍂 Falling leaves | 8 leaves start on top of beans and another falls every so often (up to 12); hidden beans can still be eaten, swimming past pushes a leaf aside, and rising bubbles give hidden beans away |
 | ❄️ Frozen pond | The pond is iced over and turning has inertia: at most 30° per step, so sharp turns slide around in an arc (instant reversal is still blocked) |
 
+The 🌙 / 🍂 / ❄️ season rules join the draw from 2026-12-08; earlier dates keep the rule they always had, so stored daily bests stay comparable.
+
 Your best score per day and your consecutive-day streak are tracked locally (no online leaderboard). Game over produces a copyable share line such as `DaiDai Worm 12/04 daily: 380 pts 🔴🔴🟠🟢` (the emoji are the magics and mixed-color chains you triggered, in order: 🌈 rainbow / 🎶 duet / 🎲 three-plus-two); **📋 Copy result** (keyboard C / gamepad RT) puts it on the clipboard. Press **🐛 Classic** to return to the normal game.
 
 ### 🏆 Achievements
