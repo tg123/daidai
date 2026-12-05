@@ -23,6 +23,7 @@ The Xbox edition on Microsoft Store is now a native Godot build, not a PWA or We
 ## How to Play
 
 - Arrow keys / WASD — Move the worm (hold two direction keys at once to move diagonally)
+- Mouse — Hold the left button to start and steer toward the cursor; release to keep the current heading
 - Space — Pause
 - Enter — Restart
 - Mobile: swipe to steer freely through 360°; pause is always available, with mute and language controls shown while paused
@@ -41,6 +42,28 @@ Eating 5 beans of the same color in a row triggers a magic effect:
 | 🔵 Blue   | Rain       | Sudden downpour; +10 per bean          |
 | 🟣 Purple | Shrink     | Length halved                          |
 
+Beyond five of a kind, the **order of colors** you eat forms mixed-color chain recipes (only the last 5 beans count; the info bar shows this color sequence live):
+
+| Recipe           | Pattern (last 5 beans)               | Effect                                                    |
+| ---------------- | ------------------------------------ | --------------------------------------------------------- |
+| 🌈 Rainbow       | One of each color, any order         | Every bean turns gold for 10s (uneaten ones revert afterwards); the 5 beans' score is doubled |
+| 🎶 Duet          | A B A B A alternating two colors     | Both A's and B's magic at half strength (7.5s boost, half rain, half laser range, 3 skins, shrink by 1/4) |
+| 🎲 Three + Two   | A A A B B                            | A's magic at half strength, +20 bonus                     |
+
+Any chain (same-color or mixed) clears the color history and same-color counter, so each bean counts toward at most one chain and nothing double-triggers.
+While paused, open the **Recipe Book** with the 📖 button (keyboard R / gamepad RB): same-color magic is always listed, while mixed recipes unlock only once you discover them (31 variants in total, saved locally).
+
+A few neighbours share the pond. Most are harmless and just keep things lively:
+
+| Creature      | Behavior                                                                                          |
+| ------------- | ------------------------------------------------------------------------------------------------- |
+| 🐟 Fish       | Swims past and bumps beans somewhere else                                                         |
+| 🪰 Dragonfly  | Perches on a bean; eat that bean while it is there for +20 bonus                                  |
+| 🐸 Frog       | Pops out of the water and snatches a bean with its tongue; get close to scare it away             |
+| 🐢 Turtle     | An orange warning ring marks where it will enter, then it slowly crosses the pond; bumping it is fatal |
+
+A turtle stops and waits when the worm blocks its way, so it never walks into you.
+
 ### 📅 Daily Challenge
 
 Press **📅 Daily Challenge** (keyboard Q / gamepad L3) on the start or game-over screen. The run is seeded with your local date (e.g. `20261204`), so everyone gets the same starting bean layout and sky-drop timings that day, plus one rule modifier picked from the date. To keep scores comparable, daily runs always have 1 life and no 1UP mushrooms, whatever mode is selected:
@@ -53,11 +76,11 @@ Press **📅 Daily Challenge** (keyboard Q / gamepad L3) on the start or game-ov
 | 🐍 Fast molt | Molt every 10 beans |
 | 🚫🟣 No purple | No purple beans — no halving to save yourself |
 
-Your best score per day and your consecutive-day streak are tracked locally (no online leaderboard). Game over produces a copyable share line such as `DaiDai Worm 12/04 daily: 380 pts 🔴🔴🟠🟢` (the emoji are the magics you triggered, in order); **📋 Copy result** (keyboard C / gamepad R3) puts it on the clipboard. Press **🐛 Classic** to return to the normal game.
+Your best score per day and your consecutive-day streak are tracked locally (no online leaderboard). Game over produces a copyable share line such as `DaiDai Worm 12/04 daily: 380 pts 🔴🔴🟠🟢` (the emoji are the magics you triggered, in order); **📋 Copy result** (keyboard C / gamepad RT) puts it on the clipboard. Press **🐛 Classic** to return to the normal game.
 
 ### 🏆 Achievements
 
-20 local achievements cover onboarding (first molt, first magic), skill (stack red to ×8, convert 10+ objects with one laser, turn 5 skins back into beans with one green magic, halve with purple while your heart is racing, eat a sky-dropped bean within 1s of landing, score 200 without any magic, …) and collection (trigger all five magics, eat 1000 beans in total, a 7-day daily streak), plus one secret. A toast pops up on unlock, and **🏆 Achievements** (keyboard E / gamepad RB) on the start/pause/game-over screen opens the achievements wall with progress. IDs are stable strings so they can later map onto Google Play Games / Xbox / Microsoft Store achievements. Achievements are suspended while the god-mode cheat is active, and score/length/survival goals do not count in Daidai Mode (unlimited lives).
+20 local achievements cover onboarding (first molt, first magic), skill (stack red to ×8, convert 10+ objects with one laser, turn 5 skins back into beans with one green magic, halve with purple while your heart is racing, eat a sky-dropped bean within 1s of landing, score 200 without any magic, …) and collection (trigger all five magics, eat 1000 beans in total, a 7-day daily streak), plus one secret. A toast pops up on unlock, and **🏆 Achievements** (keyboard E / gamepad R3) on the start/pause/game-over screen opens the achievements wall with progress. IDs are stable strings so they can later map onto Google Play Games / Xbox / Microsoft Store achievements. Achievements are suspended while the god-mode cheat is active, and score/length/survival goals do not count in Daidai Mode (unlimited lives).
 
 Daily records and achievement progress are stored next to the high score in `user://settings.cfg`.
 
@@ -71,10 +94,12 @@ The remake keeps the core 1999 gameplay intact, with some extensions and modern 
 - **🟢 Green vitality** — Old shed skins turn back into edible beans (with a new random color), so old skins don't just clutter the field.
 - **🔵 Blue rain** — Screen enters a heavy-rain mode; all beans grant +10 bonus during it.
 - **🟣 Purple shrink** — Length is halved (rounded up); use it to save yourself.
+- **🌈 Mixed-color chains + recipe book** — The original only had five-of-a-kind combos. This version adds color-order recipes (Rainbow / Duet / Three + Two) that reward planning a route, and a recipe book in the pause menu that records the ones you've discovered.
 - **🌧️ Rain of beans** — Replaces the original "delete a random bean every 60s" rule. Starting 60–120s in, 0–3 beans drop from the sky at random times (at most once every 60s), complete with splash ripples.
 - **🐍 Molting** — Every 20 beans you molt; shed skin stays on the map permanently and kills you on contact (same as the original). The orange holy light/laser can convert shed into gold beans, and the green vitality magic can convert up to 5 random shed segments back into normal beans (both match the original).
+- **🐸 Pond creatures** — New fish, dragonflies, frogs, and turtles visit at random intervals of play time (they freeze while paused). Fish move beans, frogs steal them, and dragonfly beans pay a bonus; only turtles are lethal, and their entry is always telegraphed.
 - **🎵 Audio / music** — Fully rebuilt with Godot's audio system and played through the Web Audio API in browsers.
-- **🎮 Multi-input** — Keyboard / touch swipe / Xbox & PlayStation gamepads all supported, with automatic detection and matching on-screen prompts.
+- **🎮 Multi-input** — Keyboard / mouse / touch swipe / Xbox & PlayStation gamepads all supported, with automatic detection and matching on-screen prompts.
 
 ## Credits
 
@@ -105,6 +130,7 @@ python -m http.server 8080 --directory dist
 godot --headless --path godot --script res://tests/rules_test.gd
 godot --headless --path godot --script res://tests/gameplay_test.gd
 godot --headless --path godot --script res://tests/integration_test.gd
+godot --headless --path godot --script res://tests/creatures_test.gd
 godot --headless --path godot --script res://tests/regression_test.gd
 godot --headless --path godot --script res://tests/progression_test.gd
 godot --headless --path godot --script res://tests/performance_test.gd

@@ -10,7 +10,7 @@
 - Gold beans, falling beans, random sky drops, particles, ripples, rain, boost expiry, god mode, `daidai` meteor shower, Konami code, and heart-sequence tribute
 - Distinct animated head/body visuals with eyes, blinking, bean gaze, hands, toss/chew animation, death eyes, boost tint, and rainbow god mode
 - Advanced native 3D pond with smooth terrain, organic animated caustics with drifting sun pools, a sun-glinting wave surface, instanced shaded ripples and rain-splash rings, refraction, depth fog, filmic grading with glow, curved ribbon-grass clusters, floating long leaves, notched pond leaves, flower buds, pebbles, rim-lit wobbling bubbles, bean bubble trails, drifting suspended particles, and underwater color grading
-- Keyboard, swipe/tap, Xbox/PlayStation gamepad controls and glyphs, responsive HUD, pause/restart/mute/language controls
+- Keyboard, mouse, swipe/tap, Xbox/PlayStation gamepad controls and glyphs, responsive HUD, pause/restart/mute/language controls
 - All 13 web locales with the same fallback and placeholder rules
 - Original music and sound effects, with persisted mute state
 - Date-seeded daily challenge (shared layout/sky drops, one daily rule modifier, local best/streak, copyable share text) and 20 local achievements with toasts and an achievements wall
@@ -32,6 +32,7 @@ godot/
 │   ├── bean_spawner.gd      # Bean model, spawning, and rendering
 │   ├── bean_visuals.gd      # Power-themed bean meshes and shader
 │   ├── effects.gd           # Pond environment and gameplay effects
+│   ├── pond_creatures.gd    # Fish, dragonflies, frogs, and turtles
 │   ├── hud.gd               # HUD, controls, locale menu, overlays
 │   ├── i18n.gd              # Locale selection and translation
 │   ├── audio_manager.gd     # Music, SFX, loops, and mute state
@@ -47,6 +48,7 @@ godot/
 	├── rules_test.gd
 	├── gameplay_test.gd
 	├── integration_test.gd
+	├── creatures_test.gd
 	├── regression_test.gd
 	├── progression_test.gd
 	└── performance_test.gd
@@ -61,12 +63,13 @@ godot/
 Controls are consistent across targets:
 
 - Keyboard: arrows/WASD steer, including diagonals; Space pauses; Enter restarts
+- Mouse: hold the left button to start and steer toward the cursor through 360°; release to keep the current heading. Keyboard/gamepad direction input takes priority. Use Space to resume a mid-game pause.
 - Touch: tap or swipe starts; swipes steer freely through 360°; on-screen buttons pause, mute, and change language
 - Gamepad: left stick steers freely through 360°, D-pad supports eight directions; A/Cross or Start pauses; B/Circle or Back restarts; X/Square mutes; Y/Triangle opens languages
 
 All headings use the same movement speed. Releasing direction input keeps the current heading. Direct reversals and backward turns into the segment immediately behind the head are ignored, preserving the last valid heading or pending turn. Other body and shed-skin collisions still end the game. Movement, body following, pickups, and collisions use floating-point positions with wraparound at the pond edges.
 
-Debug builds also expose direct effect testing: `1`–`5` trigger the five color powers and `6` adds one growth unit. Release exports disable these shortcuts.
+Debug builds also expose direct effect testing: `1`–`5` trigger the five color powers, `6` adds one growth unit, `7`/`8`/`9` fire a rainbow, red-blue duet, or red-purple three-plus-two sequence combo without recording a recipe discovery, and `Shift`+`1`/`2`/`3`/`4` summon a fish, dragonfly, frog, or turtle. Release exports disable these shortcuts.
 
 ## Browser export
 
@@ -144,6 +147,7 @@ From the repository root:
 godot --headless --path godot --script res://tests/rules_test.gd
 godot --headless --path godot --script res://tests/gameplay_test.gd
 godot --headless --path godot --script res://tests/integration_test.gd
+godot --headless --path godot --script res://tests/creatures_test.gd
 godot --headless --path godot --script res://tests/regression_test.gd
 godot --headless --path godot --script res://tests/progression_test.gd
 godot --headless --path godot --script res://tests/performance_test.gd

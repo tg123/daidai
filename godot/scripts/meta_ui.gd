@@ -30,6 +30,7 @@ var _state := {"paused": true, "game_over": false, "has_started": false, "daily_
 var _locale := ""
 var _gamepad := false
 var _touch := false
+var _trigger_held := false
 var _copy_generation := 0
 
 signal daily_pressed
@@ -97,6 +98,8 @@ func toggle_wall() -> void:
 
 
 func open_wall() -> void:
+	# The wall replaces any open recipe book so the two overlays never stack.
+	hud._close_recipe_book()
 	_rebuild_wall()
 	wall.visible = true
 	wall_scroll.scroll_vertical = 0
@@ -126,7 +129,7 @@ func copy_share_text() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_wall_open():
-		# Menu buttons skip focus (arrows/WASD steer), so Q/E/C and R3 drive them.
+		# Menu buttons skip focus (arrows/WASD steer), so Q/E/C and L3/R3/RT drive them.
 		if _handle_menu_shortcut(event):
 			get_viewport().set_input_as_handled()
 		return
@@ -140,7 +143,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				wall_scroll.scroll_vertical += 60
 	elif event is InputEventJoypadButton and event.pressed:
 		match (event as InputEventJoypadButton).button_index:
-			JOY_BUTTON_A, JOY_BUTTON_B, JOY_BUTTON_BACK, JOY_BUTTON_START, JOY_BUTTON_RIGHT_SHOULDER:
+			JOY_BUTTON_A, JOY_BUTTON_B, JOY_BUTTON_BACK, JOY_BUTTON_START, JOY_BUTTON_RIGHT_STICK:
 				close_wall()
 			JOY_BUTTON_DPAD_UP:
 				wall_scroll.scroll_vertical -= 60
@@ -267,7 +270,7 @@ func _refresh_text() -> void:
 	daily_button.text = _glyph("L3", "Q") + hud.translate(
 		"menu.classic" if bool(_state.get("daily_active", false)) else "menu.daily"
 	)
-	achievements_button.text = _glyph("RB", "E") + hud.translate("menu.achievements")
+	achievements_button.text = _glyph("R3", "E") + hud.translate("menu.achievements")
 	copy_button.text = _copy_text("menu.copy")
 	if is_wall_open():
 		_rebuild_wall()
@@ -282,10 +285,20 @@ func _glyph(pad_button: String, key: String) -> String:
 
 
 func _copy_text(key: String) -> String:
-	return _glyph("R3", "C") + hud.translate(key)
+	return _glyph("RT", "C") + hud.translate(key)
 
 
 func _handle_menu_shortcut(event: InputEvent) -> bool:
+	if event is InputEventJoypadMotion:
+		var motion := event as InputEventJoypadMotion
+		if motion.axis != JOY_AXIS_TRIGGER_RIGHT:
+			return false
+		# Triggers are analog: fire once per press, re-arm after release.
+		var held := motion.axis_value > 0.6
+		var fired := held and not _trigger_held
+		if motion.axis_value < 0.3 or held:
+			_trigger_held = held
+		return fired and menu_row.visible and _press(copy_button)
 	if not menu_row.visible:
 		return false
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -297,8 +310,11 @@ func _handle_menu_shortcut(event: InputEvent) -> bool:
 			KEY_C:
 				return _press(copy_button)
 	elif event is InputEventJoypadButton and event.pressed:
-		if (event as InputEventJoypadButton).button_index in [JOY_BUTTON_RIGHT_STICK, JOY_BUTTON_MISC1]:
-			return _press(copy_button)
+		match (event as InputEventJoypadButton).button_index:
+			JOY_BUTTON_RIGHT_STICK:
+				return _press(achievements_button)
+			JOY_BUTTON_MISC1:
+				return _press(copy_button)
 	return false
 
 

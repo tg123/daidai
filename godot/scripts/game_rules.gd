@@ -15,6 +15,53 @@ const COLORS: Array[Color] = [
 ]
 
 
+const COLOR_EMOJI: Array[String] = ["🔴", "🔵", "🟢", "🟠", "🟣"]
+const SEQUENCE_LENGTH := 5
+const RAINBOW_DURATION_MS := 10000.0
+const SEQUENCE_STRENGTH := 0.5
+const MIX_BONUS := 20
+const RECIPE_TOTALS := {"rainbow": 1, "duet": 10, "mix": 20}
+
+
+## Match the most recent eaten colors (oldest first) against sequence recipes.
+## Returns {} when nothing matches, otherwise {"kind": String, "colors": Array[int]}:
+##   rainbow — five different colors in any order
+##   duet    — A B A B A alternation; colors = [A, B]
+##   mix     — A A A B B; colors = [A, B]
+## Every sequence recipe needs at least two colors, so it can never coincide
+## with the five-of-a-kind trigger on the same bean.
+static func match_sequence(history: Array[int]) -> Dictionary:
+	if history.size() < SEQUENCE_LENGTH:
+		return {}
+	var tail: Array[int] = history.slice(history.size() - SEQUENCE_LENGTH)
+	var distinct := {}
+	for color_index in tail:
+		distinct[color_index] = true
+	if distinct.size() == SEQUENCE_LENGTH:
+		return {"kind": "rainbow", "colors": []}
+	var a: int = tail[0]
+	var b: int = tail[1]
+	if a != b and tail[2] == a and tail[3] == b and tail[4] == a:
+		return {"kind": "duet", "colors": [a, b]}
+	b = tail[3]
+	if a != b and tail[1] == a and tail[2] == a and tail[4] == b:
+		return {"kind": "mix", "colors": [a, b]}
+	return {}
+
+
+## Stable identifier used to persist discovered recipes.
+## Duets are symmetric (A B A B A and B A B A B share one entry).
+static func recipe_id(combo: Dictionary) -> String:
+	var kind := String(combo.get("kind", ""))
+	var colors: Array = combo.get("colors", [])
+	match kind:
+		"duet":
+			return "duet:%d-%d" % [mini(colors[0], colors[1]), maxi(colors[0], colors[1])]
+		"mix":
+			return "mix:%d-%d" % [colors[0], colors[1]]
+	return kind
+
+
 static func wrap_position(cell: Vector2, cols: int, rows: int) -> Vector2:
 	return Vector2(fposmod(cell.x, cols), fposmod(cell.y, rows))
 

@@ -443,8 +443,10 @@ func _test_daily_with_modes(game: DaiDaiGame) -> void:
 	_check(game.hi_score == 0, "leaving a daily run does not record the mode high score")
 	game.reset_game(false)
 	_check(game.achievements.unlimited_lives, "Daidai mode skips score and survival goals")
-	game.achievements.record_state(5000, 50, 600)
-	_check(not game.achievements.is_unlocked("score_2000"), "Daidai mode cannot farm score achievements")
+	var fresh := DaiDaiAchievements.new(DaiDaiProgressStore.new(""))
+	fresh.unlimited_lives = game.achievements.unlimited_lives
+	fresh.record_state(5000, 50, 600)
+	_check(not fresh.is_unlocked("score_2000"), "Daidai mode cannot farm score achievements")
 	game.mode = DaiDaiGame.MODE_NORMAL
 	game.reset_game(false)
 
