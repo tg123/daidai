@@ -16,9 +16,14 @@ const MARINE_SNOW_COUNT := 160
 const MAX_RIPPLES := 96
 const BED_RIPPLE_HEIGHT := 0.04
 const WATER_SURFACE_Y := 4.5
+const SKIN_COLOR := Color(0.53, 0.53, 0.53)
+const MUSHROOM_BLINK_LIFE := 40
+const MUSHROOM_SCALE := 1.3
 
 var cols := 40
 var rows := 30
+## Optional shed-skin tint per owning player (versus mode); empty keeps gray.
+var skin_palette: Array[Color] = []
 var rng := RandomNumberGenerator.new()
 var floor_mesh: MeshInstance3D
 var water_mesh: MeshInstance3D
@@ -38,9 +43,14 @@ var ephemeral_node: Node3D
 var particles: Array[Dictionary] = []
 var ripples: Array[Dictionary] = []
 var falling_beans: Array[Dictionary] = []
+# Daily runs advance playable falls from the gameplay clock so pauses freeze them.
+var gameplay_driven_falls := false
 var bubbles: Array[Dictionary] = []
 var skin_nodes: Array[MeshInstance3D] = []
 var gold_nodes: Array[MeshInstance3D] = []
+var mushroom_nodes: Array[Node3D] = []
+var mushroom_cap_material: StandardMaterial3D
+var mushroom_white_material: StandardMaterial3D
 var gold_glow_overlays: Array[Sprite2D] = []
 var gold_core_overlays: Array[Sprite2D] = []
 var gold_sparkle_overlays: Array[Sprite2D] = []
@@ -88,6 +98,7 @@ func reset(new_cols: int, new_rows: int) -> void:
 	falling_beans.clear()
 	skin_nodes.clear()
 	gold_nodes.clear()
+	mushroom_nodes.clear()
 	for child in gold_overlay_root.get_children():
 		child.free()
 	gold_glow_overlays.clear()
@@ -364,13 +375,17 @@ func start_heavy_rain() -> void:
 		_delayed_rain_wave(1.6)
 
 
-func spawn_falling_bean(cell: Vector2, color_index: int) -> void:
+func spawn_falling_bean(
+	cell: Vector2, color_index: int, fall_rng: RandomNumberGenerator = null,
+) -> void:
+	# Seeded runs pass their own stream so landing times do not depend on cosmetics.
+	var fall_source := fall_rng if fall_rng != null else rng
 	var bean := MeshInstance3D.new()
 	bean.mesh = falling_bean_meshes[color_index]
 	bean.material_override = falling_bean_materials[color_index]
 	bean.scale = Vector3.ONE * DaiDaiBeanVisuals.VISUAL_SCALE
 	bean.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	bean.position = Vector3(cell.x, rng.randf_range(12.0, 17.0), cell.y)
+	bean.position = Vector3(cell.x, fall_source.randf_range(12.0, 17.0), cell.y)
 	ephemeral_node.add_child(bean)
 	falling_beans.append(
 		{
@@ -378,7 +393,7 @@ func spawn_falling_bean(cell: Vector2, color_index: int) -> void:
 			"cell": cell,
 			"color": color_index,
 			"velocity": 0.0,
-			"gravity": rng.randf_range(0.008, 0.012) * 3600.0,
+			"gravity": fall_source.randf_range(0.008, 0.012) * 3600.0,
 		},
 	)
 
@@ -405,9 +420,14 @@ func create_projectile(world_position: Vector3) -> Node3D:
 	return root
 
 
-func sync_entities(shed_skin: Array[Dictionary], gold_beans: Array[Dictionary]) -> void:
+func sync_entities(
+	shed_skin: Array[Dictionary],
+	gold_beans: Array[Dictionary],
+	mushrooms: Array[Dictionary] = [],
+) -> void:
+	_sync_mushrooms(mushrooms)
 	while skin_nodes.size() < shed_skin.size():
-		var skin := _make_sphere(0.35, Color(0.53, 0.53, 0.53, 0.7))
+		var skin := _make_sphere(0.35, Color(SKIN_COLOR, 0.7))
 		ephemeral_node.add_child(skin)
 		skin_nodes.append(skin)
 	while skin_nodes.size() > shed_skin.size():
@@ -417,7 +437,11 @@ func sync_entities(shed_skin: Array[Dictionary], gold_beans: Array[Dictionary]) 
 		var node := skin_nodes[i]
 		node.position = Vector3(float(item["x"]), 0.1, float(item["y"]))
 		var material := node.material_override as StandardMaterial3D
-		material.albedo_color.a = minf(0.7, int(item["life"]) / 100.0)
+		var tint := SKIN_COLOR
+		var owner := int(item.get("owner", -1))
+		if owner >= 0 and owner < skin_palette.size():
+			tint = skin_palette[owner]
+		material.albedo_color = Color(tint, minf(0.7, int(item["life"]) / 100.0))
 
 	while gold_nodes.size() < gold_beans.size():
 		var gold := MeshInstance3D.new()
@@ -442,6 +466,97 @@ func sync_entities(shed_skin: Array[Dictionary], gold_beans: Array[Dictionary]) 
 		node.position = Vector3(float(item["x"]), 0.6, float(item["y"]))
 
 
+func _sync_mushrooms(mushrooms: Array[Dictionary]) -> void:
+	while mushroom_nodes.size() < mushrooms.size():
+		var mushroom := _make_mushroom()
+		ephemeral_node.add_child(mushroom)
+		mushroom_nodes.append(mushroom)
+	while mushroom_nodes.size() > mushrooms.size():
+		mushroom_nodes.pop_back().free()
+	for i in range(mushrooms.size()):
+		var item := mushrooms[i]
+		var node := mushroom_nodes[i]
+		node.position.x = float(item["x"])
+		node.position.z = float(item["y"])
+		var life := int(item["life"])
+		node.visible = life > MUSHROOM_BLINK_LIFE or life % 2 == 0
+
+
+func _make_mushroom() -> Node3D:
+	if mushroom_cap_material == null:
+		mushroom_cap_material = StandardMaterial3D.new()
+		mushroom_cap_material.albedo_color = Color(0.9, 0.12, 0.12)
+		mushroom_cap_material.emission_enabled = true
+		mushroom_cap_material.emission = Color(0.6, 0.05, 0.05)
+		mushroom_cap_material.emission_energy_multiplier = 0.6
+		mushroom_white_material = StandardMaterial3D.new()
+		mushroom_white_material.albedo_color = Color(1.0, 0.96, 0.86)
+		mushroom_white_material.emission_enabled = true
+		mushroom_white_material.emission = Color(0.5, 0.48, 0.4)
+		mushroom_white_material.emission_energy_multiplier = 0.4
+	var root := Node3D.new()
+	root.name = "Mushroom"
+	var stem := MeshInstance3D.new()
+	var stem_mesh := CylinderMesh.new()
+	stem_mesh.top_radius = 0.17
+	stem_mesh.bottom_radius = 0.21
+	stem_mesh.height = 0.32
+	stem_mesh.radial_segments = 12
+	stem.mesh = stem_mesh
+	stem.material_override = mushroom_white_material
+	stem.position.y = 0.16
+	stem.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(stem)
+	var cap := MeshInstance3D.new()
+	var cap_mesh := SphereMesh.new()
+	cap_mesh.radius = 0.42
+	cap_mesh.height = 0.42
+	cap_mesh.is_hemisphere = true
+	cap_mesh.radial_segments = 16
+	cap_mesh.rings = 6
+	cap.mesh = cap_mesh
+	cap.material_override = mushroom_cap_material
+	cap.position.y = 0.3
+	cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(cap)
+	var spot_mesh := SphereMesh.new()
+	spot_mesh.radius = 0.09
+	spot_mesh.height = 0.18
+	spot_mesh.radial_segments = 8
+	spot_mesh.rings = 4
+	for spot_direction in [
+		Vector3(0.0, 1.0, 0.0),
+		Vector3(0.75, 0.6, 0.0),
+		Vector3(-0.75, 0.6, 0.0),
+		Vector3(0.0, 0.6, 0.75),
+		Vector3(0.0, 0.6, -0.75),
+	]:
+		var spot := MeshInstance3D.new()
+		spot.mesh = spot_mesh
+		spot.material_override = mushroom_white_material
+		spot.position = cap.position + (spot_direction as Vector3).normalized() * 0.4
+		spot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(spot)
+	return root
+
+
+func advance_falling_beans(delta: float) -> void:
+	for i in range(falling_beans.size() - 1, -1, -1):
+		var falling := falling_beans[i]
+		var node := falling["node"] as MeshInstance3D
+		falling["velocity"] = float(falling["velocity"]) + float(falling["gravity"]) * delta
+		node.position.y -= float(falling["velocity"]) * delta
+		node.rotation.y += delta * 3.0
+		if node.position.y <= 0.4:
+			var cell := falling["cell"] as Vector2
+			var color_index := int(falling["color"])
+			node.queue_free()
+			falling_beans.remove_at(i)
+			spawn_particles(Vector3(cell.x, 0.4, cell.y), DaiDaiRules.COLORS[color_index], 6)
+			spawn_ripple(Vector3(cell.x, 0.4, cell.y))
+			falling_bean_landed.emit(cell, color_index)
+
+
 func _process(delta: float) -> void:
 	for i in range(particles.size() - 1, -1, -1):
 		var particle := particles[i]
@@ -462,21 +577,8 @@ func _process(delta: float) -> void:
 
 	_update_rain_splashes(delta)
 	_update_ripples(delta)
-
-	for i in range(falling_beans.size() - 1, -1, -1):
-		var falling := falling_beans[i]
-		var node := falling["node"] as MeshInstance3D
-		falling["velocity"] = float(falling["velocity"]) + float(falling["gravity"]) * delta
-		node.position.y -= float(falling["velocity"]) * delta
-		node.rotation.y += delta * 3.0
-		if node.position.y <= 0.4:
-			var cell := falling["cell"] as Vector2
-			var color_index := int(falling["color"])
-			node.queue_free()
-			falling_beans.remove_at(i)
-			spawn_particles(Vector3(cell.x, 0.4, cell.y), DaiDaiRules.COLORS[color_index], 6)
-			spawn_ripple(Vector3(cell.x, 0.4, cell.y))
-			falling_bean_landed.emit(cell, color_index)
+	if not gameplay_driven_falls:
+		advance_falling_beans(delta)
 
 	if bubble_node != null and bubble_node.multimesh != null:
 		for i in range(bubbles.size()):
@@ -554,6 +656,13 @@ func _process(delta: float) -> void:
 		sparkle.scale = Vector2.ONE * 0.38 * twinkle * display_scale
 		sparkle.rotation = now * 0.002 + i
 		sparkle.modulate.a = 0.85 + sin(now * 0.014 + i * 1.7) * 0.15
+	for i in range(mushroom_nodes.size()):
+		var node := mushroom_nodes[i]
+		var hop := absf(sin(now * 0.006 + i))
+		node.position.y = 0.15 + hop * 0.25
+		var squash := (1.0 - hop) * 0.12
+		node.scale = Vector3(1.0 + squash, 1.0 - squash, 1.0 + squash) * MUSHROOM_SCALE
+		node.rotation.y = now * 0.002 + i
 
 
 func _build_floor() -> void:

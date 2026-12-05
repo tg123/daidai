@@ -169,6 +169,13 @@ func play(type: String) -> void:
 			_play_oneshot("select", 0.8)
 		"die":
 			_play_oneshot("die", 0.9)
+		"hit":
+			_play_oneshot("die", 0.5)
+		"oneup":
+			_play_oneshot("popo", 0.8)
+			get_tree().create_timer(0.12).timeout.connect(
+				func() -> void: _play_oneshot("select", 0.8)
+			)
 		"move":
 			_play_oneshot("drop", 0.15)
 		"speed_end":

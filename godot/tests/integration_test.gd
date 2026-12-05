@@ -89,7 +89,8 @@ func _run() -> void:
 		for glyph in [
 			"A", "é", "中", "繁", "あ", "한", "Я", "ไ", "←", "⏱", "↔", "●",
 			"↑", "♪", "文", "␣", "★", "✦", "☂", "✿", "♥", "∞", "🌐", "🔴",
-			"📏", "🔥", "🧪", "🏆", "🇨",
+			"📏", "🔥", "🧪", "🏆", "🇨", "✂", "🆚", "🎮", "💀", "▶",
+			"⌨", "🖱", "⚠",
 		]:
 			_check(ui_font.has_char(glyph.unicode_at(0)), "UI font covers %s" % glyph)
 		var emoji_fallback_index := -1
@@ -193,6 +194,16 @@ func _run() -> void:
 		"desktop pause exposes mute and language",
 	)
 	_check(game.leaderboard != null, "game creates the leaderboard facade")
+	var saved_mode := game.mode
+	game.mode = DaiDaiGame.MODE_NORMAL
+	_check(game.counts_for_leaderboard(), "normal solo runs count for the leaderboard")
+	game.mode = DaiDaiGame.MODE_DAIDAI
+	_check(not game.counts_for_leaderboard(), "unlimited-lives Daidai runs skip the leaderboard")
+	game.mode = DaiDaiGame.MODE_NORMAL
+	game.god_mode = true
+	_check(not game.counts_for_leaderboard(), "god-mode runs skip the leaderboard")
+	game.god_mode = false
+	game.mode = saved_mode
 	_check(
 		not game.leaderboard.is_available(),
 		"leaderboard is unavailable without the Play Games Android plugin",

@@ -20,17 +20,21 @@ func _run() -> void:
 	await process_frame
 	game.set_process(false)
 	game.audio.set_muted(true)
+	game.set_mode(DaiDaiGame.MODE_NORMAL)
 	_check(not game.web_e2e_enabled, "native and production runs do not expose Web E2E state")
 
 	_test_locale_titles(game)
 	_test_vertical_wrap(game)
-	_test_neck_swept_collision(game)
+	_test_reverse_input_guard(game)
 	_test_forward_avoids_neck(game)
 	_test_laser_converts_shed(game)
 	_test_timer_and_pause(game)
 	_test_touch_start_guard(game)
 	_test_game_over_pause_guard(game)
 	_test_tribute_sequence(game)
+	await _test_short_screen_overlay(game)
+	await _test_versus_input_overlay(game)
+	_test_small_screens_drop_versus(game)
 	_test_web_distribution_contract()
 
 	game.free()
@@ -85,20 +89,45 @@ func _test_vertical_wrap(game: DaiDaiGame) -> void:
 	_check(snake.cells[0] == target, "head wraps from the top edge to the last row")
 
 
-func _test_neck_swept_collision(game: DaiDaiGame) -> void:
-	for angle in [-120.0, 120.0]:
+func _test_reverse_input_guard(game: DaiDaiGame) -> void:
+	for angle in [-180.0, -135.0, -120.0, 120.0, 135.0, 180.0]:
 		game.reset_game(false)
 		game.set_process(false)
 		var snake := game.snake
 		snake.cells = [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)]
 		snake.direction = Vector2.RIGHT
 		snake.next_direction = Vector2.RIGHT
-		var turn := Vector2.RIGHT.rotated(deg_to_rad(angle))
-		game._steer(turn)
-		_check(snake.next_direction.is_equal_approx(turn), "a 120-degree turn is permitted")
+		game._steer(Vector2.RIGHT.rotated(deg_to_rad(angle)))
+		_check(
+			snake.next_direction == Vector2.RIGHT,
+			"backward input at %s degrees is ignored" % angle,
+		)
 		game._game_update()
-		_check(game.game_over, "a 120-degree turn collides with the neck along the swept path")
-		_check(snake.cells[0] == Vector2(5, 5), "a neck collision does not advance the head")
+		_check(not game.game_over, "backward input does not end the game")
+		_check(snake.cells[0] == Vector2(6, 5), "ignored backward input keeps moving forward")
+
+	for heading: Vector2 in [Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT, Vector2.UP, Vector2(0.8, 0.6)]:
+		game.reset_game(true)
+		game.set_process(false)
+		var snake := game.snake
+		snake.cells = [Vector2.ZERO, -heading, -heading * 2.0]
+		for i in range(snake.cells.size()):
+			snake.cells[i] = DaiDaiRules.wrap_position(snake.cells[i], game.cols, game.rows)
+		snake.direction = heading
+		snake.next_direction = heading
+		var turn := heading.rotated(PI / 2.0)
+		game._steer(turn)
+		game._steer(-heading.rotated(deg_to_rad(15.0)))
+		_check(
+			snake.next_direction.is_equal_approx(turn),
+			"backward input preserves a pending safe turn, including across pond edges",
+		)
+		game._game_update()
+		_check(not game.game_over, "a pending perpendicular turn remains safe")
+		_check(
+			snake.cells[0].is_equal_approx(DaiDaiRules.wrap_position(turn, game.cols, game.rows)),
+			"rapid steering follows the last safe turn",
+		)
 
 
 func _test_forward_avoids_neck(game: DaiDaiGame) -> void:
@@ -213,6 +242,213 @@ func _test_tribute_sequence(game: DaiDaiGame) -> void:
 		game.hud.ui_root.get_child_count() == children_before,
 		"tribute triggers only once per process",
 	)
+
+
+func _test_short_screen_overlay(game: DaiDaiGame) -> void:
+	var hud := game.hud
+	for screen in [Vector2(568, 320), Vector2(640, 360), Vector2(844, 390), Vector2(1280, 720)]:
+		hud.ui_root.size = screen
+		for show_restart in [true, false]:
+			hud.restart_button.visible = show_restart
+			hud.mode_button.visible = true
+			hud.instructions.visible = true
+			hud._apply_responsive_layout()
+			var bounds := Rect2(Vector2.ZERO, screen)
+			var restart_rect := hud.restart_button.get_rect()
+			var mode_rect := hud.mode_button.get_rect()
+			var legend_rect := hud.instructions.get_rect()
+			var label := "%dx%d restart=%s" % [screen.x, screen.y, show_restart]
+			_check(bounds.encloses(mode_rect), "%s: mode selector stays on screen" % label)
+			_check(
+				not mode_rect.intersects(legend_rect),
+				"%s: mode selector clears the instructions" % label,
+			)
+			if show_restart:
+				_check(bounds.encloses(restart_rect), "%s: restart stays on screen" % label)
+				_check(
+					not restart_rect.intersects(mode_rect),
+					"%s: restart and mode selector do not overlap" % label,
+				)
+				_check(
+					not restart_rect.intersects(legend_rect),
+					"%s: restart clears the instructions" % label,
+				)
+			if screen == Vector2(1280, 720) and show_restart:
+				_check(
+					restart_rect.position == Vector2(530, 450)
+					and mode_rect.position == Vector2(490, 520),
+					"normal screens keep the stacked restart and mode layout",
+				)
+	await _test_narrow_portrait_overlay(game)
+	hud._on_viewport_size_changed()
+	game._refresh_ui()
+
+
+func _test_narrow_portrait_overlay(game: DaiDaiGame) -> void:
+	var hud := game.hud
+	var previous_locale := hud.i18n.get_locale()
+	game.set_mode(DaiDaiGame.MODE_DAIDAI)
+	game.set_process(false)
+	for locale in ["ru-ru", "pl-pl", "it-it"]:
+		hud.set_locale(locale)
+		for screen in [Vector2(320, 568), Vector2(320, 640), Vector2(360, 640), Vector2(568, 320)]:
+			hud.ui_root.size = screen
+			hud._apply_responsive_layout()
+			for show_restart in [true, false]:
+				game.paused = true
+				game.game_over = show_restart
+				game._refresh_ui()
+				await process_frame
+				var bounds := Rect2(Vector2.ZERO, screen)
+				var legend_rect := hud.instructions.get_rect()
+				var label := "%s %dx%d restart=%s" % [locale, screen.x, screen.y, show_restart]
+				var buttons: Array[Button] = [hud.mode_button]
+				if show_restart:
+					buttons.append(hud.restart_button)
+				for button in buttons:
+					var rect := button.get_rect()
+					var minimum := button.get_combined_minimum_size()
+					_check(button.visible, "%s: %s is shown" % [label, button.name])
+					_check(
+						rect.size.x >= minimum.x and rect.size.y >= minimum.y,
+						"%s: %s keeps its minimum size" % [label, button.name],
+					)
+					_check(bounds.encloses(rect), "%s: %s stays on screen" % [label, button.name])
+					_check(
+						not rect.intersects(legend_rect),
+						"%s: %s clears the instructions" % [label, button.name],
+					)
+				if show_restart:
+					_check(
+						not hud.restart_button.get_rect().intersects(hud.mode_button.get_rect()),
+						"%s: restart and mode selector do not overlap" % label,
+					)
+	game.set_mode(DaiDaiGame.MODE_NORMAL)
+	game.set_process(false)
+	hud.set_locale(previous_locale)
+
+
+func _test_versus_input_overlay(game: DaiDaiGame) -> void:
+	var hud := game.hud
+	var previous_locale := hud.i18n.get_locale()
+	game.screen_size_override = Vector2(1280, 720)
+	game.reset_game(false)
+	game.set_versus(true)
+	game.set_process(false)
+	game.player_one.input_device = DaiDaiPlayer.INPUT_WASD
+	game.player_two.input_device = DaiDaiPlayer.INPUT_ARROWS
+	# Phone-sized screens drop 2P entirely, so only check screens that keep it.
+	var screens := [Vector2(800, 480), Vector2(1024, 600), Vector2(1280, 720)]
+	for locale in ["en-us", "ru-ru"]:
+		hud.set_locale(locale)
+		for screen in screens:
+			hud.ui_root.size = screen
+			hud._apply_responsive_layout()
+			for state in ["start", "paused", "round over"]:
+				game.paused = true
+				game.has_started = state != "start"
+				game.game_over = state == "round over"
+				hud.show_message(game._start_prompt() if state == "start" else "P1 wins round 1!\n1 : 0")
+				game._refresh_ui()
+				await process_frame
+				var label := "%s %dx%d %s" % [locale, screen.x, screen.y, state]
+				var bounds := Rect2(Vector2.ZERO, screen)
+				var others: Dictionary = {
+					"instructions": hud.instructions.get_global_rect(),
+					"message": hud.message_label.get_global_rect(),
+				}
+				if hud.restart_button.visible:
+					others["restart"] = hud.restart_button.get_global_rect()
+				for button in hud.utility_container.get_children():
+					if (button as Control).visible:
+						others[String(button.name)] = (button as Control).get_global_rect()
+				_check(
+					not game.meta_ui.menu_row.visible,
+					"%s: versus hides the daily and achievements row" % label,
+				)
+				_check(
+					hud.restart_button.visible == (state == "round over"),
+					"%s: restart is shown only between rounds" % label,
+				)
+				var rects: Array[Rect2] = []
+				for button in hud.input_buttons:
+					var rect := button.get_global_rect()
+					rects.append(rect)
+					var minimum := button.get_combined_minimum_size()
+					_check(button.visible, "%s: %s is shown" % [label, button.name])
+					_check(
+						rect.size.x >= minimum.x and rect.size.y >= minimum.y,
+						"%s: %s keeps its minimum size" % [label, button.name],
+					)
+					_check(bounds.encloses(rect), "%s: %s stays on screen" % [label, button.name])
+					for other_name in others:
+						_check(
+							not rect.intersects(others[other_name]),
+							"%s: %s clears %s" % [label, button.name, other_name],
+						)
+				_check(not rects[0].intersects(rects[1]), "%s: the P1 and P2 pickers do not overlap" % label)
+	game.game_over = false
+	game.set_paused(false)
+	game._refresh_ui()
+	_check(
+		not hud.input_buttons[0].visible and not hud.input_buttons[1].visible,
+		"active versus play hides the input pickers",
+	)
+	game.set_paused(true)
+	game.set_versus(false)
+	game.set_process(false)
+	hud.set_locale(previous_locale)
+	hud._on_viewport_size_changed()
+	game._refresh_ui()
+
+
+func _test_small_screens_drop_versus(game: DaiDaiGame) -> void:
+	var tab := InputEventKey.new()
+	tab.keycode = KEY_TAB
+	tab.pressed = true
+	for screen in [
+		Vector2(390, 844), Vector2(360, 640), Vector2(720, 1280),
+		Vector2(568, 320), Vector2(844, 390),
+	]:
+		game.screen_size_override = screen
+		game.hud._on_viewport_size_changed()
+		game.reset_game(false)
+		game.set_process(false)
+		game._unhandled_input(tab)
+		game.set_versus(true)
+		game._refresh_ui()
+		var label := "%dx%d" % [screen.x, screen.y]
+		_check(not game.versus, "%s: phone-sized screens cannot start versus" % label)
+		_check(not game.hud.players_button.visible, "%s: the 1P/2P button is hidden" % label)
+		_check(
+			not game.hud.instructions.text.contains(game.hud.translate("hint.playersKey")),
+			"%s: the 1P/2P hint is hidden" % label,
+		)
+
+	game.screen_size_override = Vector2(1280, 720)
+	game.reset_game(false)
+	game.set_process(false)
+	game.hud._on_viewport_size_changed()
+	game._refresh_ui()
+	_check(
+		game.hud.players_button.visible
+		and game.hud.instructions.text.contains(game.hud.translate("hint.playersKey")),
+		"desktop screens offer 1P/2P",
+	)
+	game.set_versus(true)
+	_check(game.versus, "desktop screens can start versus")
+	game.set_paused(false)
+	game.screen_size_override = Vector2(390, 844)
+	game._on_viewport_size_changed()
+	_check(
+		not game.versus and game.players.size() == 1 and not game.player_two.snake.visible,
+		"shrinking to a phone-sized screen ends 2P and returns to single-player",
+	)
+	game.screen_size_override = Vector2.ZERO
+	game.reset_game(false)
+	game.set_process(false)
+	game.hud._on_viewport_size_changed()
+	game._refresh_ui()
 
 
 func _test_web_distribution_contract() -> void:
