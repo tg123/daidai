@@ -31,6 +31,7 @@ const MODE_NORMAL := "normal"
 const MODE_HARD := "hard"
 const MODES: Array[String] = [MODE_NORMAL, MODE_HARD, MODE_DAIDAI]
 const MODE_LIVES := {MODE_DAIDAI: 1, MODE_NORMAL: START_LIVES, MODE_HARD: 1}
+const DAILY_LIVES := 1
 const DEFAULT_SETTINGS_PATH := "user://settings.cfg"
 
 @onready var snake: DaiDaiSnake = $Snake
@@ -99,6 +100,22 @@ var web_visibility_callback
 var web_window
 var web_document
 var web_e2e_enabled := false
+var progress: DaiDaiProgressStore
+var achievements: DaiDaiAchievements
+var meta_ui: DaiDaiMetaUI
+var daily: DaiDaiDailyChallenge = null
+var daily_follows_today := true
+var daily_best := 0
+var seeded_run := false
+var sky_rng := RandomNumberGenerator.new()
+var fall_rng := RandomNumberGenerator.new()
+var start_length := DaiDaiRules.START_LENGTH
+var shed_length := SHED_LENGTH
+var endless_rain := false
+var next_endless_rain_ms := 0.0
+var sky_drop_cells: Array[Vector2] = []
+# Daily runs schedule delayed playable drops on game_clock_ms instead of real timers.
+var gameplay_delayed_calls: Array[Dictionary] = []
 
 const KONAMI: Array[String] = [
 	"arrowup", "arrowup", "arrowdown", "arrowdown",
@@ -149,12 +166,15 @@ func _ready() -> void:
 	bean_spawner.bean_landed.connect(_on_bean_landed)
 	effects.falling_bean_landed.connect(_on_falling_bean_landed)
 	hud.bind_game(self)
+	_setup_meta()
 	creatures.setup(snake, bean_spawner, effects, audio, hud, _is_occupied)
 	reset_game(false)
 	next_sky_drop_ms = Time.get_ticks_msec() + rng.randf_range(60000.0, 120000.0)
 
 
 func _exit_tree() -> void:
+	if achievements != null:
+		achievements.flush()
 	if web_blur_callback == null:
 		return
 	web_window.removeEventListener("blur", web_blur_callback)
@@ -223,6 +243,7 @@ func reset_game(run_immediately: bool = false) -> void:
 	boost_deadline_ms = 0.0
 	is_raining = false
 	rain_generation += 1
+	gameplay_delayed_calls.clear()
 	rain_waves_remaining = 0
 	shed_skin.clear()
 	gold_beans.clear()
@@ -237,9 +258,13 @@ func reset_game(run_immediately: bool = false) -> void:
 	touch_moved = false
 	mouse_steering = false
 	_play_audio("heartbeat_stop")
+	_apply_run_rules()
 	snake.reset(cols, rows)
 	effects.reset(cols, rows)
+	effects.gameplay_driven_falls = seeded_run
 	bean_spawner.reset(cols, rows, _is_occupied)
+	bean_spawner.gameplay_driven_drops = seeded_run
+	growth_pending = start_length - DaiDaiRules.START_LENGTH
 	creatures.reset(cols, rows)
 	_fit_camera()
 	_show_message("" if run_immediately else _start_prompt())
@@ -266,6 +291,10 @@ func _process(delta: float) -> void:
 			elapsed_seconds = seconds
 			_refresh_ui()
 		_update_sky_drop()
+		_run_due_gameplay_calls()
+	if seeded_run and (game_over or not paused):
+		effects.advance_falling_beans(delta)
+		bean_spawner.advance_drops(delta)
 	if not paused and not game_over:
 		snake.interpolate_visuals(game_accumulator_ms / speed_ms)
 	else:
@@ -308,7 +337,7 @@ func _game_update() -> void:
 		) >= 0
 		or creatures.blocks_movement(previous_head, head)
 	):
-		if mode != MODE_DAIDAI:
+		if not has_unlimited_lives():
 			lives -= 1
 		if lives <= 0:
 			_finish_game()
@@ -334,6 +363,7 @@ func _game_update() -> void:
 			continue
 		gold_beans.remove_at(gold_index)
 		score += 30
+		achievements.record_gold()
 		_play_audio("gold")
 		_spawn_particles(head, Color.GOLD, 12)
 		bean_spawner.spawn_bean()
@@ -368,6 +398,10 @@ func _game_update() -> void:
 
 	snake.sync_visuals()
 	_sync_effect_entities()
+	if endless_rain and game_clock_ms >= next_endless_rain_ms:
+		next_endless_rain_ms = game_clock_ms + 8000.0
+		effects.start_heavy_rain()
+	achievements.record_state(score, snake.cells.size(), elapsed_seconds)
 	_refresh_ui()
 
 
@@ -376,9 +410,13 @@ func _eat_bean(bean: Dictionary, bonus: int = 0) -> void:
 	var color_index := int(bean["color"])
 	beans_eaten += 1
 	var points := DaiDaiRules.eat_score(
-		is_raining, boost_multiplier if boost_active else 1, god_mode,
+		is_raining or endless_rain, boost_multiplier if boost_active else 1, god_mode,
 	) + bonus
 	score += points
+	achievements.record_bean(
+		is_raining,
+		game_clock_ms - float(bean["sky_landed_ms"]) if bean.has("sky_landed_ms") else -1.0,
+	)
 	growth_pending += 1
 	_play_audio("eat")
 	snake.play_eat(color_index)
@@ -411,17 +449,19 @@ func _eat_bean(bean: Dictionary, bonus: int = 0) -> void:
 			trigger_sequence_combo(sequence, sequence_points)
 
 	var projected_length := snake.cells.size() + growth_pending
-	if projected_length >= 20 and projected_length < SHED_LENGTH:
+	var heartbeat_length := shed_length - 5
+	if projected_length >= heartbeat_length and projected_length < shed_length:
 		_play_audio("heartbeat_start")
-		audio.set_loop_volume("beat", 0.25 + (projected_length - 20) / 4.0 * 0.75)
-	if projected_length >= SHED_LENGTH:
+		audio.set_loop_volume("beat", 0.25 + (projected_length - heartbeat_length) / 4.0 * 0.75)
+	if projected_length >= shed_length:
 		_play_audio("heartbeat_stop")
 		_play_audio("freeze")
-		while snake.cells.size() > DaiDaiRules.START_LENGTH:
+		while snake.cells.size() > start_length:
 			var tail: Vector2 = snake.cells.pop_back()
 			shed_skin.append({"x": tail.x, "y": tail.y, "life": SHED_VISUAL_LIFE})
-		snake.trim_colors(DaiDaiRules.START_LENGTH - 1)
+		snake.trim_colors(start_length - 1)
 		growth_pending = 1
+		achievements.record_shed()
 		_show_effect(_t("fx.shed"))
 		base_speed_ms = maxf(80.0, base_speed_ms - 5.0)
 		speed_ms = base_speed_ms
@@ -430,6 +470,7 @@ func _eat_bean(bean: Dictionary, bonus: int = 0) -> void:
 func trigger_magic(color_index: int, strength: float = 1.0, announce: bool = true) -> void:
 	if announce:
 		_play_audio("combo")
+	var detail := {}
 	match color_index:
 		0:
 			_play_audio("magic_red")
@@ -439,6 +480,7 @@ func trigger_magic(color_index: int, strength: float = 1.0, announce: bool = tru
 				deadline = maxf(deadline, boost_deadline_ms)
 			boost_active = true
 			boost_multiplier *= 2
+			detail["multiplier"] = boost_multiplier
 			boost_deadline_ms = deadline
 			_spawn_particles(snake.cells[0], Color(1.0, 0.27, 0.27), 15)
 			if announce:
@@ -452,6 +494,7 @@ func trigger_magic(color_index: int, strength: float = 1.0, announce: bool = tru
 		2:
 			_play_audio("magic_green")
 			var count := mini(maxi(1, ceili(5 * strength)), shed_skin.size())
+			detail["converted"] = count
 			for _i in range(count):
 				var index := rng.randi_range(0, shed_skin.size() - 1)
 				var skin := shed_skin[index]
@@ -469,16 +512,21 @@ func trigger_magic(color_index: int, strength: float = 1.0, announce: bool = tru
 				_show_effect(_t("fx.gold"))
 		4:
 			_play_audio("magic_purple")
+			detail["racing"] = (
+				strength >= 1.0
+				and snake.cells.size() + growth_pending >= shed_length - 5
+			)
 			var kept_length := maxi(
 				3, int(floor(snake.cells.size() * (1.0 - 0.5 * strength))),
 			)
 			snake.cells.resize(kept_length)
 			snake.trim_colors(kept_length - 1)
-			if kept_length + growth_pending < 20:
+			if kept_length + growth_pending < shed_length - 5:
 				_play_audio("heartbeat_stop")
 			snake.sync_visuals()
 			if announce:
 				_show_effect(_t("fx.halve"))
+	achievements.record_magic(color_index, detail, announce)
 	_sync_effect_entities()
 	_refresh_ui()
 
@@ -524,6 +572,7 @@ func trigger_sequence_combo(
 			return
 	if discover and _discover_recipe(DaiDaiRules.recipe_id(combo)):
 		text = "📖✨ " + text
+	achievements.record_chain(kind, discovered_recipes.size())
 	_show_effect(text)
 	_sync_effect_entities()
 	_refresh_ui()
@@ -598,6 +647,7 @@ func activate_god_mode() -> void:
 	if god_mode:
 		return
 	god_mode = true
+	achievements.suspended = true
 	_play_audio("magic_orange")
 	_show_effect(_t("fx.godmode"))
 	for i in range(5):
@@ -607,6 +657,7 @@ func activate_god_mode() -> void:
 func spawn_meteor_shower() -> void:
 	_show_effect(_t("fx.meteor"))
 	_play_audio("magic_blue")
+	achievements.record_secret("secret_meteor")
 	for i in range(30):
 		_spawn_delayed_falling_bean(i * 0.06)
 
@@ -654,6 +705,7 @@ func set_language(locale: String) -> void:
 		_show_effect(_t("hint.langPauseFirst"))
 		return
 	hud.set_locale(locale)
+	_update_daily_banner()
 	_show_message(_start_prompt() if not has_started else _t("paused"))
 	_refresh_ui()
 
@@ -724,6 +776,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			JOY_BUTTON_LEFT_SHOULDER:
 				if can_change_mode():
 					cycle_mode()
+			JOY_BUTTON_LEFT_STICK:
+				toggle_daily_mode()
 			JOY_BUTTON_RIGHT_SHOULDER:
 				toggle_recipe_book()
 	elif event is InputEventMouseButton:
@@ -794,7 +848,7 @@ func _steer_toward_mouse() -> void:
 
 
 func _steer(next: Vector2) -> void:
-	if next.is_zero_approx():
+	if next.is_zero_approx() or meta_ui.is_wall_open():
 		return
 	if paused and not game_over and not has_started:
 		set_paused(false)
@@ -887,16 +941,31 @@ func _start_heavy_rain(waves: int = 5) -> void:
 
 
 func _rain_bean_waves(generation: int, waves: int = 5) -> void:
+	if seeded_run:
+		for wave in range(waves):
+			_schedule_gameplay_call(0.5 * (wave + 1), _spawn_rain_wave.bind(generation))
+		_schedule_gameplay_call(0.5 * waves + 1.0, _end_rain.bind(generation))
+		return
 	for _wave in range(waves):
 		await get_tree().create_timer(0.5).timeout
 		if generation != rain_generation:
 			return
-		rain_waves_remaining -= 1
-		for _i in range(3):
-			var cell := _find_free_cell(50)
-			if cell.x >= 0:
-				_spawn_falling_bean(cell, rng.randi_range(0, DaiDaiRules.COLORS.size() - 1))
+		_spawn_rain_wave(generation)
 	await get_tree().create_timer(1.0).timeout
+	_end_rain(generation)
+
+
+func _spawn_rain_wave(generation: int) -> void:
+	if generation != rain_generation:
+		return
+	rain_waves_remaining -= 1
+	for _i in range(3):
+		var cell := _find_free_cell(50)
+		if cell.x >= 0:
+			_spawn_falling_bean(cell, rng.randi_range(0, DaiDaiRules.COLORS.size() - 1))
+
+
+func _end_rain(generation: int) -> void:
 	if generation == rain_generation:
 		is_raining = false
 
@@ -934,6 +1003,7 @@ func _update_projectiles() -> void:
 				var hit := bean_spawner.remove_at(j)
 				gold_beans.append({"x": hit["x"], "y": hit["y"], "life": GOLD_LIFE})
 				entities_changed = true
+				_count_laser_hit(projectile)
 				bean_spawner.spawn_bean()
 				_spawn_particles(Vector2(hit["x"], hit["y"]), Color.GOLD, 8)
 				_play_audio("gold")
@@ -946,6 +1016,7 @@ func _update_projectiles() -> void:
 				shed_skin.remove_at(j)
 				gold_beans.append({"x": hit["x"], "y": hit["y"], "life": GOLD_LIFE})
 				entities_changed = true
+				_count_laser_hit(projectile)
 				_spawn_particles(Vector2(hit["x"], hit["y"]), Color.GOLD, 10)
 				_play_audio("gold")
 		if (
@@ -966,6 +1037,11 @@ func _projectile_hits(projectile: Dictionary, cell: Vector2) -> bool:
 	var dx := float(projectile["x"]) - cell.x
 	var dz := float(projectile["z"]) - cell.y
 	return dx * dx + dz * dz < 0.64
+
+
+func _count_laser_hit(projectile: Dictionary) -> void:
+	projectile["hits"] = int(projectile.get("hits", 0)) + 1
+	achievements.record_laser_hits(int(projectile["hits"]))
 
 
 func _sync_effect_entities() -> void:
@@ -1002,17 +1078,24 @@ func _lose_life(at: Vector2) -> void:
 	combo_count = 0
 	_play_audio("hit")
 	_spawn_particles(at, Color(1.0, 0.27, 0.4), 15)
-	if mode == MODE_DAIDAI:
+	if has_unlimited_lives():
 		_show_effect(_t("fx.daidaiHit"))
 	else:
 		_show_effect(_t("fx.hit", {"lives": lives}))
 
 
+## Daily challenges always use DAILY_LIVES so scores stay comparable across modes.
+func has_unlimited_lives() -> bool:
+	return mode == MODE_DAIDAI and daily == null
+
+
 func can_change_mode() -> bool:
-	return paused or game_over
+	return (paused or game_over) and daily == null
 
 
 func cycle_mode() -> void:
+	if daily != null:
+		return
 	if not can_change_mode():
 		_show_effect(_t("hint.modeLocked"))
 		return
@@ -1030,7 +1113,7 @@ func set_mode(value: String) -> void:
 
 
 func spawn_mushroom() -> bool:
-	if mode != MODE_NORMAL or not mushrooms.is_empty():
+	if mode != MODE_NORMAL or daily != null or not mushrooms.is_empty():
 		return false
 	var cell := _find_free_cell(50)
 	if cell.x < 0:
@@ -1046,6 +1129,7 @@ func spawn_mushroom() -> bool:
 func _collect_mushroom(at: Vector2) -> void:
 	_play_audio("oneup")
 	_spawn_particles(at, Color(0.3, 1.0, 0.4), 18)
+	achievements.record_event("oneup")
 	if lives < MAX_LIVES:
 		lives += 1
 		_show_effect(_t("fx.oneup", {"lives": lives}))
@@ -1060,6 +1144,11 @@ func _finish_game() -> void:
 	snake.set_visual_state(boost_active, god_mode, true)
 	_play_audio("heartbeat_stop")
 	_play_audio("die")
+	if daily != null:
+		_finish_daily_run()
+		achievements.flush()
+		_refresh_ui()
+		return
 	# hi_score may already hold this run's score if it was recorded on pause.
 	var is_new := score > run_start_hi_score and score >= hi_score
 	_record_hi_score()
@@ -1068,6 +1157,7 @@ func _finish_game() -> void:
 		if is_new
 		else _t("over.normal", {"score": score, "hi": hi_score})
 	)
+	achievements.flush()
 	_refresh_ui()
 
 
@@ -1173,23 +1263,52 @@ func _spawn_particles(cell: Vector2, color: Color, count: int) -> void:
 
 
 func _spawn_falling_bean(cell: Vector2, color_index: int) -> void:
-	effects.spawn_falling_bean(cell, color_index)
+	effects.spawn_falling_bean(
+		cell, bean_spawner.allowed_color(color_index), fall_rng if seeded_run else null,
+	)
 
 
 func _spawn_delayed_falling_bean(delay: float) -> void:
+	if seeded_run:
+		_schedule_gameplay_call(delay, _spawn_random_falling_bean)
+		return
 	var generation := resize_generation
 	await get_tree().create_timer(delay).timeout
 	if generation != resize_generation:
 		return
+	_spawn_random_falling_bean()
+
+
+func _spawn_random_falling_bean() -> void:
 	var cell := Vector2i(rng.randi_range(0, cols - 1), rng.randi_range(0, rows - 1))
 	_spawn_falling_bean(cell, rng.randi_range(0, DaiDaiRules.COLORS.size() - 1))
 
 
+func _schedule_gameplay_call(delay: float, callback: Callable) -> void:
+	gameplay_delayed_calls.append({"due_ms": game_clock_ms + delay * 1000.0, "callback": callback})
+
+
+func _run_due_gameplay_calls() -> void:
+	var i := 0
+	while i < gameplay_delayed_calls.size():
+		var entry := gameplay_delayed_calls[i]
+		if game_clock_ms < float(entry["due_ms"]):
+			i += 1
+			continue
+		gameplay_delayed_calls.remove_at(i)
+		(entry["callback"] as Callable).call()
+
+
 func _on_falling_bean_landed(cell: Vector2, color_index: int) -> void:
+	var sky_index := sky_drop_cells.find(cell)
+	if sky_index >= 0:
+		sky_drop_cells.remove_at(sky_index)
 	if _is_occupied(cell):
 		bean_spawner.spawn_bean()
 	else:
 		bean_spawner.add_bean(cell, color_index, false)
+		if sky_index >= 0:
+			bean_spawner.beans.back()["sky_landed_ms"] = game_clock_ms
 
 
 func _on_bean_landed(cell: Vector2) -> void:
@@ -1198,22 +1317,28 @@ func _on_bean_landed(cell: Vector2) -> void:
 
 
 func _update_sky_drop() -> void:
-	var now := Time.get_ticks_msec()
+	# Daily runs use the game clock and a date-seeded stream so drops are shared.
+	var drop_rng := sky_rng if seeded_run else rng
+	var now := game_clock_ms if seeded_run else float(Time.get_ticks_msec())
 	if now < next_sky_drop_ms:
 		return
-	next_sky_drop_ms = now + rng.randf_range(60000.0, 90000.0)
-	for i in range(rng.randi_range(0, 3)):
+	next_sky_drop_ms = now + drop_rng.randf_range(60000.0, 90000.0)
+	# Draw every slot's color up front so occupancy never shifts the schedule stream.
+	var colors: Array[int] = []
+	for _i in range(drop_rng.randi_range(0, 3)):
+		colors.append(drop_rng.randi_range(0, DaiDaiRules.COLORS.size() - 1))
+	for i in range(colors.size()):
 		var cell := _find_free_cell(30)
 		if cell.x >= 0:
-			_spawn_delayed_specific_bean(
-				cell,
-				rng.randi_range(0, DaiDaiRules.COLORS.size() - 1),
-				i * 0.18,
-			)
+			_spawn_delayed_specific_bean(cell, colors[i], i * 0.18)
 
 
 func _spawn_delayed_specific_bean(cell: Vector2i, color_index: int, delay: float) -> void:
 	var generation := resize_generation
+	sky_drop_cells.append(Vector2(cell))
+	if seeded_run:
+		_schedule_gameplay_call(delay, _spawn_falling_bean.bind(Vector2(cell), color_index))
+		return
 	await get_tree().create_timer(delay).timeout
 	if generation != resize_generation:
 		return
@@ -1267,10 +1392,10 @@ func _refresh_ui() -> void:
 	hud.update_state(
 		{
 			"score": score,
-			"hi_score": hi_score,
+			"hi_score": daily_best if daily != null else hi_score,
 			"elapsed_seconds": elapsed_seconds,
 			"length": snake.cells.size(),
-			"lives": -1 if mode == MODE_DAIDAI else lives,
+			"lives": -1 if has_unlimited_lives() else lives,
 			"mode": mode,
 			"mode_selectable": can_change_mode(),
 			"combo_color": combo_color,
@@ -1282,6 +1407,14 @@ func _refresh_ui() -> void:
 			"paused": paused,
 			"game_over": game_over,
 			"muted": audio.is_muted(),
+		},
+	)
+	meta_ui.update_state(
+		{
+			"paused": paused,
+			"game_over": game_over,
+			"has_started": has_started,
+			"daily_active": daily != null,
 		},
 	)
 	_sync_web_e2e_state()
@@ -1327,6 +1460,9 @@ func _save_hi_score() -> void:
 
 
 func _record_hi_score() -> void:
+	# Daily runs keep their own per-day best instead of the mode high score.
+	if daily != null:
+		return
 	if score > hi_score:
 		hi_score = score
 		_save_hi_score()
@@ -1364,6 +1500,144 @@ func _save_recipes() -> void:
 	_save_setting("discovered", Array(discovered_recipes), "recipes")
 
 
+func _setup_meta() -> void:
+	progress = DaiDaiProgressStore.new(
+		"" if OS.get_environment("DAIDAI_TEST") == "1" else DaiDaiProgressStore.DEFAULT_PATH
+	)
+	achievements = DaiDaiAchievements.new(progress)
+	achievements.unlocked.connect(_on_achievement_unlocked)
+	meta_ui = DaiDaiMetaUI.new()
+	hud.ui_root.add_child(meta_ui)
+	meta_ui.setup(hud, achievements)
+	meta_ui.daily_pressed.connect(toggle_daily_mode)
+	meta_ui.wall_toggled.connect(func(_open: bool) -> void: _refresh_ui())
+	creatures.dragonfly_bonus.connect(
+		func(_cell: Vector2, _bonus: int) -> void: achievements.record_event("dragonfly_snack")
+	)
+	creatures.frog_scared.connect(
+		func(_pos: Vector2) -> void: achievements.record_event("frog_scare")
+	)
+
+
+func toggle_daily_mode() -> void:
+	if has_started and not game_over:
+		return
+	set_daily_mode(daily == null)
+
+
+func set_daily_mode(enabled: bool, day_key: int = 0) -> void:
+	meta_ui.close_wall()
+	# Settle the outgoing classic run before the mode flips, and never let a daily
+	# score leak into the mode high score once daily is switched off.
+	_record_hi_score()
+	score = 0
+	daily = DaiDaiDailyChallenge.new(day_key) if enabled else null
+	daily_follows_today = day_key == 0
+	reset_game(false)
+
+
+func _apply_run_rules() -> void:
+	if (
+		daily != null
+		and daily_follows_today
+		and daily.day_key != DaiDaiDailyChallenge.today_key()
+	):
+		# Restarting after midnight moves on to the new day's challenge.
+		daily = DaiDaiDailyChallenge.new()
+	start_length = DaiDaiRules.START_LENGTH
+	shed_length = SHED_LENGTH
+	endless_rain = false
+	next_endless_rain_ms = 0.0
+	sky_drop_cells.clear()
+	bean_spawner.allowed_colors.clear()
+	achievements.start_run()
+	achievements.unlimited_lives = has_unlimited_lives()
+	achievements.hard_mode = mode == MODE_HARD and daily == null
+	meta_ui.set_share_text("")
+	creatures.schedule_scale = 1.0
+	if daily == null:
+		if seeded_run:
+			seeded_run = false
+			rng.randomize()
+			bean_spawner.rng.randomize()
+			creatures.rng.randomize()
+			creatures.schedule_seed = 0
+			next_sky_drop_ms = Time.get_ticks_msec() + rng.randf_range(60000.0, 120000.0)
+		_update_daily_banner()
+		return
+	seeded_run = true
+	lives = DAILY_LIVES
+	start_length = daily.start_length()
+	shed_length = daily.shed_length()
+	endless_rain = daily.endless_rain()
+	bean_spawner.allowed_colors = daily.allowed_colors()
+	rng.seed = daily.seed_for("game")
+	bean_spawner.rng.seed = daily.seed_for("beans")
+	sky_rng.seed = daily.seed_for("sky")
+	fall_rng.seed = daily.seed_for("fall")
+	# Turtles are lethal and frogs/fish move beans, so creatures must match too.
+	creatures.rng.seed = daily.seed_for("creatures")
+	creatures.schedule_seed = daily.seed_for("creature_schedule")
+	creatures.schedule_scale = daily.creature_schedule_scale()
+	next_sky_drop_ms = sky_rng.randf_range(60000.0, 120000.0)
+	_update_daily_banner()
+
+
+func _update_daily_banner() -> void:
+	if daily == null:
+		meta_ui.set_daily_info("")
+		return
+	var record := daily.read_record(progress)
+	daily_best = int(record["best"])
+	meta_ui.set_daily_info(
+		_t(
+			"daily.banner",
+			{
+				"date": daily.date_label(),
+				"icon": daily.modifier_icon(),
+				"modifier": _t("daily.mod.%s" % daily.modifier),
+				"best": daily_best,
+				"streak": int(record["streak"]),
+			},
+		),
+	)
+
+
+func _finish_daily_run() -> void:
+	var result := daily.record_result(progress, score)
+	achievements.record_daily_finished(int(result["streak"]))
+	_update_daily_banner()
+	meta_ui.set_share_text(
+		_t(
+			"daily.share",
+			{
+				"date": daily.date_label(),
+				"score": score,
+				"magic": DaiDaiDailyChallenge.magic_emojis(achievements.run_magics),
+			},
+		).strip_edges(),
+	)
+	_show_message(
+		_t("over.dailyNew", {"score": score})
+		if bool(result["is_new_best"])
+		else _t("over.daily", {"score": score, "best": int(result["best"])})
+	)
+
+
+func _on_achievement_unlocked(id: String) -> void:
+	var definition := {}
+	for candidate in DaiDaiAchievements.DEFINITIONS:
+		if candidate["id"] == id:
+			definition = candidate
+	_play_audio("gold")
+	meta_ui.show_toast(
+		_t(
+			"ach.unlocked",
+			{"icon": definition.get("icon", "🏆"), "name": _t("ach.%s.name" % id)},
+		),
+	)
+
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		_set_application_focus(false)
@@ -1371,9 +1645,16 @@ func _notification(what: int) -> void:
 		_set_application_focus(true)
 	elif what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_record_hi_score()
+		if achievements != null:
+			achievements.flush()
+	elif what == NOTIFICATION_APPLICATION_PAUSED:
+		if achievements != null:
+			achievements.flush()
 
 
 func _set_application_focus(active: bool) -> void:
+	if not active and achievements != null:
+		achievements.flush()
 	audio.set_application_active(active)
 	if not active:
 		mouse_steering = false

@@ -64,6 +64,27 @@ A few neighbours share the pond. Most are harmless and just keep things lively:
 
 A turtle stops and waits when the worm blocks its way, so it never walks into you.
 
+### 📅 Daily Challenge
+
+Press **📅 Daily Challenge** (keyboard Q / gamepad L3) on the start or game-over screen. The run is seeded with your local date (e.g. `20261204`), so everyone gets the same starting bean layout, sky-drop timings and pond creature (fish, dragonfly, frog, turtle) appearances that day, plus one rule modifier picked from the date. To keep scores comparable, daily runs always have 1 life and no 1UP mushrooms, whatever mode is selected:
+
+| Modifier | Effect |
+| -------- | ------ |
+| 🔴🔵 Duo | Only red and blue beans |
+| 📏 Long | Start at length 30 (molting also returns you to 30) |
+| 🌧️ Rain all game | Every bean scores the rain bonus (+10) |
+| 🐍 Fast molt | Molt every 10 beans |
+| 🚫🟣 No purple | No purple beans — no halving to save yourself |
+| 🐸 Pond party | Creatures visit twice as often (turtles included) |
+
+Your best score per day and your consecutive-day streak are tracked locally (no online leaderboard). Game over produces a copyable share line such as `DaiDai Worm 12/04 daily: 380 pts 🔴🔴🟠🟢` (the emoji are the magics and mixed-color chains you triggered, in order: 🌈 rainbow / 🎶 duet / 🎲 three-plus-two); **📋 Copy result** (keyboard C / gamepad RT) puts it on the clipboard. Press **🐛 Classic** to return to the normal game.
+
+### 🏆 Achievements
+
+27 local achievements cover onboarding (first molt, first magic, first mixed-color chain), skill (stack red to ×8, convert 10+ objects with one laser, turn 5 skins back into beans with one green magic, halve with purple while your heart is racing, eat a sky-dropped bean within 1s of landing, score 200 without any magic or chain, 500 in Hard mode, …), the pond (eat a bean a dragonfly is perched on, scare off a frog, collect a 1UP mushroom) and collection (trigger all five magics, a rainbow chain, discover 10 recipes, eat 1000 beans in total, a 7-day daily streak), plus one secret. A toast pops up on unlock, and **🏆 Achievements** (keyboard E / gamepad R3) on the start/pause/game-over screen opens the achievements wall with progress. IDs are stable strings so they can later map onto Google Play Games / Xbox / Microsoft Store achievements. Achievements are suspended while the god-mode cheat is active, and score/length/survival goals do not count in Daidai Mode (unlimited lives).
+
+Daily records and achievement progress are stored next to the high score in `user://settings.cfg`.
+
 ## Differences from the Original
 
 The remake keeps the core 1999 gameplay intact, with some extensions and modern touches:
@@ -112,6 +133,7 @@ godot --headless --path godot --script res://tests/gameplay_test.gd
 godot --headless --path godot --script res://tests/integration_test.gd
 godot --headless --path godot --script res://tests/creatures_test.gd
 godot --headless --path godot --script res://tests/regression_test.gd
+godot --headless --path godot --script res://tests/progression_test.gd
 godot --headless --path godot --script res://tests/performance_test.gd
 godot --headless --path godot --quit-after 120
 ```

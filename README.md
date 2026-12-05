@@ -64,6 +64,27 @@ Microsoft Store 的 Xbox 版本现为原生 Godot 构建，不再使用 PWA 或 
 
 乌龟遇到挡路的呆呆虫会停下等待，不会主动撞上来。
 
+### 📅 每日挑战
+
+开始界面或游戏结束后点 **📅 每日挑战**（键盘 Q / 手柄 L3）进入。以本地日期（如 `20261204`）为种子，同一天所有人拿到相同的开局豆子布局、天降豆时机和池塘小动物（鱼、蜻蜓、青蛙、乌龟）的出场时机，并随机启用一条当日规则。为保证成绩可比，每日挑战固定 1 条命、不出 1UP 蘑菇，与当前选择的模式无关：
+
+| 规则 | 效果 |
+| ---- | ---- |
+| 🔴🔵 双色 | 只有红豆和蓝豆 |
+| 📏 长身 | 开局长度 30（之后蜕皮也回到 30） |
+| 🌧️ 全场雨 | 整局都按降雨计分，每豆 +10 |
+| 🐍 快蜕 | 每 10 颗豆就蜕一次皮 |
+| 🚫🟣 无紫 | 没有紫豆，无法减半救命 |
+| 🐸 池塘派对 | 小动物出没频率翻倍（乌龟也更常来） |
+
+本地记录每天的最佳成绩和连续挑战天数（不上传，无在线排行榜）。挑战结束后会生成可复制的战绩文本，例如 `呆呆虫 12/04 挑战 380 分 🔴🔴🟠🟢`（表情为本局触发魔法和混色连锁的顺序，🌈 彩虹 / 🎶 二重奏 / 🎲 三加二），点 **📋 复制战绩**（键盘 C / 手柄 RT）即可分享到微信等。点 **🐛 经典模式** 返回普通玩法。
+
+### 🏆 成就
+
+27 个本地成就，涵盖入门（第一次蜕皮、第一次魔法、第一次混色连锁）、技巧（红色倍率叠到 ×8、一发圣光转化 10 个以上目标、绿豆一次把 5 段皮变回豆子、心跳加速时用紫豆减半、天降豆落地 1 秒内吃掉、不用任何魔法或连锁拿到 200 分、困难模式 500 分……）、池塘（吃掉停着蜻蜓的豆子、吓跑青蛙、吃到 1UP 蘑菇）和收集（五种魔法全触发、彩虹连锁、配方书发现 10 种配方、累计 1000 颗豆、每日挑战连续 7 天）以及一个隐藏成就。解锁时弹出提示；开始/暂停/结束界面点 **🏆 成就**（键盘 E / 手柄 R3）打开成就墙查看进度。成就使用稳定的字符串 ID，方便日后对接 Google Play Games / Xbox / Microsoft Store 平台成就。God 模式（秘籍）期间不会解锁成就；呆呆模式（无限生命）下分数、长度和存活时间类成就不计。
+
+每日记录与成就进度和最高分一起保存在 `user://settings.cfg`。
+
 ## 与原版的不同
 
 复刻在保留 1999 原版核心玩法的基础上做了一些扩展和现代化调整：
@@ -112,6 +133,7 @@ godot --headless --path godot --script res://tests/gameplay_test.gd
 godot --headless --path godot --script res://tests/integration_test.gd
 godot --headless --path godot --script res://tests/creatures_test.gd
 godot --headless --path godot --script res://tests/regression_test.gd
+godot --headless --path godot --script res://tests/progression_test.gd
 godot --headless --path godot --script res://tests/performance_test.gd
 godot --headless --path godot --quit-after 120
 ```

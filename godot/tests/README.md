@@ -14,3 +14,5 @@ The retired browser suite defined 40 test bodies (52 runs after expanding the 13
 | `smoke.spec.ts` | `integration_test.gd`, `regression_test.gd`, `web_e2e.py`, and the `dist` workflow: real WASM startup, scene/HUD assets, Web shell, loading progress, icons, preview files, and the production PWA artifact |
 
 The old game-specific DOM selectors and mutable `window.__test` bridge are not retained. `Web Preview + ?e2e=1` exposes a read-only state snapshot for exported-browser assertions; production exports expose nothing.
+
+`progression_test.gd` covers features added after the migration: date-seeded daily challenge rules, reproducible layouts, daily best/streak records, share text, achievements (unlocking, persistence, god-mode suspension), the achievements wall, and translations for every locale.
