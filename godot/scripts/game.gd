@@ -675,7 +675,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		var token := _key_token(key_event)
 		if not token.is_empty():
 			_capture_easter_eggs(token)
-		if _try_debug_cheat(key_event.keycode, key_event.shift_pressed):
+		# Web builds report Shift+1 as "!", so debug digits match the physical key.
+		var debug_key := (
+			key_event.physical_keycode
+			if key_event.physical_keycode != KEY_NONE
+			else key_event.keycode
+		)
+		if _try_debug_cheat(debug_key, key_event.shift_pressed):
 			get_viewport().set_input_as_handled()
 			return
 		if key_event.keycode == KEY_ENTER and (paused or game_over):

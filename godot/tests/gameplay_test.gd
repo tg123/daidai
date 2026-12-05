@@ -549,6 +549,17 @@ func _run() -> void:
 			"shift+1 summons a fish instead of red magic",
 		)
 		game.reset_game(false)
+		var web_shift_one := InputEventKey.new()
+		web_shift_one.pressed = true
+		web_shift_one.shift_pressed = true
+		web_shift_one.keycode = KEY_EXCLAM
+		web_shift_one.physical_keycode = KEY_1
+		game._unhandled_input(web_shift_one)
+		_check(
+			game.creatures.count(DaiDaiPondCreatures.Kind.FISH) == 1,
+			"web-style shift+1 (reported as !) still summons a fish",
+		)
+		game.reset_game(false)
 		_check(game._try_debug_cheat(KEY_3), "debug key 3 is accepted")
 		_check(
 			game.effects.falling_beans.size() == 5,
