@@ -65,6 +65,8 @@ var projectile_material: StandardMaterial3D
 var gold_effect_mesh: SphereMesh
 var gold_effect_material: StandardMaterial3D
 var reduced_web_quality := false
+## Winter ice over the water surface, 0..1 (set by DaiDaiSeasons).
+var water_frost := 0.0
 
 
 func _ready() -> void:
@@ -793,6 +795,12 @@ void fragment() {
 	atmosphere_node.add_child(floor_mesh)
 
 
+func set_water_frost(amount: float) -> void:
+	water_frost = clampf(amount, 0.0, 1.0)
+	if is_instance_valid(water_mesh) and water_mesh.material_override is ShaderMaterial:
+		(water_mesh.material_override as ShaderMaterial).set_shader_parameter("frost", water_frost)
+
+
 func _build_water() -> void:
 	water_mesh = MeshInstance3D.new()
 	var mesh := PlaneMesh.new()
@@ -805,6 +813,7 @@ func _build_water() -> void:
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
 uniform bool high_quality = true;
+uniform float frost = 0.0;
 uniform vec3 sun_direction = vec3(-0.35, 0.8, 0.48);
 uniform vec2 glint_tilt = vec2(0.1, -0.16);
 varying vec3 world_position;
@@ -839,7 +848,7 @@ float surface(vec2 p, float t) {
 }
 void vertex() {
 	vec3 world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	VERTEX.y += swell(world.xz, TIME);
+	VERTEX.y += swell(world.xz, TIME) * (1.0 - frost * 0.8);
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 void fragment() {
@@ -864,13 +873,21 @@ void fragment() {
 	vec3 sky = vec3(0.72, 0.93, 0.95);
 	vec3 color = mix(deep, sky, clamp(fresnel * 2.5 + diffuse * 0.12, 0.0, 1.0));
 	float sheen = smoothstep(0.12, 0.32, h) * 0.035;
+	float alpha = 0.035 + fresnel * 0.35 + sheen + glint * 0.85;
+	if (frost > 0.0) {
+		// Winter: a pale sheet of ice with faint cracks over the pond.
+		float crack = 1.0 - smoothstep(0.0, 0.045, abs(gradient_noise(p * 0.42)));
+		color = mix(color, vec3(0.84, 0.93, 1.0) + crack * 0.15, frost * 0.8);
+		alpha = mix(alpha, 0.36 + fresnel * 0.3 + crack * 0.3, frost);
+	}
 	ALBEDO = color + vec3(1.0, 0.98, 0.9) * glint;
-	ALPHA = clamp(0.035 + fresnel * 0.35 + sheen + glint * 0.85, 0.0, 0.9);
+	ALPHA = clamp(alpha, 0.0, 0.9);
 }
 """
 	var material := ShaderMaterial.new()
 	material.shader = shader
 	material.set_shader_parameter("high_quality", not reduced_web_quality)
+	material.set_shader_parameter("frost", water_frost)
 	water_mesh.material_override = material
 	water_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	water_mesh.position = Vector3((cols - 1) / 2.0, WATER_SURFACE_Y, (rows - 1) / 2.0)

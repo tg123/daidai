@@ -14,6 +14,8 @@
 - All 13 web locales with the same fallback and placeholder rules
 - Original music and sound effects, with persisted mute state
 - Date-seeded daily challenge (shared layout/sky drops/pond creatures, one daily rule modifier, local best/streak, copyable share text) and 27 local achievements with toasts and an achievements wall
+- Calendar seasons (spring petals, summer fireflies, autumn leaves, winter snow and frost) and a run-clock day/night cycle drawn by one full-screen canvas shader (no 3D lights), plus seasonal daily rules: dark night, leaves hiding beans, and icy turning inertia
+- Melodic eating: chain progress climbs a synthesized pentatonic phrase and a rainbow strums a chord
 
 The same Godot scenes and scripts power WebAssembly and every native export.
 
@@ -35,7 +37,9 @@ godot/
 │   ├── pond_creatures.gd    # Fish, dragonflies, frogs, and turtles
 │   ├── hud.gd               # HUD, controls, locale menu, overlays
 │   ├── i18n.gd              # Locale selection and translation
-│   ├── audio_manager.gd     # Music, SFX, loops, and mute state
+│   ├── audio_manager.gd     # Music, SFX, loops, melody notes, and mute state
+│   ├── melody.gd            # Chain-step pitch rules and synthesized tones
+│   ├── seasons.gd           # Seasons, day/night overlay, leaves, and ice turning
 │   ├── daily_challenge.gd   # Date seeds, daily modifiers, best/streak records
 │   ├── achievements.gd      # Achievement definitions, tracking, persistence
 │   ├── progress_store.gd    # Shared user://settings.cfg section storage
@@ -51,6 +55,7 @@ godot/
 	├── creatures_test.gd
 	├── regression_test.gd
 	├── progression_test.gd
+	├── seasons_test.gd
 	└── performance_test.gd
 ```
 
@@ -150,11 +155,12 @@ godot --headless --path godot --script res://tests/integration_test.gd
 godot --headless --path godot --script res://tests/creatures_test.gd
 godot --headless --path godot --script res://tests/regression_test.gd
 godot --headless --path godot --script res://tests/progression_test.gd
+godot --headless --path godot --script res://tests/seasons_test.gd
 godot --headless --path godot --script res://tests/performance_test.gd
 godot --headless --path godot --quit-after 120
 ```
 
-Translations are maintained directly in `assets/i18n.json`. Audio assets use Ogg Vorbis so the same files work in native and Web exports.
+Translations are maintained directly in `assets/i18n.json`. Audio assets use Ogg Vorbis so the same files work in native and Web exports; the melody notes are synthesized at startup into `AudioStreamWAV` samples.
 
 The bundled Noto fonts are licensed under the SIL Open Font License 1.1. Their source license notices are retained in `assets/fonts/*-OFL.txt`.
 

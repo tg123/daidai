@@ -11,6 +11,9 @@ var previous_cells: Array[Vector2] = []
 var eaten_colors: Array[int] = []
 var direction := Vector2.RIGHT
 var next_direction := Vector2.RIGHT
+## Largest heading change per tick in radians; 0 turns instantly. The frozen
+## pond (winter daily rule) limits it so turns slide around in an arc.
+var max_turn := 0.0
 var cols := 40
 var rows := 30
 var boost_active := false
@@ -78,6 +81,19 @@ func _refresh_visible_wrap_mirrors() -> void:
 			offset.y = 0.0
 			mirror.transform = source.transform
 			mirror.position = source.position + offset
+
+
+## Heading for the next tick: next_direction, or on ice the current heading
+## rotated toward it by at most max_turn (a reversal arcs the same way every time).
+func step_direction() -> Vector2:
+	var target := next_direction.normalized()
+	if max_turn <= 0.0 or direction.is_zero_approx():
+		return target
+	var current := direction.normalized()
+	var angle := current.angle_to(target)
+	if absf(angle) <= max_turn:
+		return target
+	return current.rotated(max_turn if angle > 0.0 else -max_turn).normalized()
 
 
 func set_palette(new_head_color: Color, new_body_color: Color) -> void:

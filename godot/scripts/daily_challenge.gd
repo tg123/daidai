@@ -9,7 +9,7 @@ const SECTION := "daily"
 const MAX_STORED_DAYS := 62
 const DEFAULT_SHED_EVERY := 20
 const MODIFIERS: Array[String] = [
-	"duo", "long", "rain", "fast_shed", "no_purple", "pond_party",
+	"duo", "long", "rain", "fast_shed", "no_purple", "pond_party", "night", "autumn", "winter",
 ]
 const MODIFIER_ICONS := {
 	"duo": "🔴🔵",
@@ -18,7 +18,12 @@ const MODIFIER_ICONS := {
 	"fast_shed": "🐍",
 	"no_purple": "🚫🟣",
 	"pond_party": "🐸",
+	"night": "🌙",
+	"autumn": "🍂",
+	"winter": "❄️",
 }
+## Modifiers that are DaiDaiSeasons rules (dark night, leaves hiding beans, ice).
+const SEASON_RULES: Array[String] = ["night", "autumn", "winter"]
 ## Share-text log codes: 0-4 are same-color magics (DaiDaiRules color order),
 ## followed by the mixed-color chains.
 const MAGIC_EMOJI: Array[String] = ["🔴", "🔵", "🟢", "🟠", "🟣", "🌈", "🎶", "🎲"]
@@ -112,6 +117,11 @@ func endless_rain() -> bool:
 ## Multiplier for pond-creature spawn delays (pond party halves them).
 func creature_schedule_scale() -> float:
 	return 0.5 if modifier == "pond_party" else 1.0
+
+
+## The DaiDaiSeasons rule for today ("" when the modifier is not seasonal).
+func season_rule() -> String:
+	return modifier if modifier in SEASON_RULES else ""
 
 
 func read_record(store: DaiDaiProgressStore) -> Dictionary:

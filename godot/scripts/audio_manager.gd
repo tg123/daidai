@@ -10,15 +10,25 @@ class_name DaiDaiAudio
 ##
 ## Public API for game.gd:
 ##   play(type)
+##   play_note(chain_step)   play_chord()   (melodic eating, see DaiDaiMelody)
 ##   set_muted(bool)   toggle_muted()   is_muted()
 ##   set_loop_volume(name, volume [, ramp_time])
 
 const CONFIG_PATH := "user://daidai.cfg"
 const CONFIG_SECTION := "audio"
 const CONFIG_KEY_MUTED := "muted"
+const NOTE_VOLUME := 0.42
+const CHORD_VOLUME := 0.24
 
 # Streams loaded at _ready (non-looping, shared)
 var _streams: Dictionary = {}
+
+# Synthesized melody tones: frequency (float) → AudioStreamWAV
+var _tones: Dictionary = {}
+
+## Last melody note index (0-based) and chord requested, kept even while muted.
+var last_note := -1
+var chord_count := 0
 
 # Active loop players: name (String) → AudioStreamPlayer
 var _loops: Dictionary = {}
@@ -33,6 +43,9 @@ var _application_active := true
 func _ready() -> void:
 	_load_persisted()
 	_preload_streams()
+	for frequency: float in DaiDaiMelody.PHRASE + DaiDaiMelody.CHORD:
+		if not _tones.has(frequency):
+			_tones[frequency] = DaiDaiMelody.create_tone(frequency)
 	if OS.get_environment("DAIDAI_TEST") != "1":
 		_start_loop("music", 0.3)
 
@@ -46,6 +59,7 @@ func _exit_tree() -> void:
 	_loops.clear()
 	_loop_volumes.clear()
 	_streams.clear()
+	_tones.clear()
 
 
 # ── Stream loading ────────────────────────────────────────────────────────────
@@ -87,12 +101,46 @@ func _play_oneshot(stream_name: String, volume: float) -> void:
 	if not _streams.has(stream_name):
 		push_warning("DaiDaiAudio: no stream loaded for '" + stream_name + "'")
 		return
+	_play_stream(_streams[stream_name], volume)
+
+
+func _play_stream(stream: AudioStream, volume: float) -> void:
+	if _muted or not _application_active:
+		return
 	var player := AudioStreamPlayer.new()
 	add_child(player)
-	player.stream = _streams[stream_name]
+	player.stream = stream
 	player.volume_db = linear_to_db(volume)
 	player.play()
 	player.finished.connect(player.queue_free)
+
+
+func _play_tone(frequency: float, volume: float) -> void:
+	if _tones.has(frequency):
+		_play_stream(_tones[frequency], volume)
+
+
+# ── Melodic eating ────────────────────────────────────────────────────────────
+
+## Plays the phrase note for a chain step (1..5, see DaiDaiMelody.chain_step).
+func play_note(chain_step: int) -> void:
+	if chain_step <= 0:
+		return
+	last_note = clampi(chain_step, 1, DaiDaiMelody.PHRASE.size()) - 1
+	_play_tone(DaiDaiMelody.note_for_step(chain_step), NOTE_VOLUME)
+
+
+## Strums the rainbow chord from its lowest note up.
+func play_chord() -> void:
+	chord_count += 1
+	for i in range(DaiDaiMelody.CHORD.size()):
+		var frequency: float = DaiDaiMelody.CHORD[i]
+		if i == 0:
+			_play_tone(frequency, CHORD_VOLUME)
+		else:
+			get_tree().create_timer(i * DaiDaiMelody.STRUM_SECONDS).timeout.connect(
+				_play_tone.bind(frequency, CHORD_VOLUME)
+			)
 
 
 # ── Loop management ───────────────────────────────────────────────────────────

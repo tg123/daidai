@@ -104,6 +104,7 @@ var web_e2e_enabled := false
 var progress: DaiDaiProgressStore
 var achievements: DaiDaiAchievements
 var meta_ui: DaiDaiMetaUI
+var seasons: DaiDaiSeasons
 var daily: DaiDaiDailyChallenge = null
 var daily_follows_today := true
 var daily_best := 0
@@ -248,6 +249,10 @@ func _ready() -> void:
 	hud.bind_game(self)
 	_setup_meta()
 	creatures.setup(snake, bean_spawner, effects, audio, hud, _is_occupied)
+	seasons = DaiDaiSeasons.new()
+	seasons.name = "Seasons"
+	add_child(seasons)
+	seasons.setup(self)
 	reset_game(false)
 	next_sky_drop_ms = Time.get_ticks_msec() + rng.randf_range(60000.0, 120000.0)
 
@@ -353,6 +358,10 @@ func reset_game(run_immediately: bool = false) -> void:
 	growth_pending = start_length - DaiDaiRules.START_LENGTH
 	creatures.reset(cols, rows)
 	_fit_camera()
+	seasons.start_run(
+		daily.season_rule() if daily != null else "",
+		daily.seed_for("seasons") if daily != null else 0,
+	)
 	_show_message("" if run_immediately else _start_prompt())
 	if run_immediately:
 		_play_audio("start")
@@ -478,7 +487,7 @@ func _step_players(movers: Array[DaiDaiPlayer]) -> void:
 			_end_boost(player)
 		var worm := player.snake
 		worm.begin_step()
-		worm.direction = worm.next_direction.normalized()
+		worm.direction = worm.step_direction()
 		previous_heads.append(worm.cells[0])
 		heads.append(DaiDaiRules.wrap_position(worm.cells[0] + worm.direction, cols, rows))
 
@@ -554,6 +563,7 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 	var worm := player.snake
 	worm.cells.push_front(head)
 	effects.spawn_ripple(worm.cell_to_world(head))
+	seasons.on_worm_moved(previous_head, head, player == player_one)
 
 	sweep_pending = bean_spawner.consume_along(previous_head, head)
 	while not sweep_pending.is_empty():
@@ -710,6 +720,7 @@ func _eat_bean(bean: Dictionary, bonus: int = 0, player: DaiDaiPlayer = null) ->
 	else:
 		player.combo_color = color_index
 		player.combo_count = 1
+	audio.play_note(DaiDaiMelody.chain_step(player.color_history))
 	# Each bean feeds at most one combo: any trigger consumes both the
 	# same-color counter and the sequence history.
 	if player.combo_count >= DaiDaiRules.COMBO_THRESHOLD:
@@ -860,6 +871,7 @@ func trigger_sequence_combo(
 	match kind:
 		"rainbow":
 			_play_audio("magic_orange")
+			audio.play_chord()
 			player.score += sequence_points
 			_turn_beans_gold(DaiDaiRules.RAINBOW_DURATION_MS)
 			for i in range(DaiDaiRules.COLORS.size()):
@@ -1414,7 +1426,9 @@ func _steer(next: Vector2, player: DaiDaiPlayer = null) -> void:
 	):
 		var worm := player.snake
 		var next_head := DaiDaiRules.wrap_position(worm.cells[0] + next.normalized(), cols, rows)
-		if worm.cells.size() > 1 and DaiDaiRules.movement_hits(
+		# On ice the heading only turns ICE_MAX_TURN per tick, so a sharp request
+		# arcs around instead of stepping into the neck and is kept.
+		if worm.max_turn <= 0.0 and worm.cells.size() > 1 and DaiDaiRules.movement_hits(
 			worm.cells[0], next_head, worm.cells[1],
 			DaiDaiSnake.HEAD_RADIUS + DaiDaiSnake.BODY_RADIUS, cols, rows,
 		):

@@ -938,7 +938,7 @@ func _in_head_path(cell: Vector2, radius: float) -> bool:
 	if snake == null or snake.cells.is_empty():
 		return false
 	var head := snake.cells[0]
-	var next := DaiDaiRules.wrap_position(head + snake.next_direction.normalized(), cols, rows)
+	var next := DaiDaiRules.wrap_position(head + snake.step_direction(), cols, rows)
 	return DaiDaiRules.movement_hits(head, next, cell, radius, cols, rows)
 
 

@@ -55,6 +55,17 @@ Beyond five of a kind, the **order of colors** you eat forms mixed-color chain r
 Any chain (same-color or mixed) clears the color history and same-color counter, so each bean counts toward at most one chain and nothing double-triggers.
 While paused, open the **Recipe Book** with the 📖 button (keyboard R / gamepad RB): same-color magic is always listed, while mixed recipes unlock only once you discover them (31 variants in total, saved locally).
 
+**🎵 Melodic eating**: every bean that extends a chain (a same-color run, or a rainbow / duet / three-plus-two in progress) plays one step higher on a major pentatonic scale — do re mi sol and the high do — so the five beans that fire a chain always sing a short phrase. Breaking the chain drops back to the low note, and a rainbow strums a full chord. The notes are samples synthesized at startup, play through Web Audio in browsers too, and stay silent while muted.
+
+### 🌙 Day/night & seasons
+
+The pond changes with the time and the season (purely cosmetic — classic rules are unchanged):
+
+- **Seasons** follow your local calendar month: spring (Mar–May) drifts pink petals, summer (Jun–Aug) brings more fireflies at night, autumn (Sep–Nov) floats a few small translucent leaves that never land on beans, and winter (Dec–Feb) snows and puts a thin frost on the water.
+- **Day and night** follow the run's game clock: dusk falls after about two minutes, then a mild ~40-second night (only slightly darker, beans glow and fireflies come out), then dawn, and the cycle repeats. Pausing stops the clock.
+
+Seasons only affect gameplay as daily-challenge modifiers (🌙 / 🍂 / ❄️ below); they are off in classic play.
+
 A few neighbours share the pond. Most are harmless and just keep things lively:
 
 | Creature      | Behavior                                                                                          |
@@ -78,6 +89,9 @@ Press **📅 Daily Challenge** (keyboard Q / gamepad L3) on the start or game-ov
 | 🐍 Fast molt | Molt every 10 beans |
 | 🚫🟣 No purple | No purple beans — no halving to save yourself |
 | 🐸 Pond party | Creatures visit twice as often (turtles included) |
+| 🌙 Moonlit pond | Night all run: only a circle ahead of the worm is lit, beans and fireflies glow, and shed skin and turtles keep a faint glow |
+| 🍂 Falling leaves | 8 leaves start on top of beans and another falls every so often (up to 12); hidden beans can still be eaten, swimming past pushes a leaf aside, and rising bubbles give hidden beans away |
+| ❄️ Frozen pond | The pond is iced over and turning has inertia: at most 30° per step, so sharp turns slide around in an arc (instant reversal is still blocked) |
 
 Your best score per day and your consecutive-day streak are tracked locally (no online leaderboard). Game over produces a copyable share line such as `DaiDai Worm 12/04 daily: 380 pts 🔴🔴🟠🟢` (the emoji are the magics and mixed-color chains you triggered, in order: 🌈 rainbow / 🎶 duet / 🎲 three-plus-two); **📋 Copy result** (keyboard C / gamepad RT) puts it on the clipboard. Press **🐛 Classic** to return to the normal game.
 
@@ -121,7 +135,8 @@ The remake keeps the core 1999 gameplay intact, with some extensions and modern 
 - **🌧️ Rain of beans** — Replaces the original "delete a random bean every 60s" rule. Starting 60–120s in, 0–3 beans drop from the sky at random times (at most once every 60s), complete with splash ripples.
 - **🐍 Molting** — Every 20 beans you molt; shed skin stays on the map permanently and kills you on contact (same as the original). The orange holy light/laser can convert shed into gold beans, and the green vitality magic can convert up to 5 random shed segments back into normal beans (both match the original).
 - **🐸 Pond creatures** — New fish, dragonflies, frogs, and turtles visit at random intervals of play time (they freeze while paused). Fish move beans, frogs steal them, and dragonfly beans pay a bonus; only turtles are lethal, and their entry is always telegraphed.
-- **🎵 Audio / music** — Fully rebuilt with Godot's audio system and played through the Web Audio API in browsers.
+- **🎵 Audio / music** — Fully rebuilt with Godot's audio system and played through the Web Audio API in browsers; bean chains climb a pentatonic scale and a rainbow plays a chord.
+- **🌙 Day/night & seasons** — A day/night cycle over each run and seasonal looks from the calendar month; darkness, leaf-covered beans and icy turning appear as daily-challenge modifiers.
 - **🎮 Multi-input** — Keyboard / mouse / touch swipe / Xbox & PlayStation gamepads all supported, with automatic detection and matching on-screen prompts.
 
 ## Credits
@@ -156,6 +171,7 @@ godot --headless --path godot --script res://tests/integration_test.gd
 godot --headless --path godot --script res://tests/creatures_test.gd
 godot --headless --path godot --script res://tests/regression_test.gd
 godot --headless --path godot --script res://tests/progression_test.gd
+godot --headless --path godot --script res://tests/seasons_test.gd
 godot --headless --path godot --script res://tests/performance_test.gd
 godot --headless --path godot --quit-after 120
 ```
