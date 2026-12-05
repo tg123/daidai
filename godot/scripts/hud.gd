@@ -758,7 +758,7 @@ func _refresh_static_text() -> void:
 	)
 	players_button.tooltip_text = "%s (%s)" % [translate("btn.players"), players_hint]
 	var controls := pause_button.tooltip_text
-	if DaiDaiPlayer.versus_supported():
+	if game != null and bool(game.call("versus_available")):
 		controls += "   ·   %s" % players_hint
 	instructions.text = "%s   |   🔴 %s   🔵 %s   🟢 %s   🟠 %s   🟣 %s" % [
 		controls,
@@ -997,6 +997,8 @@ func _apply_responsive_layout() -> void:
 func _on_viewport_size_changed() -> void:
 	_resize_ui_root()
 	_apply_responsive_layout()
+	# The 1P/2P hint depends on whether the screen is big enough for versus.
+	_refresh_static_text()
 
 
 # Lays out the message, restart and mode buttons in the band between the top bar and

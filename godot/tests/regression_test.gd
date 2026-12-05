@@ -34,6 +34,7 @@ func _run() -> void:
 	_test_tribute_sequence(game)
 	await _test_short_screen_overlay(game)
 	await _test_versus_input_overlay(game)
+	_test_small_screens_drop_versus(game)
 	_test_web_distribution_contract()
 
 	game.free()
@@ -330,15 +331,14 @@ func _test_narrow_portrait_overlay(game: DaiDaiGame) -> void:
 func _test_versus_input_overlay(game: DaiDaiGame) -> void:
 	var hud := game.hud
 	var previous_locale := hud.i18n.get_locale()
+	game.screen_size_override = Vector2(1280, 720)
 	game.reset_game(false)
 	game.set_versus(true)
 	game.set_process(false)
 	game.player_one.input_device = DaiDaiPlayer.INPUT_WASD
 	game.player_two.input_device = DaiDaiPlayer.INPUT_ARROWS
-	var screens := [
-		Vector2(568, 320), Vector2(640, 360), Vector2(844, 390), Vector2(1280, 720),
-		Vector2(320, 568), Vector2(360, 640),
-	]
+	# Phone-sized screens drop 2P entirely, so only check screens that keep it.
+	var screens := [Vector2(800, 480), Vector2(1024, 600), Vector2(1280, 720)]
 	for locale in ["en-us", "ru-ru"]:
 		hud.set_locale(locale)
 		for screen in screens:
@@ -399,6 +399,55 @@ func _test_versus_input_overlay(game: DaiDaiGame) -> void:
 	game.set_process(false)
 	hud.set_locale(previous_locale)
 	hud._on_viewport_size_changed()
+	game._refresh_ui()
+
+
+func _test_small_screens_drop_versus(game: DaiDaiGame) -> void:
+	var tab := InputEventKey.new()
+	tab.keycode = KEY_TAB
+	tab.pressed = true
+	for screen in [
+		Vector2(390, 844), Vector2(360, 640), Vector2(720, 1280),
+		Vector2(568, 320), Vector2(844, 390),
+	]:
+		game.screen_size_override = screen
+		game.hud._on_viewport_size_changed()
+		game.reset_game(false)
+		game.set_process(false)
+		game._unhandled_input(tab)
+		game.set_versus(true)
+		game._refresh_ui()
+		var label := "%dx%d" % [screen.x, screen.y]
+		_check(not game.versus, "%s: phone-sized screens cannot start versus" % label)
+		_check(not game.hud.players_button.visible, "%s: the 1P/2P button is hidden" % label)
+		_check(
+			not game.hud.instructions.text.contains(game.hud.translate("hint.playersKey")),
+			"%s: the 1P/2P hint is hidden" % label,
+		)
+
+	game.screen_size_override = Vector2(1280, 720)
+	game.reset_game(false)
+	game.set_process(false)
+	game.hud._on_viewport_size_changed()
+	game._refresh_ui()
+	_check(
+		game.hud.players_button.visible
+		and game.hud.instructions.text.contains(game.hud.translate("hint.playersKey")),
+		"desktop screens offer 1P/2P",
+	)
+	game.set_versus(true)
+	_check(game.versus, "desktop screens can start versus")
+	game.set_paused(false)
+	game.screen_size_override = Vector2(390, 844)
+	game._on_viewport_size_changed()
+	_check(
+		not game.versus and game.players.size() == 1 and not game.player_two.snake.visible,
+		"shrinking to a phone-sized screen ends 2P and returns to single-player",
+	)
+	game.screen_size_override = Vector2.ZERO
+	game.reset_game(false)
+	game.set_process(false)
+	game.hud._on_viewport_size_changed()
 	game._refresh_ui()
 
 

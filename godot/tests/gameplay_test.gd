@@ -23,6 +23,8 @@ func _run() -> void:
 	game.set_process(false)
 	(game.audio as DaiDaiAudio).set_muted(true)
 	game.set_mode(DaiDaiGame.MODE_NORMAL)
+	# The headless window is 64x64; versus tests simulate a desktop screen.
+	game.screen_size_override = Vector2(1280, 720)
 	var snake := game.snake
 	var spawner := game.bean_spawner
 

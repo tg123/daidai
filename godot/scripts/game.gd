@@ -20,6 +20,8 @@ const MOBILE_BASE_DPI := 160.0
 const MAX_MOBILE_SCALE := 3.0
 const PROJECTILE_STEP_SECONDS := 1.0 / 60.0
 const VERSUS_ROUNDS_TO_WIN := 2
+## Below this visible height (in logical pixels) the pond is too small for 2P.
+const VERSUS_MIN_HEIGHT := 480.0
 const VERSUS_TICK_EPSILON_MS := 0.001
 const START_LIVES := 3
 const MAX_LIVES := 5
@@ -80,6 +82,8 @@ var mouse_target := Vector2.ZERO
 ## Lists connected gamepad device ids; versus "gamepad N" is entry N-1. Tests swap it
 ## to simulate connected pads.
 var connected_joypads := Callable(Input, "get_connected_joypads")
+## Tests set this to simulate a screen size; zero uses the real viewport.
+var screen_size_override := Vector2.ZERO
 var typed_buffer := ""
 var konami_buffer: Array[String] = []
 var heart_buffer: Array[String] = []
@@ -1017,7 +1021,7 @@ func toggle_pause() -> void:
 ## Switching between 1P and 2P is only allowed from a menu state and starts a
 ## fresh, paused match.
 func set_versus(value: bool) -> void:
-	if value and not DaiDaiPlayer.versus_supported():
+	if value and not versus_available():
 		return
 	if value == versus or (not paused and not game_over):
 		return
@@ -1834,6 +1838,21 @@ func _has_touch_controls() -> bool:
 	return DaiDaiWebQuality.has_coarse_pointer()
 
 
+## Two players need a keyboard/gamepad platform and room for two worms, so small
+## (phone-sized) screens are single-player only.
+func versus_available() -> bool:
+	if not DaiDaiPlayer.versus_supported():
+		return false
+	var size := (
+		screen_size_override
+		if screen_size_override != Vector2.ZERO
+		else get_viewport().get_visible_rect().size
+	)
+	return not (
+		_is_mobile_view(size) or size.y < VERSUS_MIN_HEIGHT * viewport_pixel_scale
+	)
+
+
 func _is_occupied(cell: Vector2) -> bool:
 	for player in players:
 		if player.snake.has_cell(cell):
@@ -2060,7 +2079,7 @@ func _refresh_ui() -> void:
 			"game_over": game_over,
 			"muted": audio.is_muted(),
 			"versus": versus,
-			"versus_supported": DaiDaiPlayer.versus_supported(),
+			"versus_supported": versus_available(),
 			"players": player_states,
 			"round_wins": round_wins,
 			"next_round": versus and game_over and not match_over,
@@ -2325,6 +2344,7 @@ func _set_application_focus(active: bool) -> void:
 
 
 func _on_viewport_size_changed() -> void:
+	_leave_versus_if_unavailable()
 	var current := get_viewport().get_visible_rect().size
 	if (
 		absf(current.x - viewport_baseline.x) < 80.0 * viewport_pixel_scale
@@ -2341,3 +2361,11 @@ func _reset_after_resize(generation: int) -> void:
 	await get_tree().create_timer(0.8).timeout
 	if generation == resize_generation:
 		reset_game(false)
+
+
+## Shrinking the window to a phone-sized screen ends a 2P match and returns to 1P.
+func _leave_versus_if_unavailable() -> void:
+	if not versus or versus_available():
+		return
+	_apply_versus(false)
+	reset_game(false)
