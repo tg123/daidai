@@ -2426,6 +2426,7 @@ func _leave_versus_if_unavailable() -> void:
 	_apply_versus(false)
 	reset_game(false)
 
+
 func _setup_upgrades() -> void:
 	upgrade_picker = DaiDaiUpgradePicker.new()
 	hud.ui_root.add_child(upgrade_picker)
