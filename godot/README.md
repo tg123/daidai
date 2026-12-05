@@ -33,6 +33,7 @@ godot/
 │   ├── bean_visuals.gd      # Power-themed bean meshes and shader
 │   ├── effects.gd           # Pond environment and gameplay effects
 │   ├── pond_creatures.gd    # Fish, dragonflies, frogs, and turtles
+│   ├── catfish_boss.gd      # Catfish King boss: telegraph, waves, laser HP, gold pile
 │   ├── hud.gd               # HUD, controls, locale menu, overlays
 │   ├── i18n.gd              # Locale selection and translation
 │   ├── audio_manager.gd     # Music, SFX, loops, and mute state
@@ -49,6 +50,7 @@ godot/
 	├── gameplay_test.gd
 	├── integration_test.gd
 	├── creatures_test.gd
+	├── catfish_test.gd
 	├── regression_test.gd
 	├── progression_test.gd
 	└── performance_test.gd
@@ -69,7 +71,9 @@ Controls are consistent across targets:
 
 All headings use the same movement speed. Releasing direction input keeps the current heading. Direct reversals and backward turns into the segment immediately behind the head are ignored, preserving the last valid heading or pending turn. Other body and shed-skin collisions still end the game. Movement, body following, pickups, and collisions use floating-point positions with wraparound at the pond edges.
 
-Debug builds also expose direct effect testing: `1`–`5` trigger the five color powers, `6` adds one growth unit, `7`/`8`/`9` fire a rainbow, red-blue duet, or red-purple three-plus-two sequence combo without recording a recipe discovery, and `Shift`+`1`/`2`/`3`/`4` summon a fish, dragonfly, frog, or turtle. Release exports disable these shortcuts.
+Debug builds also expose direct effect testing: `1`–`5` trigger the five color powers, `6` adds one growth unit, `7`/`8`/`9` fire a rainbow, red-blue duet, or red-purple three-plus-two sequence combo without recording a recipe discovery, and `Shift`+`1`/`2`/`3`/`4`/`5` summon a fish, dragonfly, frog, turtle, or the Catfish King. Release exports disable these shortcuts.
+
+The Catfish King (`catfish_boss.gd`) runs on the game clock in single-player only. Per-mode timing lives in `DaiDaiCatfishBoss.DIFFICULTY`; daily runs use the normal settings with `seed_for("catfish")` (spots and spat-row lanes) and `seed_for("catfish_schedule")` (visit timing), and skip days whose bean colors exclude orange. `game.gd` hooks it into movement collisions, laser steps (`take_laser_hit`), bean occupancy, and the gold-pile reward. Headless tests (`DAIDAI_TEST=1`) keep it off unless a test sets `catfish_enabled = true` and resets the game.
 
 ## Browser export
 
@@ -148,6 +152,7 @@ godot --headless --path godot --script res://tests/rules_test.gd
 godot --headless --path godot --script res://tests/gameplay_test.gd
 godot --headless --path godot --script res://tests/integration_test.gd
 godot --headless --path godot --script res://tests/creatures_test.gd
+godot --headless --path godot --script res://tests/catfish_test.gd
 godot --headless --path godot --script res://tests/regression_test.gd
 godot --headless --path godot --script res://tests/progression_test.gd
 godot --headless --path godot --script res://tests/performance_test.gd

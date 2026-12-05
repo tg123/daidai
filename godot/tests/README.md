@@ -16,3 +16,5 @@ The retired browser suite defined 40 test bodies (52 runs after expanding the 13
 The old game-specific DOM selectors and mutable `window.__test` bridge are not retained. `Web Preview + ?e2e=1` exposes a read-only state snapshot for exported-browser assertions; production exports expose nothing.
 
 `progression_test.gd` covers features added after the migration: date-seeded daily challenge rules, reproducible layouts, daily best/streak records, share text, achievements (unlocking, persistence, god-mode suspension), the achievements wall, and translations for every locale.
+
+`catfish_test.gd` covers the Catfish King boss: its schedule and per-mode difficulty, the harmless shadow telegraph, never landing on or in front of the worm, lethal contact, bean-swallowing waves and the spat orange row (including aiming the laser by eating it), laser hits, the gold-pile reward and achievements, the penalty-free timeout, pause/reset, daily seeding, versus exclusion, the debug key, and translations.

@@ -83,6 +83,16 @@ jobs:
             throw "Godot pond creature tests failed with exit code $($process.ExitCode)."
           }
 
+      - name: Run catfish boss tests
+        shell: pwsh
+        run: |
+          $process = Start-Process -FilePath $env:GODOT `
+            -ArgumentList @("--headless", "--path", "godot", "--script", "res://tests/catfish_test.gd") `
+            -NoNewWindow -Wait -PassThru
+          if ($process.ExitCode -ne 0) {
+            throw "Godot catfish boss tests failed with exit code $($process.ExitCode)."
+          }
+
       - name: Run migrated E2E regressions
         shell: pwsh
         run: |

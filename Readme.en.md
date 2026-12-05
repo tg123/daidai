@@ -66,6 +66,24 @@ A few neighbours share the pond. Most are harmless and just keep things lively:
 
 A turtle stops and waits when the worm blocks its way, so it never walks into you.
 
+#### 👑 The Catfish King (boss)
+
+About every 3 minutes of single-player play (game time — it freezes while paused) a crowned Catfish King visits the pond, giving each run a climax:
+
+- **Telegraphed arrival**: a growing underwater shadow and an orange warning ring mark the landing spot for about 3 seconds. It only picks spots well away from the worm with room to spit a row of beans, and it hovers and waits while the worm is near the shadow or heading straight at it, so it never lands on you.
+- **Bean-swallowing waves**: when it lands, and every few seconds after (it rears up and shows the wave ring first as a warning), it raises a wave that swallows the beans around it (they are replaced elsewhere) and spits a row of 5 🟠 orange beans pointing straight at itself. Uneaten orange beans from the last row wash back with the next wave, so the pond never floods.
+- **Drive it off with the laser**: eat the orange row toward the Catfish King and the five-of-a-kind 🟠 Holy Laser fires right at it (half-range duet / three-plus-two lasers count too). The 3 orange lights above its head are its HP; hit it 3 times and it flees, dropping 10 gold beans (+30 each). A laser that strikes it is used up.
+- **Bumping it costs a life**: once landed it is a lethal obstacle like the turtle (on your last life the game ends); the shadow and the departing catfish are harmless.
+- **No penalty for missing**: if its stay runs out it simply swims off (its HP lights blink for the last few seconds) — no points or lives lost.
+
+| Mode | First visit | Stay | Wave every | Wave radius |
+| ---- | ----------- | ---- | ---------- | ----------- |
+| 💤 Daidai | ~2 min | 100 s | 11 s | 3 cells |
+| ❤️ Normal | ~3 min | 75 s | 9 s | 3.5 cells |
+| 💀 Hard | ~2.5 min | 60 s | 7 s | 4 cells |
+
+It returns about 3 minutes after each visit (about 2.5 minutes in Hard). The daily challenge always uses Normal difficulty with timing and spots from the day's own seeded stream so scores stay comparable; it skips Duo days, which have no orange beans. The Catfish King never appears in two-player versus.
+
 ### 📅 Daily Challenge
 
 Press **📅 Daily Challenge** (keyboard Q / gamepad L3) on the start or game-over screen. The run is seeded with your local date (e.g. `20261204`), so everyone gets the same starting bean layout, sky-drop timings and pond creature (fish, dragonfly, frog, turtle) appearances that day, plus one rule modifier picked from the date. To keep scores comparable, daily runs always have 1 life and no 1UP mushrooms, whatever mode is selected:
@@ -83,13 +101,13 @@ Your best score per day and your consecutive-day streak are tracked locally (no 
 
 ### 🏆 Achievements
 
-27 local achievements cover onboarding (first molt, first magic, first mixed-color chain), skill (stack red to ×8, convert 10+ objects with one laser, turn 5 skins back into beans with one green magic, halve with purple while your heart is racing, eat a sky-dropped bean within 1s of landing, score 200 without any magic or chain, 500 in Hard mode, …), the pond (eat a bean a dragonfly is perched on, scare off a frog, collect a 1UP mushroom) and collection (trigger all five magics, a rainbow chain, discover 10 recipes, eat 1000 beans in total, a 7-day daily streak), plus one secret. A toast pops up on unlock, and **🏆 Achievements** (keyboard E / gamepad R3) on the start/pause/game-over screen opens the achievements wall with progress. IDs are stable strings so they can later map onto Google Play Games / Xbox / Microsoft Store achievements. Achievements are suspended while the god-mode cheat is active, and score/length/survival goals do not count in Daidai Mode (unlimited lives).
+29 local achievements cover onboarding (first molt, first magic, first mixed-color chain), skill (stack red to ×8, convert 10+ objects with one laser, turn 5 skins back into beans with one green magic, halve with purple while your heart is racing, eat a sky-dropped bean within 1s of landing, score 200 without any magic or chain, 500 in Hard mode, …), the pond (eat a bean a dragonfly is perched on, scare off a frog, collect a 1UP mushroom, drive off the Catfish King, drive it off 3 times in total) and collection (trigger all five magics, a rainbow chain, discover 10 recipes, eat 1000 beans in total, a 7-day daily streak), plus one secret. A toast pops up on unlock, and **🏆 Achievements** (keyboard E / gamepad R3) on the start/pause/game-over screen opens the achievements wall with progress. IDs are stable strings so they can later map onto Google Play Games / Xbox / Microsoft Store achievements. Achievements are suspended while the god-mode cheat is active, and score/length/survival goals do not count in Daidai Mode (unlimited lives).
 
 Daily records and achievement progress are stored next to the high score in `user://settings.cfg`.
 
 ### 🆚 Two-Player Versus
 
-Desktop and console (keyboard, gamepad or mouse) support same-screen two-player versus. Press Tab on the start, pause, or game-over screen (the Select / View button on a gamepad, or the 1P / 2P button on the right) to switch; phones and other small screens (720 px wide or less, or under 480 px tall) and touch devices are single-player only, and shrinking the window to that size returns to single-player. Lives, 1UP mushrooms, difficulty modes, pond creatures, the daily challenge and achievements are single-player only: in versus every crash loses the round, and the 2P screens hide the daily challenge and achievements buttons (Q / E and gamepad L3 / R3 do nothing in versus) so nothing there drops you back to single-player.
+Desktop and console (keyboard, gamepad or mouse) support same-screen two-player versus. Press Tab on the start, pause, or game-over screen (the Select / View button on a gamepad, or the 1P / 2P button on the right) to switch; phones and other small screens (720 px wide or less, or under 480 px tall) and touch devices are single-player only, and shrinking the window to that size returns to single-player. Lives, 1UP mushrooms, difficulty modes, pond creatures, the Catfish King, the daily challenge and achievements are single-player only: in versus every crash loses the round, and the 2P screens hide the daily challenge and achievements buttons (Q / E and gamepad L3 / R3 do nothing in versus) so nothing there drops you back to single-player.
 
 - Controls: each player picks their own input device — keyboard WASD, keyboard arrow keys, gamepad 1, gamepad 2 or the mouse (hold the left button to steer toward the cursor). P1 starts on WASD and P2 on the arrow keys. On the start / pause / game-over screen, click the P1 / P2 button (or press F1 / F2) to cycle to the next device; both players can never hold the same one, and the choice is saved locally. Each player steers only with their own device, and a chosen gamepad that is not connected shows ⚠ on its button. Controllers alone work too: on those screens, press LB (L1 on PlayStation) to claim that gamepad — an unclaimed pad goes to P1 (or to P2 when P1 already uses a gamepad), and pressing it again hands it to the other player, swapping their devices; two players pressing LB once each get P1 = gamepad 1 and P2 = gamepad 2. Menu buttons such as A / B / Select work from any gamepad. P2 is the pink worm.
 - Best of 3 rounds: hitting the opponent's body or the opponent's shed skin loses the round. In a head-on collision the longer worm wins; equal lengths knock each other out (a draw).
@@ -121,6 +139,7 @@ The remake keeps the core 1999 gameplay intact, with some extensions and modern 
 - **🌧️ Rain of beans** — Replaces the original "delete a random bean every 60s" rule. Starting 60–120s in, 0–3 beans drop from the sky at random times (at most once every 60s), complete with splash ripples.
 - **🐍 Molting** — Every 20 beans you molt; shed skin stays on the map permanently and kills you on contact (same as the original). The orange holy light/laser can convert shed into gold beans, and the green vitality magic can convert up to 5 random shed segments back into normal beans (both match the original).
 - **🐸 Pond creatures** — New fish, dragonflies, frogs, and turtles visit at random intervals of play time (they freeze while paused). Fish move beans, frogs steal them, and dragonfly beans pay a bonus; only turtles are lethal, and their entry is always telegraphed.
+- **👑 Catfish King boss** — A new boss visits about every 3 minutes: its waves swallow beans and spit out a row of orange beans, and 3 🟠 Holy Laser hits drive it off for a pile of gold beans — a new use for orange magic.
 - **🎵 Audio / music** — Fully rebuilt with Godot's audio system and played through the Web Audio API in browsers.
 - **🎮 Multi-input** — Keyboard / mouse / touch swipe / Xbox & PlayStation gamepads all supported, with automatic detection and matching on-screen prompts.
 
@@ -154,6 +173,7 @@ godot --headless --path godot --script res://tests/rules_test.gd
 godot --headless --path godot --script res://tests/gameplay_test.gd
 godot --headless --path godot --script res://tests/integration_test.gd
 godot --headless --path godot --script res://tests/creatures_test.gd
+godot --headless --path godot --script res://tests/catfish_test.gd
 godot --headless --path godot --script res://tests/regression_test.gd
 godot --headless --path godot --script res://tests/progression_test.gd
 godot --headless --path godot --script res://tests/performance_test.gd
