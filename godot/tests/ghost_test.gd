@@ -1,0 +1,381 @@
+extends SceneTree
+
+## Daily-challenge ghost replay: recording format, playback timing, wrapping,
+## persistence rules and the in-game hooks (pace, toggle, achievement).
+
+var failures: Array[String] = []
+
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func _check(condition: bool, message: String) -> void:
+	if not condition:
+		failures.append(message)
+
+
+func _run() -> void:
+	OS.set_environment("DAIDAI_TEST", "1")
+	_test_round_trip()
+	_test_storage_rules()
+	_test_size_limits()
+	_test_wrapped_rendering()
+	_test_translations()
+
+	var packed_scene := load("res://scenes/Main.tscn") as PackedScene
+	var main := packed_scene.instantiate()
+	root.add_child(main)
+	await process_frame
+	var game := main as DaiDaiGame
+	game.set_process(false)
+	(game.audio as DaiDaiAudio).set_muted(true)
+	_test_playback_matches_live_worm(game)
+	_test_race_pace_toggle_and_achievement(game)
+	_test_classic_has_no_ghost(game)
+
+	await create_timer(0.3).timeout
+	main.free()
+	packed_scene = null
+	await process_frame
+	if failures.is_empty():
+		print("Godot ghost replay test passed")
+		quit()
+	else:
+		for failure in failures:
+			push_error(failure)
+		quit(1)
+
+
+func _new_ghost(store: DaiDaiProgressStore = null) -> DaiDaiGhostReplay:
+	var ghost := DaiDaiGhostReplay.new()
+	root.add_child(ghost)
+	ghost.setup(store if store != null else DaiDaiProgressStore.new(""))
+	return ghost
+
+
+func _start_cells(head: Vector2, length: int) -> Array[Vector2]:
+	var cells: Array[Vector2] = []
+	for i in range(length):
+		cells.append(head - Vector2.RIGHT * i)
+	return cells
+
+
+## Moves `cells` one step in `direction`, growing by `grow` (0 or 1) and then
+## cutting to `cut` cells when cut > 0, like DaiDaiGame._advance_player.
+func _step(
+	cells: Array[Vector2], direction: Vector2, cols: int, rows: int, grow: int, cut: int = 0,
+) -> Array[Vector2]:
+	var next: Array[Vector2] = cells.duplicate()
+	next.push_front(DaiDaiRules.wrap_position(cells[0] + direction, cols, rows))
+	if grow == 0:
+		next.pop_back()
+	if cut > 0:
+		next.resize(cut)
+	return next
+
+
+func _record(
+	ghost: DaiDaiGhostReplay, cells: Array[Vector2], score: int, interval: float,
+) -> void:
+	ghost.begin_tick(interval)
+	ghost.record_tick(cells, score)
+
+
+func _same_cells(actual: Array[Vector2], expected: Array, cols: int, rows: int) -> bool:
+	if actual.size() != expected.size():
+		return false
+	for i in range(actual.size()):
+		if DaiDaiRules.wrapped_delta(actual[i], expected[i], cols, rows).length() > 0.01:
+			return false
+	return true
+
+
+func _test_round_trip() -> void:
+	var store := DaiDaiProgressStore.new("")
+	var ghost := _new_ghost(store)
+	var cols := 12
+	var rows := 10
+	var cells := _start_cells(Vector2(9, 5), 4)
+	ghost.begin_run(20300101, cells, cols, rows)
+	_check(ghost.recording and not ghost.has_ghost(), "first daily run records without a ghost")
+	# [direction, grow, cut to, this tick's interval, score after the tick]:
+	# east across the edge, south across the edge, growing, cut, sped up, slowed.
+	var plan := [
+		[Vector2.RIGHT, 0, 0, 150.0, 0], [Vector2.RIGHT, 1, 0, 150.0, 10],
+		[Vector2.RIGHT, 0, 0, 150.0, 10], [Vector2.RIGHT, 1, 0, 150.0, 20],
+		[Vector2.DOWN, 0, 0, 100.0, 20], [Vector2.DOWN, 0, 0, 100.0, 20],
+		[Vector2.DOWN, 0, 0, 100.0, 20], [Vector2.DOWN, 0, 0, 100.0, 20],
+		[Vector2.DOWN, 0, 0, 100.0, 20], [Vector2.DOWN, 0, 0, 100.0, 20],
+		[Vector2.LEFT, 0, 3, 145.0, 50], [Vector2.LEFT, 1, 0, 145.0, 60],
+		[Vector2.UP, 0, 0, 145.0, 60],
+	]
+	var history: Array = [cells]
+	var scores: Array[int] = [0]
+	var due: Array[float] = [0.0]
+	for step in plan:
+		cells = _step(cells, step[0], cols, rows, step[1], step[2])
+		_record(ghost, cells, step[4], step[3])
+		history.append(cells)
+		scores.append(step[4])
+		due.append(float(due.back()) + float(step[3]))
+	# The fatal tick never moves the worm.
+	ghost.begin_tick(145.0)
+	ghost.finish_run(60, true)
+	var data: Dictionary = store.get_value("daily", "ghost", {})
+	_check(int(data.get("day", 0)) == 20300101, "a new best stores today's ghost")
+	_check(
+		str(data.get("path", "")) == "RrRrD6LlU",
+		"path is run-length encoded: %s" % data.get("path", ""),
+	)
+
+	ghost.begin_run(20300101, _start_cells(Vector2(9, 5), 4), cols, rows)
+	_check(ghost.has_ghost() and ghost.is_racing(), "the next run of the day races the ghost")
+	_check(ghost.path_visible(), "same pond size shows the ghost worm")
+	var replayed := true
+	for k in range(plan.size()):
+		# Like the live worm, the ghost glides into tick k's cells until tick k + 1.
+		var at := ghost.cells_at(due[k + 1] - 0.001)
+		if not _same_cells(at, history[k], cols, rows):
+			replayed = false
+			failures.append("ghost cells at tick %d: %s != %s" % [k, at, history[k]])
+		var pace := ghost.pace_at(due[k] + 1.0)
+		if int(pace["score"]) != scores[k] or int(pace["length"]) != (history[k] as Array).size():
+			replayed = false
+			failures.append("ghost pace at tick %d: %s" % [k, pace])
+	_check(replayed, "decoded ghost replays every recorded tick")
+	var end: float = due.back() + 145.0
+	_check(is_equal_approx(ghost.end_ms(), end), "ghost ends at its fatal tick: %s" % ghost.end_ms())
+	_check(
+		_same_cells(ghost.cells_at(end), history.back(), cols, rows),
+		"ghost dies where the run died",
+	)
+	var after := ghost.pace_at(end + 10.0)
+	_check(bool(after["ended"]) and int(after["score"]) == 60, "ended ghost paces with its final score")
+	_check(ghost.cells_at(end + DaiDaiGhostReplay.FADE_MS).is_empty(), "ghost fades out after its death")
+	var half: Vector2 = ghost.cells_at(due[1] + 75.0)[0]
+	_check(half.is_equal_approx(Vector2(9.5, 5)), "ghost glides between cells: %s" % half)
+	ghost.free()
+
+
+func _test_storage_rules() -> void:
+	var store := DaiDaiProgressStore.new("")
+	var ghost := _new_ghost(store)
+	var cells := _start_cells(Vector2(5, 5), 4)
+	ghost.begin_run(20300102, cells, 12, 10)
+	_record(ghost, _step(cells, Vector2.RIGHT, 12, 10, 0), 10, 150.0)
+	ghost.finish_run(10, true)
+	ghost.begin_run(20300102, cells, 12, 10)
+	_record(ghost, _step(cells, Vector2.RIGHT, 12, 10, 0), 0, 150.0)
+	ghost.finish_run(0, false)
+	_check(
+		int((store.get_value("daily", "ghost", {}) as Dictionary).get("score", -1)) == 10,
+		"a run that is not today's best keeps the stored ghost",
+	)
+	ghost.begin_run(20300102, cells, 14, 10)
+	_check(
+		ghost.has_ghost() and not ghost.path_visible(),
+		"a different pond size keeps the pace but hides the ghost path",
+	)
+	ghost.update_playback(0.0)
+	_check(not ghost.visible, "mismatched ponds never draw the ghost")
+	ghost.begin_run(20300103, cells, 12, 10)
+	_check(not ghost.has_ghost(), "yesterday's ghost is not raced")
+	_check(
+		(store.get_value("daily", "ghost", {}) as Dictionary).is_empty(),
+		"yesterday's ghost is discarded",
+	)
+	ghost.begin_run(0, cells, 12, 10)
+	_check(not ghost.recording and not ghost.has_ghost(), "classic runs neither record nor race")
+	store.set_value("daily", "ghost", {"v": 1, "day": 20300104, "cells": [1, 1], "path": "R?"})
+	ghost.begin_run(20300104, cells, 12, 10)
+	_check(not ghost.has_ghost(), "a corrupt recording is ignored")
+	ghost.set_enabled(false)
+	_check(
+		not bool(store.get_value("daily", "ghost_enabled", true)) and not ghost.is_racing(),
+		"turning the ghost off is remembered",
+	)
+	var next_session := _new_ghost(store)
+	_check(not next_session.enabled, "a new session keeps the ghost off")
+	next_session.free()
+	ghost.free()
+
+
+func _test_size_limits() -> void:
+	var store := DaiDaiProgressStore.new("")
+	var ghost := _new_ghost(store)
+	var cells := _start_cells(Vector2(5, 5), 4)
+	ghost.begin_run(20300105, cells, 16, 86)
+	for _i in range(DaiDaiGhostReplay.MAX_TICKS + 20):
+		cells = _step(cells, Vector2.RIGHT, 16, 86, 0)
+		_record(ghost, cells, 0, 150.0)
+	_check(not ghost.recording, "recording stops at MAX_TICKS")
+	ghost.finish_run(0, true)
+	var data: Dictionary = store.get_value("daily", "ghost", {})
+	_check(int(data["ticks"]) == DaiDaiGhostReplay.MAX_TICKS, "a long run keeps its first MAX_TICKS")
+	_check(
+		str(data["path"]) == "R%d" % DaiDaiGhostReplay.MAX_TICKS,
+		"straight runs compress to one token",
+	)
+	_check(
+		is_equal_approx(float(data["end_ms"]), DaiDaiGhostReplay.MAX_TICKS * 150.0),
+		"a truncated ghost ends where recording stopped",
+	)
+	_check(var_to_str(data).length() < 400, "a straight 30-minute ghost stays tiny")
+	ghost.free()
+
+
+func _test_wrapped_rendering() -> void:
+	var offsets := DaiDaiGhostReplay.wrap_offsets(Vector2(-0.4, 3.0), 0.35, 16, 20)
+	_check(offsets == [Vector3.ZERO, Vector3(16, 0, 0)], "a sphere past the west edge also draws east")
+	offsets = DaiDaiGhostReplay.wrap_offsets(Vector2(15.4, 19.4), 0.35, 16, 20)
+	_check(offsets.size() == 4, "a sphere past a corner draws in all four corners")
+	_check(
+		DaiDaiGhostReplay.wrap_offsets(Vector2(5, 5), 0.35, 16, 20) == [Vector3.ZERO],
+		"inner spheres draw once",
+	)
+	var ghost := _new_ghost()
+	var cells := _start_cells(Vector2(15, 5), 3)
+	ghost.begin_run(20300106, cells, 16, 20)
+	for _i in range(3):
+		cells = _step(cells, Vector2.RIGHT, 16, 20, 0)
+		_record(ghost, cells, 0, 100.0)
+	ghost.begin_tick(100.0)
+	ghost.finish_run(0, true)
+	ghost.begin_run(20300106, _start_cells(Vector2(15, 5), 3), 16, 20)
+	# Halfway through the second tick the head is crossing the east edge.
+	ghost.update_playback(150.0)
+	var body := ghost.get_node("GhostBody") as MultiMeshInstance3D
+	_check(ghost.visible, "the ghost is drawn while racing")
+	_check(
+		body.multimesh.visible_instance_count == 4,
+		"the wrapping head is drawn on both edges: %d" % body.multimesh.visible_instance_count,
+	)
+	_check(
+		body.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+		"the ghost casts no shadow",
+	)
+	ghost.update_playback(ghost.end_ms() + DaiDaiGhostReplay.FADE_MS * 0.5)
+	_check(ghost.visible, "a dead ghost lingers while fading")
+	ghost.update_playback(ghost.end_ms() + DaiDaiGhostReplay.FADE_MS)
+	_check(not ghost.visible, "a dead ghost fades out")
+	ghost.free()
+
+
+func _test_translations() -> void:
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string("res://assets/i18n.json"))
+	_check(parsed is Dictionary and (parsed as Dictionary).size() == 13, "i18n.json parses")
+	for locale in parsed:
+		var strings: Dictionary = parsed[locale]
+		for key in ["menu.ghostOn", "menu.ghostOff", "ghost.pace", "ghost.ended", "ghost.beaten"]:
+			_check(strings.has(key), "%s has %s" % [locale, key])
+		for key in ["ghost.pace", "ghost.ended"]:
+			for param in ["{score}", "{delta}"]:
+				_check(param in str(strings.get(key, "")), "%s %s shows %s" % [locale, key, param])
+		_check("{points}" in str(strings.get("ghost.beaten", "")), "%s ghost.beaten shows the margin" % locale)
+
+
+## The ghost plays back on the game clock exactly where the live worm was drawn,
+## including speed changes from a red combo eaten mid-run.
+func _test_playback_matches_live_worm(game: DaiDaiGame) -> void:
+	game.set_daily_mode(true, 20300201)
+	game.reset_game(true)
+	game.god_mode = true
+	for i in range(DaiDaiRules.COMBO_THRESHOLD):
+		var cell := DaiDaiRules.wrap_position(
+			game.snake.cells[0] + Vector2.RIGHT * (i + 2), game.cols, game.rows,
+		)
+		game.bean_spawner.add_bean(cell, 0, false)
+	var samples: Array = []
+	for frame in range(240):
+		if frame == 150:
+			game.snake.next_direction = Vector2.DOWN
+		# An odd frame length so no frame lands exactly on a tick.
+		game._process(0.0173)
+		var head := game.snake.head_node.position
+		samples.append([game.game_clock_ms, Vector2(head.x, head.z), game.score])
+	_check(game.boost_active, "the live run sped up with a red combo")
+	var final_score := game.score
+	game._finish_game()
+	_check(not game.ghost.has_ghost(), "the first run had no ghost to race")
+	game.reset_game(true)
+	var ghost := game.ghost
+	_check(ghost.has_ghost() and ghost.path_visible(), "the replay run loads the ghost")
+	var worst := 0.0
+	var score_matches := true
+	for sample in samples:
+		var at: Vector2 = ghost.cells_at(sample[0])[0]
+		worst = maxf(worst, DaiDaiRules.wrapped_delta(sample[1], at, game.cols, game.rows).length())
+		if int(ghost.pace_at(sample[0])["score"]) != int(sample[2]):
+			score_matches = false
+	_check(worst < 0.001, "ghost head follows the live worm's drawn path (off by %s)" % worst)
+	_check(score_matches, "ghost score follows the live score")
+	_check(int(ghost.pace_at(1.0e9)["score"]) == final_score, "ghost keeps the run's final score")
+	game.god_mode = false
+	game.set_paused(true)
+
+
+func _test_race_pace_toggle_and_achievement(game: DaiDaiGame) -> void:
+	var meta := game.meta_ui
+	game.set_daily_mode(true, 20300202)
+	game.reset_game(true)
+	for _i in range(5):
+		game._game_update()
+	game.score = 40
+	game._finish_game()
+	_check(not game.achievements.is_unlocked("ghost_beaten"), "no ghost, no ghostbuster")
+	game.reset_game(false)
+	_check(meta.ghost_button.visible, "daily menus offer the ghost toggle")
+	_check(not meta.ghost_pace.visible, "no pace before the run starts")
+	game.ghost.update_playback(0.0)
+	_check(game.ghost.visible, "the ghost waits at the start line")
+	game.set_paused(false)
+	game._game_update()
+	_check(
+		meta.ghost_pace.visible and "👻" in meta.ghost_pace.text,
+		"the pace line shows while racing: %s" % meta.ghost_pace.text,
+	)
+	game.game_clock_ms = 1.0e7
+	game.score = 0
+	game._refresh_ui()
+	_check(
+		"40" in meta.ghost_pace.text and "-40" in meta.ghost_pace.text,
+		"after the ghost ends, the pace compares against its final score: %s" % meta.ghost_pace.text,
+	)
+	game.game_clock_ms = 0.0
+	game.set_paused(true)
+	var on_text := meta.ghost_button.text
+	game.toggle_ghost()
+	_check(not game.ghost.enabled and not game.ghost.visible, "the ghost can be turned off")
+	_check(not meta.ghost_pace.visible, "turning the ghost off hides the pace")
+	_check(meta.ghost_button.text != on_text, "the toggle shows its state: %s" % meta.ghost_button.text)
+	game.toggle_ghost()
+	_check(game.ghost.enabled and meta.ghost_button.text == on_text, "and turns back on")
+	game.set_paused(false)
+	game.score = 55
+	game._finish_game()
+	_check(game.achievements.is_unlocked("ghost_beaten"), "beating the ghost unlocks ghostbuster")
+	_check(
+		game.hud.message_label.text.ends_with(game._t("ghost.beaten", {"points": 15})),
+		"game over says by how much: %s" % game.hud.message_label.text,
+	)
+	_check(game.ghost.final_score() == 40, "the beaten ghost keeps fading out until restart")
+	game.reset_game(false)
+	_check(game.ghost.final_score() == 55, "the new best becomes the next ghost")
+
+
+func _test_classic_has_no_ghost(game: DaiDaiGame) -> void:
+	game.set_daily_mode(false)
+	_check(not game.meta_ui.ghost_button.visible, "classic menus hide the ghost toggle")
+	_check(
+		not game.ghost.recording and not game.ghost.has_ghost(),
+		"classic runs neither record nor race a ghost",
+	)
+	game.set_paused(false)
+	game._game_update()
+	game.ghost.update_playback(game.game_clock_ms)
+	_check(
+		not game.ghost.visible and not game.meta_ui.ghost_pace.visible,
+		"classic runs show no ghost",
+	)
+	game.reset_game(false)

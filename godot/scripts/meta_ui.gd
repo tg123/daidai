@@ -13,6 +13,8 @@ var daily_banner: Label
 var share_label: Label
 var menu_row: HFlowContainer
 var daily_button: Button
+var ghost_button: Button
+var ghost_pace: Label
 var achievements_button: Button
 var copy_button: Button
 var toast_panel: PanelContainer
@@ -31,9 +33,11 @@ var _locale := ""
 var _gamepad := false
 var _touch := false
 var _trigger_held := false
+var _left_trigger_held := false
 var _copy_generation := 0
 
 signal daily_pressed
+signal ghost_pressed
 signal wall_toggled(open: bool)
 
 
@@ -50,7 +54,10 @@ func setup(owner_hud: DaiDaiHUD, tracker: DaiDaiAchievements) -> void:
 
 
 func update_state(state: Dictionary) -> void:
-	var mode_changed := bool(state["daily_active"]) != bool(_state.get("daily_active", false))
+	var mode_changed := (
+		bool(state["daily_active"]) != bool(_state.get("daily_active", false))
+		or bool(state.get("ghost_enabled", true)) != bool(_state.get("ghost_enabled", true))
+	)
 	_state = state
 	var gamepad := not Input.get_connected_joypads().is_empty()
 	if hud.i18n.get_locale() != _locale or gamepad != _gamepad or mode_changed:
@@ -63,6 +70,10 @@ func update_state(state: Dictionary) -> void:
 	# shortcuts) so nothing on the 2P menus drops the players back to 1P.
 	menu_row.visible = menu_open and not bool(state.get("versus", false))
 	daily_button.visible = not bool(state["has_started"]) or game_over
+	# The ghost only races in the daily challenge; any menu may toggle it.
+	ghost_button.visible = bool(state["daily_active"])
+	if is_wall_open():
+		ghost_pace.visible = false
 	var sharing := game_over and not share_text.is_empty()
 	copy_button.visible = sharing
 	share_label.visible = sharing and not is_wall_open()
@@ -73,6 +84,16 @@ func update_state(state: Dictionary) -> void:
 func set_daily_info(text: String) -> void:
 	daily_banner.text = text
 	daily_banner.visible = not text.is_empty()
+
+
+## Ghost pace line (empty hides it); lead > 0 is ahead of the ghost, < 0 behind.
+func set_ghost_pace(text: String, lead: int) -> void:
+	ghost_pace.text = text
+	ghost_pace.visible = not text.is_empty() and not is_wall_open()
+	ghost_pace.add_theme_color_override(
+		"font_color",
+		Color8(140, 255, 160) if lead > 0 else (Color8(255, 150, 140) if lead < 0 else Color.WHITE),
+	)
 
 
 func set_share_text(text: String) -> void:
@@ -174,6 +195,16 @@ func _build() -> void:
 	daily_banner.visible = false
 	add_child(daily_banner)
 
+	ghost_pace = Label.new()
+	ghost_pace.name = "GhostPace"
+	ghost_pace.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ghost_pace.add_theme_font_size_override("font_size", 15)
+	ghost_pace.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.9))
+	ghost_pace.add_theme_constant_override("shadow_offset_x", 2)
+	ghost_pace.add_theme_constant_override("shadow_offset_y", 2)
+	ghost_pace.visible = false
+	add_child(ghost_pace)
+
 	share_label = Label.new()
 	share_label.name = "ShareText"
 	share_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -198,12 +229,15 @@ func _build() -> void:
 	add_child(menu_row)
 	daily_button = _menu_button("DailyButton", Color(0.1, 0.42, 0.37, 0.94))
 	daily_button.pressed.connect(func() -> void: daily_pressed.emit())
+	ghost_button = _menu_button("GhostButton", Color(0.16, 0.36, 0.5, 0.94))
+	ghost_button.pressed.connect(func() -> void: ghost_pressed.emit())
+	ghost_button.visible = false
 	achievements_button = _menu_button("AchievementsButton", Color(0.36, 0.22, 0.5, 0.94))
 	achievements_button.pressed.connect(toggle_wall)
 	copy_button = _menu_button("CopyButton", Color(0.55, 0.38, 0.08, 0.94))
 	copy_button.pressed.connect(copy_share_text)
 	copy_button.visible = false
-	for button in [daily_button, achievements_button, copy_button]:
+	for button in [daily_button, ghost_button, achievements_button, copy_button]:
 		menu_row.add_child(button)
 
 	toast_panel = PanelContainer.new()
@@ -272,6 +306,9 @@ func _refresh_text() -> void:
 	daily_button.text = _glyph("L3", "Q") + hud.translate(
 		"menu.classic" if bool(_state.get("daily_active", false)) else "menu.daily"
 	)
+	ghost_button.text = _glyph("LT", "G") + hud.translate(
+		"menu.ghostOn" if bool(_state.get("ghost_enabled", true)) else "menu.ghostOff"
+	)
 	achievements_button.text = _glyph("R3", "E") + hud.translate("menu.achievements")
 	copy_button.text = _copy_text("menu.copy")
 	if is_wall_open():
@@ -293,6 +330,12 @@ func _copy_text(key: String) -> String:
 func _handle_menu_shortcut(event: InputEvent) -> bool:
 	if event is InputEventJoypadMotion:
 		var motion := event as InputEventJoypadMotion
+		if motion.axis == JOY_AXIS_TRIGGER_LEFT:
+			var left_held := motion.axis_value > 0.6
+			var left_fired := left_held and not _left_trigger_held
+			if motion.axis_value < 0.3 or left_held:
+				_left_trigger_held = left_held
+			return left_fired and menu_row.visible and _press(ghost_button)
 		if motion.axis != JOY_AXIS_TRIGGER_RIGHT:
 			return false
 		# Triggers are analog: fire once per press, re-arm after release.
@@ -307,6 +350,8 @@ func _handle_menu_shortcut(event: InputEvent) -> bool:
 		match (event as InputEventKey).keycode:
 			KEY_Q:
 				return _press(daily_button)
+			KEY_G:
+				return _press(ghost_button)
 			KEY_E:
 				return _press(achievements_button)
 			KEY_C:
@@ -410,6 +455,9 @@ func _layout() -> void:
 	daily_banner.size = Vector2(maxf(0.0, width - 24.0), 0.0)
 	var banner_height := daily_banner.get_combined_minimum_size().y
 	daily_banner.position = Vector2(12.0, legend_top - banner_height - 6.0)
+	# Just below the HUD's top bar, clear of the centred effect text.
+	ghost_pace.add_theme_font_size_override("font_size", 13 if mobile else 15)
+	ghost_pace.position = Vector2(12.0, 48.0)
 	# Anchor the share text and menu to the HUD's own restart/mode/input buttons.
 	var buttons_top := center_y + 90.0
 	var buttons_bottom := buttons_top

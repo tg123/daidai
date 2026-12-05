@@ -13,7 +13,7 @@
 - Keyboard, mouse, swipe/tap, Xbox/PlayStation gamepad controls and glyphs, responsive HUD, pause/restart/mute/language controls
 - All 13 web locales with the same fallback and placeholder rules
 - Original music and sound effects, with persisted mute state
-- Date-seeded daily challenge (shared layout/sky drops/pond creatures, one daily rule modifier, local best/streak, copyable share text) and 27 local achievements with toasts and an achievements wall
+- Date-seeded daily challenge (shared layout/sky drops/pond creatures, one daily rule modifier, local best/streak, copyable share text, a translucent ghost replay of today's best run with a live pace line) and 28 local achievements with toasts and an achievements wall
 
 The same Godot scenes and scripts power WebAssembly and every native export.
 
@@ -37,9 +37,10 @@ godot/
 │   ├── i18n.gd              # Locale selection and translation
 │   ├── audio_manager.gd     # Music, SFX, loops, and mute state
 │   ├── daily_challenge.gd   # Date seeds, daily modifiers, best/streak records
+│   ├── ghost_replay.gd      # Daily ghost: compact run recording and translucent playback
 │   ├── achievements.gd      # Achievement definitions, tracking, persistence
 │   ├── progress_store.gd    # Shared user://settings.cfg section storage
-│   └── meta_ui.gd           # Daily/achievement menu, toasts, achievements wall
+│   └── meta_ui.gd           # Daily/ghost/achievement menu, ghost pace, toasts, achievements wall
 ├── assets/
 │   ├── i18n.json
 │   ├── fonts/*              # Noto UI fonts, multilingual fallbacks, and color emoji
@@ -51,6 +52,7 @@ godot/
 	├── creatures_test.gd
 	├── regression_test.gd
 	├── progression_test.gd
+	├── ghost_test.gd
 	└── performance_test.gd
 ```
 
@@ -150,6 +152,7 @@ godot --headless --path godot --script res://tests/integration_test.gd
 godot --headless --path godot --script res://tests/creatures_test.gd
 godot --headless --path godot --script res://tests/regression_test.gd
 godot --headless --path godot --script res://tests/progression_test.gd
+godot --headless --path godot --script res://tests/ghost_test.gd
 godot --headless --path godot --script res://tests/performance_test.gd
 godot --headless --path godot --quit-after 120
 ```

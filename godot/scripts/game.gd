@@ -104,6 +104,7 @@ var web_e2e_enabled := false
 var progress: DaiDaiProgressStore
 var achievements: DaiDaiAchievements
 var meta_ui: DaiDaiMetaUI
+var ghost: DaiDaiGhostReplay
 var daily: DaiDaiDailyChallenge = null
 var daily_follows_today := true
 var daily_best := 0
@@ -352,6 +353,7 @@ func reset_game(run_immediately: bool = false) -> void:
 	bean_spawner.gameplay_driven_drops = seeded_run
 	growth_pending = start_length - DaiDaiRules.START_LENGTH
 	creatures.reset(cols, rows)
+	ghost.begin_run(daily.day_key if daily != null else 0, snake.cells, cols, rows)
 	_fit_camera()
 	_show_message("" if run_immediately else _start_prompt())
 	if run_immediately:
@@ -391,6 +393,7 @@ func _process(delta: float) -> void:
 			player.snake.interpolate_visuals(player.accumulator_ms / player.speed_ms)
 		else:
 			player.snake.hide_wrap_mirrors()
+	ghost.update_playback(game_clock_ms)
 	# Versus steps lasers on the worms' timeline in _run_versus_timeline.
 	if not paused and not game_over and not versus:
 		projectile_accumulator += delta
@@ -471,6 +474,8 @@ func _step_players(movers: Array[DaiDaiPlayer]) -> void:
 	_revert_expired_rainbow_gold()
 	# Versus ticks may land a hair before a deadline due at the same instant.
 	var expiry_slack := VERSUS_TICK_EPSILON_MS if versus else 0.0
+	# The daily ghost times each tick by the speed it was due at.
+	ghost.begin_tick(player_one.speed_ms)
 	var previous_heads: Array[Vector2] = []
 	var heads: Array[Vector2] = []
 	for player in movers:
@@ -607,6 +612,8 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 				mushrooms.remove_at(i)
 
 	worm.sync_visuals()
+	if player == player_one:
+		ghost.record_tick(worm.cells, player.score)
 	_sync_effect_entities()
 	if endless_rain and game_clock_ms >= next_endless_rain_ms:
 		next_endless_rain_ms = game_clock_ms + 8000.0
@@ -2121,8 +2128,13 @@ func _refresh_ui() -> void:
 			"game_over": game_over,
 			"has_started": has_started,
 			"daily_active": daily != null,
+			"ghost_enabled": ghost.enabled,
 			"versus": versus,
 		},
+	)
+	var ghost_pace := ghost.pace_at(game_clock_ms)
+	meta_ui.set_ghost_pace(
+		_ghost_pace_text(), signi(score - int(ghost_pace.get("score", score))),
 	)
 	_sync_web_e2e_state()
 
@@ -2219,7 +2231,12 @@ func _setup_meta() -> void:
 	hud.ui_root.add_child(meta_ui)
 	meta_ui.setup(hud, achievements)
 	meta_ui.daily_pressed.connect(toggle_daily_mode)
+	meta_ui.ghost_pressed.connect(toggle_ghost)
 	meta_ui.wall_toggled.connect(func(_open: bool) -> void: _refresh_ui())
+	ghost = DaiDaiGhostReplay.new()
+	ghost.name = "Ghost"
+	snake.add_sibling(ghost)
+	ghost.setup(progress)
 	creatures.dragonfly_bonus.connect(
 		func(_cell: Vector2, _bonus: int) -> void: achievements.record_event("dragonfly_snack")
 	)
@@ -2317,7 +2334,9 @@ func _update_daily_banner() -> void:
 
 
 func _finish_daily_run() -> void:
+	var ghost_score := ghost.final_score() if ghost.is_racing() else -1
 	var result := daily.record_result(progress, score)
+	ghost.finish_run(score, bool(result["is_new_best"]))
 	achievements.record_daily_finished(int(result["streak"]))
 	_update_daily_banner()
 	meta_ui.set_share_text(
@@ -2330,10 +2349,37 @@ func _finish_daily_run() -> void:
 			},
 		).strip_edges(),
 	)
-	_show_message(
+	var message := (
 		_t("over.dailyNew", {"score": score})
 		if bool(result["is_new_best"])
 		else _t("over.daily", {"score": score, "best": int(result["best"])})
+	)
+	if ghost_score >= 0 and score > ghost_score:
+		achievements.record_event("ghost_beaten")
+		message += "\n" + _t("ghost.beaten", {"points": score - ghost_score})
+	_show_message(message)
+
+
+## Shows or hides today's daily-challenge ghost (it is recorded either way).
+func toggle_ghost() -> void:
+	if daily == null:
+		return
+	ghost.set_enabled(not ghost.enabled)
+	ghost.update_playback(game_clock_ms)
+	_refresh_ui()
+
+
+func _ghost_pace_text() -> String:
+	if daily == null or not has_started or not ghost.is_racing():
+		return ""
+	var pace := ghost.pace_at(game_clock_ms)
+	return _t(
+		"ghost.ended" if bool(pace["ended"]) else "ghost.pace",
+		{
+			"score": int(pace["score"]),
+			"length": int(pace["length"]),
+			"delta": "%+d" % (score - int(pace["score"])),
+		},
 	)
 
 
