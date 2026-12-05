@@ -78,6 +78,10 @@ var effects: DaiDaiEffects
 var audio: DaiDaiAudio
 var hud: DaiDaiHUD
 var is_blocked: Callable
+## Stage terrain check for frog perches; unset in the classic pond.
+var terrain_check: Callable
+## Kinds that never visit (stages keep turtles out); empty in the classic pond.
+var excluded_kinds: Array[int] = []
 var materials := {}
 var sphere_meshes := {}
 var bean_shader: Shader
@@ -383,7 +387,7 @@ func _update_schedule() -> void:
 		if clock < float(next_spawn[kind]):
 			continue
 		var spawned := false
-		if count(kind) == 0:
+		if count(kind) == 0 and not excluded_kinds.has(kind):
 			match kind:
 				Kind.FISH:
 					spawned = spawn_fish()
@@ -706,6 +710,8 @@ func _pick_frog_perch(bean_cell: Vector2) -> Vector2:
 		if spot.x < 1.0 or spot.y < 1.0 or spot.x > cols - 2.0 or spot.y > rows - 2.0:
 			continue
 		if _worm_distance(spot) < 3.0 or _turtle_near(spot, 2.2):
+			continue
+		if terrain_check.is_valid() and bool(terrain_check.call(spot)):
 			continue
 		return spot
 	return Vector2.INF

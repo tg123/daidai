@@ -107,6 +107,13 @@ var meta_ui: DaiDaiMetaUI
 var daily: DaiDaiDailyChallenge = null
 var daily_follows_today := true
 var daily_best := 0
+## Terrain stage being played; null is the classic open pond.
+var stage: DaiDaiStages = null
+var stage_best := 0
+## Set by a clear; the next restart moves on to the following stage.
+var stage_advance_pending := false
+var terrain: DaiDaiTerrain
+var stage_menu: DaiDaiStageMenu
 var seeded_run := false
 var sky_rng := RandomNumberGenerator.new()
 var fall_rng := RandomNumberGenerator.new()
@@ -246,6 +253,9 @@ func _ready() -> void:
 	bean_spawner.bean_landed.connect(_on_bean_landed)
 	effects.falling_bean_landed.connect(_on_falling_bean_landed)
 	hud.bind_game(self)
+	terrain = DaiDaiTerrain.new()
+	terrain.name = "Terrain"
+	add_child(terrain)
 	_setup_meta()
 	creatures.setup(snake, bean_spawner, effects, audio, hud, _is_occupied)
 	reset_game(false)
@@ -352,6 +362,8 @@ func reset_game(run_immediately: bool = false) -> void:
 	bean_spawner.gameplay_driven_drops = seeded_run
 	growth_pending = start_length - DaiDaiRules.START_LENGTH
 	creatures.reset(cols, rows)
+	if stage != null:
+		meta_ui.set_daily_info(_stage_banner())
 	_fit_camera()
 	_show_message("" if run_immediately else _start_prompt())
 	if run_immediately:
@@ -368,8 +380,8 @@ func _process(delta: float) -> void:
 		if versus:
 			_run_versus_timeline(delta)
 		else:
-			while player_one.accumulator_ms >= player_one.speed_ms:
-				player_one.accumulator_ms -= player_one.speed_ms
+			while player_one.accumulator_ms >= tick_interval(player_one):
+				player_one.accumulator_ms -= tick_interval(player_one)
 				_step_player(player_one)
 				if game_over:
 					break
@@ -388,7 +400,7 @@ func _process(delta: float) -> void:
 		bean_spawner.advance_drops(delta)
 	for player in players:
 		if not paused and not game_over:
-			player.snake.interpolate_visuals(player.accumulator_ms / player.speed_ms)
+			player.snake.interpolate_visuals(player.accumulator_ms / tick_interval(player))
 		else:
 			player.snake.hide_wrap_mirrors()
 	# Versus steps lasers on the worms' timeline in _run_versus_timeline.
@@ -415,8 +427,18 @@ func is_invincible() -> bool:
 	return game_clock_ms < invincible_until_ms
 
 
+## Milliseconds until `player`'s next grid tick; stage waterweed and currents
+## stretch or shrink it. Always speed_ms in the classic pond.
+func tick_interval(player: DaiDaiPlayer) -> float:
+	if stage == null:
+		return player.speed_ms
+	var worm := player.snake
+	return player.speed_ms * terrain.tick_factor(worm.cells[0], worm.next_direction)
+
+
 func _is_dead(player: DaiDaiPlayer) -> bool:
-	return not player.alive if versus else game_over
+	# A cleared stage ends the run with the worm still alive.
+	return not player.alive if versus or stage != null else game_over
 
 
 ## Advances every worm by one grid tick at the same instant (tests and
@@ -473,26 +495,41 @@ func _step_players(movers: Array[DaiDaiPlayer]) -> void:
 	var expiry_slack := VERSUS_TICK_EPSILON_MS if versus else 0.0
 	var previous_heads: Array[Vector2] = []
 	var heads: Array[Vector2] = []
+	# Whirlpool entry steps, checked for hits as well as the step out of the partner.
+	var entries: Dictionary = {}
 	for player in movers:
 		if player.boost_active and game_clock_ms + expiry_slack >= player.boost_deadline_ms:
 			_end_boost(player)
 		var worm := player.snake
 		worm.begin_step()
 		worm.direction = worm.next_direction.normalized()
+		if stage != null:
+			# Currents keep bending the heading until the player steers again.
+			worm.direction = terrain.drift(worm.cells[0], worm.direction)
+			worm.next_direction = worm.direction
 		previous_heads.append(worm.cells[0])
 		heads.append(DaiDaiRules.wrap_position(worm.cells[0] + worm.direction, cols, rows))
+		if stage != null:
+			var warp := terrain.warp(previous_heads.back(), heads.back(), worm.direction)
+			if not warp.is_empty():
+				entries[previous_heads.size() - 1] = [previous_heads.back(), heads.back()]
+				previous_heads[-1] = warp["from"]
+				heads[-1] = warp["to"]
+				_play_audio("plop")
+				effects.spawn_ripple(worm.cell_to_world(warp["entry"]), 2.0, 0.8, 0.8)
+				effects.spawn_ripple(worm.cell_to_world(warp["from"]), 2.0, 0.8, 0.8)
+				_spawn_particles(warp["from"], Color(0.6, 0.95, 1.0), 10)
 
 	var victims: Array[DaiDaiPlayer] = []
 	for i in range(movers.size()):
 		var player := movers[i]
-		if not god_mode and not is_invincible() and (
-			player.snake.would_hit_body(heads[i])
-			or _find_on_path(
-				shed_skin, previous_heads[i], heads[i],
-				DaiDaiSnake.HEAD_RADIUS + DaiDaiSnake.BODY_RADIUS,
-			) >= 0
-			or creatures.blocks_movement(previous_heads[i], heads[i])
-		):
+		var hit := false
+		if not god_mode and not is_invincible():
+			# The step out of a whirlpool may meet any segment; a normal step skips the head.
+			hit = _path_blocked(player, previous_heads[i], heads[i], 0 if entries.has(i) else 1)
+			if entries.has(i):
+				hit = hit or _path_blocked(player, entries[i][0], entries[i][1], 1)
+		if hit:
 			# Single-player hits cost a life; in versus every hit ends the round.
 			if not versus and not has_unlimited_lives():
 				lives -= 1
@@ -519,6 +556,18 @@ func _step_players(movers: Array[DaiDaiPlayer]) -> void:
 	if deferring_shared_effects:
 		deferring_shared_effects = false
 		_flush_shared_effects()
+
+
+## True when a head sweeping from `from` to `to` crashes into its own body
+## (segments from `first_segment` on), shed skin, a turtle or stage terrain.
+func _path_blocked(player: DaiDaiPlayer, from: Vector2, to: Vector2, first_segment: int) -> bool:
+	var radius := DaiDaiSnake.HEAD_RADIUS + DaiDaiSnake.BODY_RADIUS
+	return (
+		player.snake.first_segment_hit(from, to, first_segment, radius) >= 0
+		or _find_on_path(shed_skin, from, to, radius) >= 0
+		or creatures.blocks_movement(from, to)
+		or (stage != null and terrain.blocks_path(from, to))
+	)
 
 
 ## Runs `effect` now, or after every simultaneous mover has advanced.
@@ -612,6 +661,8 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 		next_endless_rain_ms = game_clock_ms + 8000.0
 		effects.start_heavy_rain()
 	achievements.record_state(score, snake.cells.size(), elapsed_seconds)
+	if stage != null and player == player_one:
+		_check_stage_goal()
 	_refresh_ui()
 
 
@@ -1030,6 +1081,9 @@ func set_versus(value: bool) -> void:
 		# The daily challenge is a single-player run; 2P leaves it.
 		meta_ui.close_wall()
 		daily = null
+	if value:
+		# So are terrain stages.
+		stage = null
 	_apply_versus(value)
 	reset_game(false)
 
@@ -1399,7 +1453,7 @@ func _steer_toward_mouse(player: DaiDaiPlayer) -> void:
 
 
 func _steer(next: Vector2, player: DaiDaiPlayer = null) -> void:
-	if next.is_zero_approx() or meta_ui.is_wall_open():
+	if next.is_zero_approx() or meta_ui.is_overlay_open():
 		return
 	if player == null:
 		player = player_one
@@ -1602,6 +1656,11 @@ func _update_projectiles() -> void:
 				node.queue_free()
 			golden_projectiles.remove_at(i)
 			continue
+		var projectile_cell := Vector2(float(projectile["x"]), float(projectile["z"]))
+		if stage != null and terrain.stops_projectile(projectile_cell):
+			# Stage rocks and lotus leaves soak up the laser instead of breaking.
+			_spawn_particles(projectile_cell, Color.GOLD, 6)
+			projectile["life"] = 0
 		if (
 			int(projectile["life"]) <= 0
 			or float(projectile["x"]) < -2.0
@@ -1701,18 +1760,19 @@ func _lose_life(at: Vector2) -> void:
 		_show_effect(_t("fx.hit", {"lives": lives}))
 
 
-## Daily challenges always use DAILY_LIVES so scores stay comparable across modes.
+## Daily challenges always use DAILY_LIVES so scores stay comparable across modes,
+## and stages always use DaiDaiStages.LIVES.
 func has_unlimited_lives() -> bool:
-	return mode == MODE_DAIDAI and daily == null
+	return mode == MODE_DAIDAI and daily == null and stage == null
 
 
 ## Difficulty modes (lives, 1UP mushrooms, per-mode records) are single-player only.
 func can_change_mode() -> bool:
-	return (paused or game_over) and daily == null and not versus
+	return (paused or game_over) and daily == null and stage == null and not versus
 
 
 func cycle_mode() -> void:
-	if versus or daily != null:
+	if versus or daily != null or stage != null:
 		return
 	if not can_change_mode():
 		_show_effect(_t("hint.modeLocked"))
@@ -1731,7 +1791,11 @@ func set_mode(value: String) -> void:
 
 
 func spawn_mushroom() -> bool:
-	if versus or mode != MODE_NORMAL or daily != null or not mushrooms.is_empty():
+	# Stages play by Normal rules (1UP mushrooms included) whatever mode is selected.
+	if (
+		versus or (mode != MODE_NORMAL and stage == null) or daily != null
+		or not mushrooms.is_empty()
+	):
 		return false
 	var cell := _find_free_cell(50)
 	if cell.x < 0:
@@ -1764,6 +1828,11 @@ func _finish_game() -> void:
 	_play_audio("die")
 	if daily != null:
 		_finish_daily_run()
+		achievements.flush()
+		_refresh_ui()
+		return
+	if stage != null:
+		_finish_stage_run(false)
 		achievements.flush()
 		_refresh_ui()
 		return
@@ -1893,6 +1962,7 @@ func _is_occupied(cell: Vector2) -> bool:
 		or _array_has_cell(gold_beans, cell)
 		or _array_has_cell(mushrooms, cell)
 		or creatures.reserves_cell(cell)
+		or (stage != null and terrain.blocks_spawn(cell))
 	)
 
 
@@ -2029,6 +2099,12 @@ func _is_direction_key(keycode: Key) -> bool:
 
 
 func _start_prompt() -> String:
+	if stage != null:
+		return "%s\n%s" % [stage_intro(), _base_start_prompt()]
+	return _base_start_prompt()
+
+
+func _base_start_prompt() -> String:
 	if versus:
 		return _t(
 			"start.versus",
@@ -2093,7 +2169,9 @@ func _refresh_ui() -> void:
 	hud.update_state(
 		{
 			"score": score,
-			"hi_score": daily_best if daily != null else hi_score,
+			"hi_score": (
+				daily_best if daily != null else (stage_best if stage != null else hi_score)
+			),
 			"elapsed_seconds": elapsed_seconds,
 			"length": snake.cells.size(),
 			"lives": -1 if has_unlimited_lives() else lives,
@@ -2168,9 +2246,9 @@ func _save_hi_score() -> void:
 
 
 func _record_hi_score() -> void:
-	# Versus match points and daily runs (which keep a per-day best) never feed
-	# the mode high score.
-	if versus or daily != null:
+	# Versus match points, daily runs (which keep a per-day best) and stages (a
+	# best per stage) never feed the mode high score.
+	if versus or daily != null or stage != null:
 		return
 	if score > hi_score:
 		hi_score = score
@@ -2220,6 +2298,9 @@ func _setup_meta() -> void:
 	meta_ui.setup(hud, achievements)
 	meta_ui.daily_pressed.connect(toggle_daily_mode)
 	meta_ui.wall_toggled.connect(func(_open: bool) -> void: _refresh_ui())
+	stage_menu = DaiDaiStageMenu.new()
+	meta_ui.add_child(stage_menu)
+	stage_menu.setup(self)
 	creatures.dragonfly_bonus.connect(
 		func(_cell: Vector2, _bonus: int) -> void: achievements.record_event("dragonfly_snack")
 	)
@@ -2244,6 +2325,8 @@ func set_daily_mode(enabled: bool, day_key: int = 0) -> void:
 	if enabled and versus:
 		# The daily challenge is a single-player run; choosing it leaves 2P.
 		_apply_versus(false)
+	if enabled:
+		stage = null
 	daily = DaiDaiDailyChallenge.new(day_key) if enabled else null
 	daily_follows_today = day_key == 0
 	reset_game(false)
@@ -2265,9 +2348,10 @@ func _apply_run_rules() -> void:
 	bean_spawner.allowed_colors.clear()
 	achievements.start_run()
 	achievements.unlimited_lives = has_unlimited_lives()
-	achievements.hard_mode = mode == MODE_HARD and daily == null
+	achievements.hard_mode = mode == MODE_HARD and daily == null and stage == null
 	meta_ui.set_share_text("")
 	creatures.schedule_scale = 1.0
+	_apply_stage_rules()
 	if daily == null:
 		if seeded_run:
 			seeded_run = false
@@ -2298,7 +2382,7 @@ func _apply_run_rules() -> void:
 
 func _update_daily_banner() -> void:
 	if daily == null:
-		meta_ui.set_daily_info("")
+		meta_ui.set_daily_info(_stage_banner())
 		return
 	var record := daily.read_record(progress)
 	daily_best = int(record["best"])
@@ -2334,6 +2418,119 @@ func _finish_daily_run() -> void:
 		_t("over.dailyNew", {"score": score})
 		if bool(result["is_new_best"])
 		else _t("over.daily", {"score": score, "best": int(result["best"])})
+	)
+
+
+## Picks a terrain stage, or the classic pond with -1, from the start or
+## game-over menus (like the daily challenge). Locked stages are ignored.
+func set_stage_mode(stage_index: int) -> void:
+	if versus or (has_started and not game_over):
+		return
+	if stage_index >= 0 and not DaiDaiStages.is_unlocked(progress, stage_index):
+		return
+	meta_ui.close_wall()
+	_record_hi_score()
+	score = 0
+	daily = null
+	stage_advance_pending = false
+	stage = DaiDaiStages.new(stage_index) if stage_index >= 0 else null
+	reset_game(false)
+
+
+func _apply_stage_rules() -> void:
+	if stage != null and stage_advance_pending and not stage.is_last():
+		# Restarting after a clear moves on to the stage it unlocked.
+		stage = DaiDaiStages.new(stage.index + 1)
+	stage_advance_pending = false
+	if stage == null:
+		terrain.clear()
+		creatures.excluded_kinds.clear()
+		creatures.terrain_check = Callable()
+		return
+	lives = DaiDaiStages.LIVES
+	shed_length = stage.shed_length(SHED_LENGTH)
+	stage_best = int(DaiDaiStages.read_record(progress, stage.index)["best"])
+	terrain.apply(stage.build(cols, rows))
+	# Turtles crawl straight through everything, so they stay in the open pond.
+	creatures.excluded_kinds.assign([DaiDaiPondCreatures.Kind.TURTLE])
+	creatures.terrain_check = terrain.blocks_spawn
+
+
+func stage_intro() -> String:
+	return _t(
+		"stage.intro",
+		{
+			"icon": stage.icon(),
+			"n": stage.index + 1,
+			"name": _t("stage.%s.name" % stage.id()),
+			"goal": stage_menu.goal_text(stage),
+		},
+	)
+
+
+func _stage_banner() -> String:
+	if stage == null:
+		return ""
+	var value := stage.goal_value(score, beans_eaten, snake.cells.size())
+	var text := "%s %d · %s · %s · %d/%d" % [
+		stage.icon(),
+		stage.index + 1,
+		_t("stage.%s.name" % stage.id()),
+		stage_menu.goal_text(stage),
+		mini(value, stage.target()),
+		stage.target(),
+	]
+	var record := DaiDaiStages.read_record(progress, stage.index)
+	if bool(record["cleared"]):
+		text += " · ⏱️ %s" % DaiDaiStageMenu.time_text(int(record["best_time"]))
+	return text
+
+
+func _check_stage_goal() -> void:
+	meta_ui.set_daily_info(_stage_banner())
+	if game_over or not stage.goal_reached(score, beans_eaten, snake.cells.size()):
+		return
+	game_over = true
+	snake.hide_wrap_mirrors()
+	_play_audio("heartbeat_stop")
+	_play_audio("oneup")
+	for i in range(DaiDaiRules.COLORS.size()):
+		_spawn_particles(snake.cells[0], DaiDaiRules.COLORS[i], 8)
+	_finish_stage_run(true)
+	achievements.flush()
+
+
+## Records a finished stage run; a clear unlocks the next stage, and the next
+## restart plays it.
+func _finish_stage_run(cleared: bool) -> void:
+	var result := stage.record_result(progress, score, elapsed_seconds, cleared)
+	stage_best = int(result["best"])
+	var params := {
+		"score": score,
+		"time": DaiDaiStageMenu.time_text(elapsed_seconds),
+		"best": DaiDaiStageMenu.time_text(int(result["best_time"])),
+		"goal": stage_menu.goal_text(stage),
+		"progress": mini(stage.goal_value(score, beans_eaten, snake.cells.size()), stage.target()),
+		"target": stage.target(),
+	}
+	if not cleared:
+		_show_message(_t("stage.fail", params))
+		return
+	achievements.record_stages_cleared(DaiDaiStages.cleared_count(progress))
+	meta_ui.set_daily_info(_stage_banner())
+	if stage.is_last():
+		_show_message(_t("stage.allClear", params))
+		return
+	stage_advance_pending = true
+	var next := DaiDaiStages.new(stage.index + 1)
+	_show_message(
+		"%s\n%s" % [
+			_t("stage.clear", params),
+			_t(
+				"stage.next",
+				{"icon": next.icon(), "n": next.index + 1, "name": _t("stage.%s.name" % next.id())},
+			),
+		],
 	)
 
 

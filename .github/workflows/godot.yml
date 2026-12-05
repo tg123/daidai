@@ -103,6 +103,16 @@ jobs:
             throw "Godot progression tests failed with exit code $($process.ExitCode)."
           }
 
+      - name: Run terrain stage tests
+        shell: pwsh
+        run: |
+          $process = Start-Process -FilePath $env:GODOT `
+            -ArgumentList @("--headless", "--path", "godot", "--script", "res://tests/stages_test.gd") `
+            -NoNewWindow -Wait -PassThru
+          if ($process.ExitCode -ne 0) {
+            throw "Godot terrain stage tests failed with exit code $($process.ExitCode)."
+          }
+
       - name: Run performance tests
         shell: pwsh
         run: |

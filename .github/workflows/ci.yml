@@ -31,6 +31,7 @@ jobs:
           "$GODOT" --headless --path godot --script res://tests/creatures_test.gd
           "$GODOT" --headless --path godot --script res://tests/regression_test.gd
           "$GODOT" --headless --path godot --script res://tests/progression_test.gd
+          "$GODOT" --headless --path godot --script res://tests/stages_test.gd
           "$GODOT" --headless --path godot --script res://tests/performance_test.gd
       - name: Run scene smoke test
         run: '"$GODOT" --headless --path godot --quit-after 120'

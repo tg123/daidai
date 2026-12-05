@@ -35,6 +35,8 @@ const DEFINITIONS: Array[Dictionary] = [
 	{"id": "hard_500", "icon": "💀", "goal": 500},
 	{"id": "beans_1000", "icon": "🏅", "goal": 1000},
 	{"id": "daily_streak_7", "icon": "🗓️", "goal": 7},
+	{"id": "stage_first", "icon": "🗺️", "goal": 1},
+	{"id": "stage_all", "icon": "🏞️", "goal": 6},
 	{"id": "secret_meteor", "icon": "🌠", "goal": 1, "secret": true},
 ]
 
@@ -190,6 +192,14 @@ func record_daily_finished(streak: int) -> void:
 		return
 	_advance("first_daily", 1)
 	_advance("daily_streak_7", streak)
+
+
+## cleared is how many different terrain stages have been cleared so far.
+func record_stages_cleared(cleared: int) -> void:
+	if suspended or cleared <= 0:
+		return
+	_advance("stage_first", 1)
+	_advance("stage_all", cleared)
 
 
 func record_secret(id: String) -> void:

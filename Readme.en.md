@@ -81,9 +81,28 @@ Press **📅 Daily Challenge** (keyboard Q / gamepad L3) on the start or game-ov
 
 Your best score per day and your consecutive-day streak are tracked locally (no online leaderboard). Game over produces a copyable share line such as `DaiDai Worm 12/04 daily: 380 pts 🔴🔴🟠🟢` (the emoji are the magics and mixed-color chains you triggered, in order: 🌈 rainbow / 🎶 duet / 🎲 three-plus-two); **📋 Copy result** (keyboard C / gamepad RT) puts it on the clipboard. Press **🐛 Classic** to return to the normal game.
 
+### 🗺️ Terrain stages
+
+Press **🗺️ Stages** (keyboard L) on the start or game-over screen to open the stage list; pick "Classic pond" to go back to the open pond. Inside the list, arrows / WASD / D-pad move, Enter / gamepad A plays and Esc / gamepad B closes (there is no gamepad shortcut to open the list yet). There are 6 stages, each with a goal; clearing one unlocks the next, and restarting from the clear screen plays it:
+
+| Stage | Terrain | Goal |
+| ----- | ------- | ---- |
+| 🪷 1 Lotus Pond | Lotus leaves and rocks block the way | Eat 20 beans |
+| 🌿 2 Weed Garden | Waterweed slows you down (each step takes ×1.6) | Score 200 |
+| 🌀 3 Whirlpool Bay | Two pairs of same-colored whirlpools: dive into one, pop out of the other heading the same way | Eat 30 beans |
+| 🌊 4 Rapids | Two current bands keep pushing the worm sideways; faster downstream, slower upstream | Score 350 |
+| 🌉 5 Narrow Bridges | Rock walls across the pond with two-cell bridges, one worm at a time | Grow to length 30 (no molting here) |
+| 🏞️ 6 Grand Pond | Lotus, weed, whirlpools and rapids all at once | Score 600 |
+
+- Lotus leaves and rocks work like shed skin: bumping one costs a life and grants 2 s of invincibility. Stages always give 3 lives and drop 1UP mushrooms, whatever difficulty mode is selected; turtles stay out of stage ponds, and frogs never perch on terrain.
+- Each step in a current bends your heading a little toward the flow (never into your own neck), so the push keeps building until you steer; swimming straight against it only slows you down.
+- 🟠 The laser stops at lotus leaves and rocks (terrain does not break); the other magics are unchanged.
+- Layouts are generated from relative positions, so desktop, phone portrait and landscape all get a fitting pond; the starting lane, whirlpool exits and bridges always stay clear, and beans, sky drops and mushrooms never spawn inside terrain or in corners the worm cannot reach.
+- Each stage keeps its fastest clear time and best score (in `user://settings.cfg`), separate from the classic high score; versus and the daily challenge have no terrain.
+
 ### 🏆 Achievements
 
-27 local achievements cover onboarding (first molt, first magic, first mixed-color chain), skill (stack red to ×8, convert 10+ objects with one laser, turn 5 skins back into beans with one green magic, halve with purple while your heart is racing, eat a sky-dropped bean within 1s of landing, score 200 without any magic or chain, 500 in Hard mode, …), the pond (eat a bean a dragonfly is perched on, scare off a frog, collect a 1UP mushroom) and collection (trigger all five magics, a rainbow chain, discover 10 recipes, eat 1000 beans in total, a 7-day daily streak), plus one secret. A toast pops up on unlock, and **🏆 Achievements** (keyboard E / gamepad R3) on the start/pause/game-over screen opens the achievements wall with progress. IDs are stable strings so they can later map onto Google Play Games / Xbox / Microsoft Store achievements. Achievements are suspended while the god-mode cheat is active, and score/length/survival goals do not count in Daidai Mode (unlimited lives).
+29 local achievements cover onboarding (first molt, first magic, first mixed-color chain, first stage cleared), skill (stack red to ×8, convert 10+ objects with one laser, turn 5 skins back into beans with one green magic, halve with purple while your heart is racing, eat a sky-dropped bean within 1s of landing, score 200 without any magic or chain, 500 in Hard mode, …), the pond (eat a bean a dragonfly is perched on, scare off a frog, collect a 1UP mushroom) and collection (trigger all five magics, a rainbow chain, discover 10 recipes, eat 1000 beans in total, a 7-day daily streak, clear all 6 stages), plus one secret. A toast pops up on unlock, and **🏆 Achievements** (keyboard E / gamepad R3) on the start/pause/game-over screen opens the achievements wall with progress. IDs are stable strings so they can later map onto Google Play Games / Xbox / Microsoft Store achievements. Achievements are suspended while the god-mode cheat is active, and score/length/survival goals do not count in Daidai Mode (unlimited lives).
 
 Daily records and achievement progress are stored next to the high score in `user://settings.cfg`.
 
@@ -121,6 +140,7 @@ The remake keeps the core 1999 gameplay intact, with some extensions and modern 
 - **🌧️ Rain of beans** — Replaces the original "delete a random bean every 60s" rule. Starting 60–120s in, 0–3 beans drop from the sky at random times (at most once every 60s), complete with splash ripples.
 - **🐍 Molting** — Every 20 beans you molt; shed skin stays on the map permanently and kills you on contact (same as the original). The orange holy light/laser can convert shed into gold beans, and the green vitality magic can convert up to 5 random shed segments back into normal beans (both match the original).
 - **🐸 Pond creatures** — New fish, dragonflies, frogs, and turtles visit at random intervals of play time (they freeze while paused). Fish move beans, frogs steal them, and dragonfly beans pay a bonus; only turtles are lethal, and their entry is always telegraphed.
+- **🗺️ Terrain stages** — The original had only the open pond; this version adds 6 unlockable stages with lotus leaves / rocks, waterweed, whirlpools, rapids and narrow bridges (the classic pond is unchanged).
 - **🎵 Audio / music** — Fully rebuilt with Godot's audio system and played through the Web Audio API in browsers.
 - **🎮 Multi-input** — Keyboard / mouse / touch swipe / Xbox & PlayStation gamepads all supported, with automatic detection and matching on-screen prompts.
 
@@ -156,6 +176,7 @@ godot --headless --path godot --script res://tests/integration_test.gd
 godot --headless --path godot --script res://tests/creatures_test.gd
 godot --headless --path godot --script res://tests/regression_test.gd
 godot --headless --path godot --script res://tests/progression_test.gd
+godot --headless --path godot --script res://tests/stages_test.gd
 godot --headless --path godot --script res://tests/performance_test.gd
 godot --headless --path godot --quit-after 120
 ```

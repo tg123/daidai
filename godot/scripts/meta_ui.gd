@@ -26,6 +26,8 @@ var wall_list: VBoxContainer
 var share_text := ""
 var toast_queue: Array[String] = []
 var toast_showing := false
+## Extra full-screen overlays (e.g. the looks picker) that hide the menu like the wall.
+var overlays: Array[Control] = []
 var _state := {"paused": true, "game_over": false, "has_started": false, "daily_active": false}
 var _locale := ""
 var _gamepad := false
@@ -35,6 +37,8 @@ var _copy_generation := 0
 
 signal daily_pressed
 signal wall_toggled(open: bool)
+## Emitted before the menu is laid out so add-on buttons can update their visibility.
+signal state_updated(state: Dictionary)
 
 
 func setup(owner_hud: DaiDaiHUD, tracker: DaiDaiAchievements) -> void:
@@ -56,16 +60,17 @@ func update_state(state: Dictionary) -> void:
 	if hud.i18n.get_locale() != _locale or gamepad != _gamepad or mode_changed:
 		_gamepad = gamepad
 		_refresh_text()
+	state_updated.emit(state)
 	var paused := bool(state["paused"])
 	var game_over := bool(state["game_over"])
-	var menu_open := (paused or game_over) and not is_wall_open()
+	var menu_open := (paused or game_over) and not is_overlay_open()
 	# Daily and achievements are single-player; versus hides them (and their
 	# shortcuts) so nothing on the 2P menus drops the players back to 1P.
 	menu_row.visible = menu_open and not bool(state.get("versus", false))
 	daily_button.visible = not bool(state["has_started"]) or game_over
 	var sharing := game_over and not share_text.is_empty()
 	copy_button.visible = sharing
-	share_label.visible = sharing and not is_wall_open()
+	share_label.visible = sharing and not is_overlay_open()
 	daily_banner.visible = not daily_banner.text.is_empty()
 	_layout()
 
@@ -90,6 +95,39 @@ func show_toast(text: String) -> void:
 
 func is_wall_open() -> bool:
 	return wall != null and wall.visible
+
+
+## True while the wall or any registered overlay covers the menus.
+func is_overlay_open() -> bool:
+	if is_wall_open():
+		return true
+	for overlay in overlays:
+		if overlay.visible:
+			return true
+	return false
+
+
+## Re-runs the menu layout with the last known state (after an overlay toggles).
+func refresh() -> void:
+	update_state(_state)
+
+
+func is_gamepad() -> bool:
+	return _gamepad
+
+
+## Adds a styled pill button to the menu row, before `before` when given.
+func add_menu_button(node_name: String, color: Color, before: Control = null) -> Button:
+	var button := _menu_button(node_name, color)
+	menu_row.add_child(button)
+	if before != null and before.get_parent() == menu_row:
+		menu_row.move_child(button, before.get_index())
+	return button
+
+
+## "[K]  " / "LT  " / "" prefix matching the other menu buttons.
+func shortcut_glyph(pad_button: String, key: String) -> String:
+	return _glyph(pad_button, key)
 
 
 func toggle_wall() -> void:
@@ -221,6 +259,8 @@ func _build() -> void:
 	toast_label.add_theme_color_override("font_color", Color8(255, 221, 87))
 	toast_panel.add_child(toast_label)
 	toast_panel.visible = false
+	# Toasts stay readable above the wall and other overlays added later.
+	toast_panel.z_index = 1
 	add_child(toast_panel)
 
 	wall = ColorRect.new()

@@ -159,15 +159,19 @@ func interpolate_visuals(alpha: float) -> void:
 			delta_z -= rows
 		elif delta_z < -rows / 2.0:
 			delta_z += rows
+		# Whirlpools carry the head across the pond: snap there instead of sliding.
+		var step_alpha := clamped_alpha
+		if absf(delta_x) > 1.5 or absf(delta_z) > 1.5:
+			step_alpha = 1.0
 		var position := Vector3(
-			fposmod(previous.x + delta_x * clamped_alpha, float(cols)),
+			fposmod(previous.x + delta_x * step_alpha, float(cols)),
 			0.4,
-			fposmod(previous.y + delta_z * clamped_alpha, float(rows)),
+			fposmod(previous.y + delta_z * step_alpha, float(rows)),
 		)
 		if i == 0:
 			head_node.position.x = position.x
 			head_node.position.z = position.z
-			_sync_head_wrap_mirrors(wraps_x, wraps_z, clamped_alpha)
+			_sync_head_wrap_mirrors(wraps_x, wraps_z, step_alpha)
 		else:
 			var segment := body_node.get_child(i - 1) as MeshInstance3D
 			segment.position.x = position.x
@@ -178,7 +182,7 @@ func interpolate_visuals(alpha: float) -> void:
 				BODY_RADIUS,
 				wraps_x,
 				wraps_z,
-				clamped_alpha,
+				step_alpha,
 			)
 
 

@@ -13,7 +13,8 @@
 - Keyboard, mouse, swipe/tap, Xbox/PlayStation gamepad controls and glyphs, responsive HUD, pause/restart/mute/language controls
 - All 13 web locales with the same fallback and placeholder rules
 - Original music and sound effects, with persisted mute state
-- Date-seeded daily challenge (shared layout/sky drops/pond creatures, one daily rule modifier, local best/streak, copyable share text) and 27 local achievements with toasts and an achievements wall
+- Date-seeded daily challenge (shared layout/sky drops/pond creatures, one daily rule modifier, local best/streak, copyable share text) and 29 local achievements with toasts and an achievements wall
+- Six unlockable terrain stages (lotus leaves/rocks, waterweed, whirlpool pairs, currents, narrow bridges) with goals, per-stage best time/score, layouts generated from relative positions for every grid size, and a stage picker
 
 The same Godot scenes and scripts power WebAssembly and every native export.
 
@@ -39,6 +40,9 @@ godot/
 │   ├── daily_challenge.gd   # Date seeds, daily modifiers, best/streak records
 │   ├── achievements.gd      # Achievement definitions, tracking, persistence
 │   ├── progress_store.gd    # Shared user://settings.cfg section storage
+│   ├── stages.gd            # Terrain stage goals, relative layouts, records
+│   ├── terrain.gd           # Stage terrain rules and 3D visuals
+│   ├── stage_menu.gd        # Stage picker overlay and menu button
 │   └── meta_ui.gd           # Daily/achievement menu, toasts, achievements wall
 ├── assets/
 │   ├── i18n.json
@@ -51,6 +55,7 @@ godot/
 	├── creatures_test.gd
 	├── regression_test.gd
 	├── progression_test.gd
+	├── stages_test.gd
 	└── performance_test.gd
 ```
 
@@ -150,6 +155,7 @@ godot --headless --path godot --script res://tests/integration_test.gd
 godot --headless --path godot --script res://tests/creatures_test.gd
 godot --headless --path godot --script res://tests/regression_test.gd
 godot --headless --path godot --script res://tests/progression_test.gd
+godot --headless --path godot --script res://tests/stages_test.gd
 godot --headless --path godot --script res://tests/performance_test.gd
 godot --headless --path godot --quit-after 120
 ```
