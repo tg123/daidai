@@ -146,7 +146,16 @@
 	"versus.roundDraw": "第 {round} 局平局！\n{p1} : {p2}",
 	"versus.matchWin": "🏆 {player} 赢得比赛！\n{p1} : {p2}",
 	"fx.halveVs": "💜 {player} 长度减半！",
-	"fx.cut": "✂️ {player} 被激光切断！断尾变金豆！"
+	"fx.cut": "✂️ {player} 被激光切断！断尾变金豆！",
+	"fx.poison": "⚫ 毒豆！一口长 {grow} 节，连击清零！",
+	"fx.ice": "🧊 冰豆！减速 {seconds} 秒",
+	"fx.iceBoost": "🧊 冰豆！加速被冻住，减速 {seconds} 秒",
+	"fx.reverse": "🔄 反向豆！方向颠倒 {seconds} 秒！",
+	"fx.reverseEnd": "🔄 方向恢复正常",
+	"fx.bomb": "💣 炸弹豆！快躲到圈外，或抢先吃掉拆弹！",
+	"fx.defuse": "✂️ 拆弹成功！+{bonus}",
+	"fx.boom": "💥 轰！炸掉 {count} 块蜕皮！",
+	"fx.boomEmpty": "💥 轰！"
   },
   "zh-tw": {
 	"title": "呆呆蟲之豆豆潭",
@@ -295,7 +304,16 @@
 	"versus.roundDraw": "第 {round} 局平手！\n{p1} : {p2}",
 	"versus.matchWin": "🏆 {player} 贏得比賽！\n{p1} : {p2}",
 	"fx.halveVs": "💜 {player} 長度減半！",
-	"fx.cut": "✂️ {player} 被雷射切斷！斷尾變金豆！"
+	"fx.cut": "✂️ {player} 被雷射切斷！斷尾變金豆！",
+	"fx.poison": "⚫ 毒豆！一口長 {grow} 節，連擊歸零！",
+	"fx.ice": "🧊 冰豆！減速 {seconds} 秒",
+	"fx.iceBoost": "🧊 冰豆！加速被凍住，減速 {seconds} 秒",
+	"fx.reverse": "🔄 反向豆！方向顛倒 {seconds} 秒！",
+	"fx.reverseEnd": "🔄 方向恢復正常",
+	"fx.bomb": "💣 炸彈豆！快躲到圈外，或搶先吃掉拆彈！",
+	"fx.defuse": "✂️ 拆彈成功！+{bonus}",
+	"fx.boom": "💥 轟！炸掉 {count} 塊蛻皮！",
+	"fx.boomEmpty": "💥 轟！"
   },
   "en-us": {
 	"title": "\"DAIDAI\" Worm",
@@ -444,7 +462,16 @@
 	"versus.roundDraw": "Round {round} is a draw!\n{p1} : {p2}",
 	"versus.matchWin": "🏆 {player} wins the match!\n{p1} : {p2}",
 	"fx.halveVs": "💜 {player} halved!",
-	"fx.cut": "✂️ {player} cut! Tail → gold!"
+	"fx.cut": "✂️ {player} cut! Tail → gold!",
+	"fx.poison": "⚫ Poison bean! +{grow} segments, combo lost!",
+	"fx.ice": "🧊 Ice bean! Slowed for {seconds}s",
+	"fx.iceBoost": "🧊 Ice bean! Boost frozen, slowed for {seconds}s",
+	"fx.reverse": "🔄 Reverse bean! Controls flipped for {seconds}s!",
+	"fx.reverseEnd": "🔄 Controls back to normal",
+	"fx.bomb": "💣 Bomb bean! Leave the ring, or eat it to defuse!",
+	"fx.defuse": "✂️ Defused! +{bonus}",
+	"fx.boom": "💥 Boom! Cleared {count} shed skin!",
+	"fx.boomEmpty": "💥 Boom!"
   },
   "ja-jp": {
 	"title": "豆豆池のダイダイ虫",
@@ -593,7 +620,16 @@
 	"versus.roundDraw": "ラウンド {round} は引き分け！\n{p1} : {p2}",
 	"versus.matchWin": "🏆 {player} の優勝！\n{p1} : {p2}",
 	"fx.halveVs": "💜 {player} の長さが半分に！",
-	"fx.cut": "✂️ {player} を切断！しっぽが金豆に！"
+	"fx.cut": "✂️ {player} を切断！しっぽが金豆に！",
+	"fx.poison": "⚫ 毒豆！一気に {grow} 節伸びてコンボ消失！",
+	"fx.ice": "🧊 氷豆！{seconds} 秒間スロー",
+	"fx.iceBoost": "🧊 氷豆！加速が凍って {seconds} 秒間スロー",
+	"fx.reverse": "🔄 反転豆！{seconds} 秒間操作が逆に！",
+	"fx.reverseEnd": "🔄 操作が元に戻った",
+	"fx.bomb": "💣 爆弾豆！円の外へ逃げるか、食べて解除！",
+	"fx.defuse": "✂️ 解除成功！+{bonus}",
+	"fx.boom": "💥 ドカン！抜け殻を {count} 個破壊！",
+	"fx.boomEmpty": "💥 ドカン！"
   },
   "ko-kr": {
 	"title": "콩 연못의 다이다이 벌레",
@@ -742,7 +778,16 @@
 	"versus.roundDraw": "라운드 {round} 무승부!\n{p1} : {p2}",
 	"versus.matchWin": "🏆 {player} 최종 승리!\n{p1} : {p2}",
 	"fx.halveVs": "💜 {player} 길이 절반!",
-	"fx.cut": "✂️ {player} 절단! 꼬리 → 금콩!"
+	"fx.cut": "✂️ {player} 절단! 꼬리 → 금콩!",
+	"fx.poison": "⚫ 독콩! 한 번에 {grow}마디 성장, 콤보 초기화!",
+	"fx.ice": "🧊 얼음콩! {seconds}초간 느려짐",
+	"fx.iceBoost": "🧊 얼음콩! 가속이 얼어붙고 {seconds}초간 느려짐",
+	"fx.reverse": "🔄 반전콩! {seconds}초간 방향 반전!",
+	"fx.reverseEnd": "🔄 방향이 원래대로 돌아왔어요",
+	"fx.bomb": "💣 폭탄콩! 원 밖으로 피하거나 먹어서 해체!",
+	"fx.defuse": "✂️ 해체 성공! +{bonus}",
+	"fx.boom": "💥 쾅! 허물 {count}개 제거!",
+	"fx.boomEmpty": "💥 쾅!"
   },
   "es-es": {
 	"title": "Gusano DaiDai del Estanque DouDou",
@@ -891,7 +936,16 @@
 	"versus.roundDraw": "¡Ronda {round}: empate!\n{p1} : {p2}",
 	"versus.matchWin": "🏆 ¡{player} gana la partida!\n{p1} : {p2}",
 	"fx.halveVs": "💜 ¡{player} reducido a la mitad!",
-	"fx.cut": "✂️ ¡{player} cortado! Cola → oro"
+	"fx.cut": "✂️ ¡{player} cortado! Cola → oro",
+	"fx.poison": "⚫ ¡Judía venenosa! +{grow} segmentos, ¡combo perdido!",
+	"fx.ice": "🧊 ¡Judía de hielo! Ralentizado {seconds}s",
+	"fx.iceBoost": "🧊 ¡Judía de hielo! Turbo congelado, ralentizado {seconds}s",
+	"fx.reverse": "🔄 ¡Judía inversa! ¡Controles invertidos {seconds}s!",
+	"fx.reverseEnd": "🔄 Controles normales otra vez",
+	"fx.bomb": "💣 ¡Judía bomba! ¡Sal del anillo o cómetela para desactivarla!",
+	"fx.defuse": "✂️ ¡Desactivada! +{bonus}",
+	"fx.boom": "💥 ¡Bum! ¡{count} mudas destruidas!",
+	"fx.boomEmpty": "💥 ¡Bum!"
   },
   "fr-fr": {
 	"title": "Ver DaiDai de l’étang DouDou",
@@ -1040,7 +1094,16 @@
 	"versus.roundDraw": "Manche {round} : égalité !\n{p1} : {p2}",
 	"versus.matchWin": "🏆 {player} remporte le match !\n{p1} : {p2}",
 	"fx.halveVs": "💜 {player} réduit de moitié !",
-	"fx.cut": "✂️ {player} coupé ! Queue → or"
+	"fx.cut": "✂️ {player} coupé ! Queue → or",
+	"fx.poison": "⚫ Haricot empoisonné ! +{grow} segments, combo perdu !",
+	"fx.ice": "🧊 Haricot glacé ! Ralenti {seconds} s",
+	"fx.iceBoost": "🧊 Haricot glacé ! Turbo gelé, ralenti {seconds} s",
+	"fx.reverse": "🔄 Haricot inversé ! Commandes inversées {seconds} s !",
+	"fx.reverseEnd": "🔄 Commandes rétablies",
+	"fx.bomb": "💣 Haricot bombe ! Sors du cercle ou mange-le pour le désamorcer !",
+	"fx.defuse": "✂️ Désamorcé ! +{bonus}",
+	"fx.boom": "💥 Boum ! {count} mues détruites !",
+	"fx.boomEmpty": "💥 Boum !"
   },
   "it-it": {
 	"title": "Verme DaiDai dello stagno DouDou",
@@ -1189,7 +1252,16 @@
 	"versus.roundDraw": "Round {round}: pareggio!\n{p1} : {p2}",
 	"versus.matchWin": "🏆 {player} vince la partita!\n{p1} : {p2}",
 	"fx.halveVs": "💜 {player} dimezzato!",
-	"fx.cut": "✂️ {player} tagliato! Coda → oro"
+	"fx.cut": "✂️ {player} tagliato! Coda → oro",
+	"fx.poison": "⚫ Fagiolo velenoso! +{grow} segmenti, combo persa!",
+	"fx.ice": "🧊 Fagiolo di ghiaccio! Rallentato per {seconds}s",
+	"fx.iceBoost": "🧊 Fagiolo di ghiaccio! Turbo congelato, rallentato per {seconds}s",
+	"fx.reverse": "🔄 Fagiolo inverso! Comandi invertiti per {seconds}s!",
+	"fx.reverseEnd": "🔄 Comandi di nuovo normali",
+	"fx.bomb": "💣 Fagiolo bomba! Esci dal cerchio o mangialo per disinnescarlo!",
+	"fx.defuse": "✂️ Disinnescato! +{bonus}",
+	"fx.boom": "💥 Bum! {count} mute distrutte!",
+	"fx.boomEmpty": "💥 Bum!"
   },
   "de-de": {
 	"title": "„DaiDai“-Wurm vom DouDou-Teich",
@@ -1338,7 +1410,16 @@
 	"versus.roundDraw": "Runde {round}: Unentschieden!\n{p1} : {p2}",
 	"versus.matchWin": "🏆 {player} gewinnt das Match!\n{p1} : {p2}",
 	"fx.halveVs": "💜 {player} halbiert!",
-	"fx.cut": "✂️ {player} zerschnitten! Schwanz → Gold"
+	"fx.cut": "✂️ {player} zerschnitten! Schwanz → Gold",
+	"fx.poison": "⚫ Giftbohne! +{grow} Glieder, Combo weg!",
+	"fx.ice": "🧊 Eisbohne! {seconds}s verlangsamt",
+	"fx.iceBoost": "🧊 Eisbohne! Turbo eingefroren, {seconds}s verlangsamt",
+	"fx.reverse": "🔄 Umkehrbohne! Steuerung {seconds}s vertauscht!",
+	"fx.reverseEnd": "🔄 Steuerung wieder normal",
+	"fx.bomb": "💣 Bombenbohne! Raus aus dem Ring oder fressen zum Entschärfen!",
+	"fx.defuse": "✂️ Entschärft! +{bonus}",
+	"fx.boom": "💥 Bumm! {count} Häute zerstört!",
+	"fx.boomEmpty": "💥 Bumm!"
   },
   "pt-br": {
 	"title": "Verme DaiDai do Lago DouDou",
@@ -1487,7 +1568,16 @@
 	"versus.roundDraw": "Rodada {round}: empate!\n{p1} : {p2}",
 	"versus.matchWin": "🏆 {player} vence a partida!\n{p1} : {p2}",
 	"fx.halveVs": "💜 {player} pela metade!",
-	"fx.cut": "✂️ {player} cortado! Cauda → ouro"
+	"fx.cut": "✂️ {player} cortado! Cauda → ouro",
+	"fx.poison": "⚫ Feijão venenoso! +{grow} segmentos, combo perdido!",
+	"fx.ice": "🧊 Feijão de gelo! Lento por {seconds}s",
+	"fx.iceBoost": "🧊 Feijão de gelo! Turbo congelado, lento por {seconds}s",
+	"fx.reverse": "🔄 Feijão inverso! Controles invertidos por {seconds}s!",
+	"fx.reverseEnd": "🔄 Controles normais de novo",
+	"fx.bomb": "💣 Feijão bomba! Saia do anel ou coma para desarmar!",
+	"fx.defuse": "✂️ Desarmado! +{bonus}",
+	"fx.boom": "💥 Bum! {count} peles destruídas!",
+	"fx.boomEmpty": "💥 Bum!"
   },
   "pl-pl": {
 	"title": "Robak DaiDai ze Stawu DouDou",
@@ -1636,7 +1726,16 @@
 	"versus.roundDraw": "Runda {round}: remis!\n{p1} : {p2}",
 	"versus.matchWin": "🏆 {player} wygrywa mecz!\n{p1} : {p2}",
 	"fx.halveVs": "💜 {player} skrócony o połowę!",
-	"fx.cut": "✂️ {player} przecięty! Ogon → złoto"
+	"fx.cut": "✂️ {player} przecięty! Ogon → złoto",
+	"fx.poison": "⚫ Trująca fasolka! +{grow} segmenty, combo stracone!",
+	"fx.ice": "🧊 Lodowa fasolka! Spowolnienie na {seconds}s",
+	"fx.iceBoost": "🧊 Lodowa fasolka! Turbo zamrożone, spowolnienie na {seconds}s",
+	"fx.reverse": "🔄 Odwrotna fasolka! Sterowanie odwrócone na {seconds}s!",
+	"fx.reverseEnd": "🔄 Sterowanie znów normalne",
+	"fx.bomb": "💣 Fasolka-bomba! Uciekaj z kręgu albo zjedz ją, by rozbroić!",
+	"fx.defuse": "✂️ Rozbrojona! +{bonus}",
+	"fx.boom": "💥 Bum! Zniszczono wylinek: {count}!",
+	"fx.boomEmpty": "💥 Bum!"
   },
   "ru-ru": {
 	"title": "Червяк ДайДай из пруда ДоуДоу",
@@ -1785,7 +1884,16 @@
 	"versus.roundDraw": "Раунд {round}: ничья!\n{p1} : {p2}",
 	"versus.matchWin": "🏆 {player} побеждает в матче!\n{p1} : {p2}",
 	"fx.halveVs": "💜 {player} укорочен вдвое!",
-	"fx.cut": "✂️ {player} разрезан! Хвост → золото"
+	"fx.cut": "✂️ {player} разрезан! Хвост → золото",
+	"fx.poison": "⚫ Ядовитый боб! +{grow} сегмента, комбо сброшено!",
+	"fx.ice": "🧊 Ледяной боб! Замедление на {seconds} с",
+	"fx.iceBoost": "🧊 Ледяной боб! Ускорение заморожено, замедление на {seconds} с",
+	"fx.reverse": "🔄 Боб-перевёртыш! Управление инвертировано на {seconds} с!",
+	"fx.reverseEnd": "🔄 Управление снова в норме",
+	"fx.bomb": "💣 Боб-бомба! Уйди из круга или съешь, чтобы обезвредить!",
+	"fx.defuse": "✂️ Обезврежено! +{bonus}",
+	"fx.boom": "💥 Бум! Уничтожено шкурок: {count}!",
+	"fx.boomEmpty": "💥 Бум!"
   },
   "th-th": {
 	"title": "หนอนไต่ไต่แห่งบ่อโต้วโต้ว",
@@ -1934,6 +2042,15 @@
 	"versus.roundDraw": "รอบที่ {round} เสมอ!\n{p1} : {p2}",
 	"versus.matchWin": "🏆 {player} ชนะการแข่งขัน!\n{p1} : {p2}",
 	"fx.halveVs": "💜 {player} ความยาวลดครึ่ง!",
-	"fx.cut": "✂️ {player} ถูกตัด! หาง → ถั่วทอง"
+	"fx.cut": "✂️ {player} ถูกตัด! หาง → ถั่วทอง",
+	"fx.poison": "⚫ ถั่วพิษ! ยาวขึ้น {grow} ปล้อง คอมโบหาย!",
+	"fx.ice": "🧊 ถั่วน้ำแข็ง! ช้าลง {seconds} วินาที",
+	"fx.iceBoost": "🧊 ถั่วน้ำแข็ง! บูสต์ถูกแช่แข็ง ช้าลง {seconds} วินาที",
+	"fx.reverse": "🔄 ถั่วกลับทิศ! บังคับกลับด้าน {seconds} วินาที!",
+	"fx.reverseEnd": "🔄 การบังคับกลับเป็นปกติ",
+	"fx.bomb": "💣 ถั่วระเบิด! หนีออกนอกวง หรือกินเพื่อปลดชนวน!",
+	"fx.defuse": "✂️ ปลดชนวนสำเร็จ! +{bonus}",
+	"fx.boom": "💥 ตูม! ทำลายคราบ {count} ชิ้น!",
+	"fx.boomEmpty": "💥 ตูม!"
   }
 }

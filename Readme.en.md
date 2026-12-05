@@ -66,6 +66,27 @@ A few neighbours share the pond. Most are harmless and just keep things lively:
 
 A turtle stops and waits when the worm blocks its way, so it never walks into you.
 
+### ⚠️ Hazard Beans
+
+Once your score climbs, a few hazard beans start popping up. They are not colors: they never count as eaten beans and never feed same-color combos or mixed-color recipes. Each lasts only a few seconds and blinks faster and faster before it vanishes; a dark disc underneath sets them apart from normal beans.
+
+| Hazard        | Effect                                                                                                                                                         |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ⚫ Poison     | Instantly grow 3 segments and lose all same-color and color-sequence progress                                                                                  |
+| 🧊 Ice        | Slowed for 5s (an ice ring circles your head); an active red boost and its multiplier are frozen off. Red magic or molting thaws the ice early             |
+| 🔄 Reverse    | Controls flip for 3s — keys, stick, swipe and mouse alike (the mouse pushes the worm away from the cursor). Holding your current direction never U-turns you into yourself; a pink ring spins above your head |
+| 💣 Bomb       | Its red blast radius is drawn on the ground from the moment it appears; it explodes after 6s (counting down for the last 3). The blast clears all shed skin inside the ring, and a worm head inside counts as a crash (one life). Eat it first to defuse it for +10 |
+
+They come more often as your score rises:
+
+| Mode   | First hazards at | Gap between hazards (shrinks with score) | Max at once |
+| ------ | ---------------- | ---------------------------------------- | ----------- |
+| Daidai | 150 pts          | 28s → 16s                                | 1           |
+| Normal | 100 pts          | 22s → 10s                                | 2           |
+| Hard   | 50 pts           | 16s → 7s                                 | 3           |
+
+Poison and ice beans come first, bombs join 60 points later and reverse beans 250 points later (late game). Hazards never appear right next to the worm's head (bombs keep an even wider berth), and pond creatures leave them alone: frogs don't snatch them, fish don't bump them or push beans onto them. The daily challenge draws its hazards from the day's own seeded stream on play time (Normal pacing), so everyone meets the same hazards that day.
+
 ### 📅 Daily Challenge
 
 Press **📅 Daily Challenge** (keyboard Q / gamepad L3) on the start or game-over screen. The run is seeded with your local date (e.g. `20261204`), so everyone gets the same starting bean layout, sky-drop timings and pond creature (fish, dragonfly, frog, turtle) appearances that day, plus one rule modifier picked from the date. To keep scores comparable, daily runs always have 1 life and no 1UP mushrooms, whatever mode is selected:
@@ -96,6 +117,7 @@ Desktop and console (keyboard, gamepad or mouse) support same-screen two-player 
 - Shed skin still stays in the pond as a wall (your own skin kills you too), so you can use it to trap your opponent; each player's skin has its own color.
 - Scores add up over the whole match and never touch the single-player high score. The top bar shows both players' scores, lengths, same-color combo progress, color sequences, and the round score.
 - Mixed-color chains track each player's own eaten colors, and the magic they fire targets the opponent too; a rainbow turns every bean gold for whoever eats them first.
+- Hazard beans still appear (Normal pacing, driven by the higher of the two scores): effects hit only the worm that eats them, a bomb that catches a worm's head loses that worm the round, and bombs can blast open your opponent's shed-skin walls.
 
 In versus, magic targets your opponent:
 
@@ -121,6 +143,7 @@ The remake keeps the core 1999 gameplay intact, with some extensions and modern 
 - **🌧️ Rain of beans** — Replaces the original "delete a random bean every 60s" rule. Starting 60–120s in, 0–3 beans drop from the sky at random times (at most once every 60s), complete with splash ripples.
 - **🐍 Molting** — Every 20 beans you molt; shed skin stays on the map permanently and kills you on contact (same as the original). The orange holy light/laser can convert shed into gold beans, and the green vitality magic can convert up to 5 random shed segments back into normal beans (both match the original).
 - **🐸 Pond creatures** — New fish, dragonflies, frogs, and turtles visit at random intervals of play time (they freeze while paused). Fish move beans, frogs steal them, and dragonfly beans pay a bonus; only turtles are lethal, and their entry is always telegraphed.
+- **⚠️ Hazard beans** — New poison, ice, bomb, and reverse beans appear more often as your score rises and last only a few seconds; bombs are dangerous but also clear shed skin, and their blast radius is drawn on the ground from the start.
 - **🎵 Audio / music** — Fully rebuilt with Godot's audio system and played through the Web Audio API in browsers.
 - **🎮 Multi-input** — Keyboard / mouse / touch swipe / Xbox & PlayStation gamepads all supported, with automatic detection and matching on-screen prompts.
 

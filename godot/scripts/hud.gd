@@ -785,6 +785,7 @@ func _refresh_static_text() -> void:
 		instructions.text += (
 			"\n🧪 1–5: FX   ·   6: +1   ·   7 🌈  8 🔴🔵  9 🔴🟣"
 			+ "   ·   ⇧1 🐟  ⇧2 🪰  ⇧3 🐸  ⇧4 🐢"
+			+ "   ·   ⇧5 ⚫  ⇧6 🧊  ⇧7 💣  ⇧8 🔄"
 		)
 
 

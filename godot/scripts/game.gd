@@ -120,6 +120,10 @@ var gameplay_delayed_calls: Array[Dictionary] = []
 var deferring_shared_effects := false
 var deferred_shared_effects: Array[Callable] = []
 var deferred_bean_spawns := 0
+var hazards: DaiDaiHazards
+## Hazard beans spawn on their own schedule and change exact scores, so headless
+## suites leave them off; hazards_test.gd switches them on.
+var hazards_enabled := OS.get_environment("DAIDAI_TEST") != "1"
 
 # Player-one aliases keep the single-player API (and its tests) unchanged.
 var score: int:
@@ -248,6 +252,10 @@ func _ready() -> void:
 	hud.bind_game(self)
 	_setup_meta()
 	creatures.setup(snake, bean_spawner, effects, audio, hud, _is_occupied)
+	hazards = DaiDaiHazards.new()
+	hazards.name = "Hazards"
+	add_child(hazards)
+	hazards.setup(self)
 	reset_game(false)
 	next_sky_drop_ms = Time.get_ticks_msec() + rng.randf_range(60000.0, 120000.0)
 
@@ -336,6 +344,8 @@ func reset_game(run_immediately: bool = false) -> void:
 	mouse_steering = false
 	_play_audio("heartbeat_stop")
 	_apply_run_rules()
+	# Before the beans respawn, so the last run's hazards never block their cells.
+	hazards.reset()
 	if versus:
 		# Achievements are single-player progression; versus runs never feed them.
 		achievements.suspended = true
@@ -383,6 +393,7 @@ func _process(delta: float) -> void:
 			_refresh_ui()
 		_update_sky_drop()
 		_run_due_gameplay_calls()
+		hazards.advance()
 	if seeded_run and (game_over or not paused):
 		effects.advance_falling_beans(delta)
 		bean_spawner.advance_drops(delta)
@@ -585,6 +596,8 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 			continue
 		mushrooms.remove_at(mushroom_index)
 		_collect_mushroom(head)
+
+	hazards.collect_along(player, previous_head, head)
 
 	if player.growth_pending > 0:
 		player.growth_pending -= 1
@@ -1406,6 +1419,7 @@ func _steer(next: Vector2, player: DaiDaiPlayer = null) -> void:
 	if paused and not game_over and not has_started:
 		set_paused(false)
 		_play_audio("start")
+	next = hazards.steer(player, next)
 	if (
 		not paused
 		and not game_over
@@ -1457,6 +1471,14 @@ func _try_debug_cheat(keycode: Key, shift: bool = false) -> bool:
 				creatures.spawn_frog()
 			KEY_4:
 				creatures.spawn_turtle()
+			KEY_5:
+				hazards.spawn_anywhere(DaiDaiHazards.Kind.POISON)
+			KEY_6:
+				hazards.spawn_anywhere(DaiDaiHazards.Kind.ICE)
+			KEY_7:
+				hazards.spawn_anywhere(DaiDaiHazards.Kind.BOMB)
+			KEY_8:
+				hazards.spawn_anywhere(DaiDaiHazards.Kind.REVERSE)
 			_:
 				return false
 		return true
@@ -1701,6 +1723,20 @@ func _lose_life(at: Vector2) -> void:
 		_show_effect(_t("fx.hit", {"lives": lives}))
 
 
+## A bomb blast hits worm heads like a crash: one life in single-player (none
+## in Daidai mode), the round in versus. God mode and hit invincibility shrug it off.
+func hit_by_hazard(victims: Array[DaiDaiPlayer], at: Vector2) -> void:
+	if victims.is_empty() or game_over or god_mode or is_invincible():
+		return
+	if not versus and not has_unlimited_lives():
+		lives -= 1
+	if versus or lives <= 0:
+		_kill_players(victims)
+		return
+	_lose_life(at)
+	_refresh_ui()
+
+
 ## Daily challenges always use DAILY_LIVES so scores stay comparable across modes.
 func has_unlimited_lives() -> bool:
 	return mode == MODE_DAIDAI and daily == null
@@ -1893,6 +1929,7 @@ func _is_occupied(cell: Vector2) -> bool:
 		or _array_has_cell(gold_beans, cell)
 		or _array_has_cell(mushrooms, cell)
 		or creatures.reserves_cell(cell)
+		or hazards.has_cell(cell)
 	)
 
 

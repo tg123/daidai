@@ -190,6 +190,15 @@ func play(type: String) -> void:
 			_start_loop("beat", 0.25)
 		"heartbeat_stop":
 			_stop_loop("beat", 0.1)
+		"poison":
+			_play_oneshot("popo", 0.5)
+			_play_oneshot("fade", 0.4)
+		"ice":
+			_play_oneshot("speedown", 0.8)
+		"reverse":
+			_play_oneshot("warp", 0.6)
+		"boom":
+			_play_oneshot("thunder1", 0.9)
 
 
 # ── Mute state ────────────────────────────────────────────────────────────────

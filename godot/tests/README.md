@@ -16,3 +16,5 @@ The retired browser suite defined 40 test bodies (52 runs after expanding the 13
 The old game-specific DOM selectors and mutable `window.__test` bridge are not retained. `Web Preview + ?e2e=1` exposes a read-only state snapshot for exported-browser assertions; production exports expose nothing.
 
 `progression_test.gd` covers features added after the migration: date-seeded daily challenge rules, reproducible layouts, daily best/streak records, share text, achievements (unlocking, persistence, god-mode suspension), the achievements wall, and translations for every locale.
+
+Hazard beans change exact spawns and scores, so `DAIDAI_TEST=1` keeps them off (`DaiDaiGame.hazards_enabled`) in every other suite. `hazards_test.gd` switches them on and covers per-mode score scaling, fair spawn placement, each hazard's effect, bomb telegraphing/blast/lives/defusing, reversed 360° steering, expiry blinking, the daily hazard stream, and versus.
