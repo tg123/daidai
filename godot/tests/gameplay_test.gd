@@ -222,6 +222,18 @@ func _run() -> void:
 
 	game.reset_game(false)
 	game.set_process(false)
+	for color_index in [4, 4, 4, 2]:
+		game._eat_bean({"x": 0, "y": 0, "color": color_index})
+	snake.cells.clear()
+	for x in range(20):
+		snake.cells.append(Vector2(x, 2))
+	game._eat_bean({"x": 0, "y": 0, "color": 2})
+	_check(snake.cells.size() == 15, "a purple mix shrinks the snake by a quarter")
+	await _test_half_strength_magic(game)
+	_test_recipes_persist(game)
+
+	game.reset_game(false)
+	game.set_process(false)
 	game.discovered_recipes.clear()
 	var regular_beans := spawner.beans.size()
 	for color_index in [4, 3, 2, 1]:
@@ -532,6 +544,7 @@ func _run() -> void:
 	_test_analog_movement(game)
 	await _test_mouse_movement(game)
 	_test_multiple_pickups(game)
+	_test_sequence_pickup_edge_cases(game)
 
 	main.free()
 	packed_scene = null
@@ -719,6 +732,95 @@ func _test_mode_records_are_isolated(game: DaiDaiGame) -> void:
 	game.set_process(false)
 
 
+func _test_half_strength_magic(game: DaiDaiGame) -> void:
+	var snake := game.snake
+	game.reset_game(false)
+	game.set_process(false)
+	game.trigger_magic(1, DaiDaiRules.SEQUENCE_STRENGTH, false)
+	_check(game.rain_waves_remaining == 3, "half-strength blue magic rains three waves")
+	game.trigger_magic(1)
+	_check(game.rain_waves_remaining == 5, "full-strength blue magic rains five waves")
+
+	game.reset_game(false)
+	game.set_process(false)
+	for x in range(5):
+		game.shed_skin.append({"x": x, "y": 1, "life": 100})
+	var falling_before := game.effects.falling_beans.size()
+	game.trigger_magic(2, DaiDaiRules.SEQUENCE_STRENGTH, false)
+	_check(
+		game.shed_skin.size() == 2
+		and game.effects.falling_beans.size() == falling_before + 3,
+		"half-strength green magic recovers only three skins",
+	)
+
+	game.reset_game(false)
+	game.set_process(false)
+	snake.cells.clear()
+	for x in range(20):
+		snake.cells.append(Vector2(x, 2))
+	game.trigger_magic(4, DaiDaiRules.SEQUENCE_STRENGTH, false)
+	_check(snake.cells.size() == 15, "half-strength purple magic shrinks by a quarter")
+
+	game.reset_game(false)
+	game.set_process(false)
+	# Let the cancelled rain coroutines, rain visuals and blue audio timers finish
+	# before the scene is freed so no SceneTreeTimer leaks at exit.
+	Engine.time_scale = 20.0
+	await create_timer(8.0).timeout
+	Engine.time_scale = 1.0
+
+
+func _test_recipes_persist(game: DaiDaiGame) -> void:
+	var settings_path := "user://test_recipe_book.cfg"
+	var absolute_path := ProjectSettings.globalize_path(settings_path)
+	var previous_path := game.settings_path
+	var previous_recipes := game.discovered_recipes.duplicate()
+	DirAccess.remove_absolute(absolute_path)
+	var records := ConfigFile.new()
+	records.set_value("game", "hi_score", 123)
+	records.set_value("game", "mode", DaiDaiGame.MODE_HARD)
+	records.set_value("recipes", "discovered", ["duet:0-3"])
+	records.save(settings_path)
+	game.settings_path = settings_path
+
+	game.discovered_recipes = game._load_recipes()
+	_check(game.discovered_recipes == ["duet:0-3"], "saved recipes are loaded")
+	_check(game._discover_recipe("mix:4-2"), "a new recipe is discovered from a saved book")
+	_check(not game._discover_recipe("duet:0-3"), "a saved recipe is not rediscovered")
+	_check(
+		game._load_recipes() == ["duet:0-3", "mix:4-2"],
+		"discovered recipes survive a reload",
+	)
+	var saved := ConfigFile.new()
+	saved.load(settings_path)
+	_check(int(saved.get_value("game", "hi_score", 0)) == 123, "saving recipes keeps the high score")
+	_check(
+		str(saved.get_value("game", "mode", "")) == DaiDaiGame.MODE_HARD,
+		"saving recipes keeps the saved mode",
+	)
+
+	game.settings_path = previous_path
+	DirAccess.remove_absolute(absolute_path)
+	_check(
+		previous_path == DaiDaiGame.DEFAULT_SETTINGS_PATH,
+		"tests start with the default settings path",
+	)
+	var default_exists := FileAccess.file_exists(previous_path)
+	var default_contents := (
+		FileAccess.get_file_as_string(previous_path) if default_exists else ""
+	)
+	_check(game._discover_recipe("duet:1-4"), "recipes are still discovered in test mode")
+	_check(
+		FileAccess.file_exists(previous_path) == default_exists
+		and (
+			not default_exists
+			or FileAccess.get_file_as_string(previous_path) == default_contents
+		),
+		"test mode never writes recipes to the default settings file",
+	)
+	game.discovered_recipes = previous_recipes
+
+
 func _test_analog_movement(game: DaiDaiGame) -> void:
 	game.reset_game(false)
 	var snake := game.snake
@@ -899,6 +1001,57 @@ func _prepare_multiple_pickups(game: DaiDaiGame) -> void:
 	game.snake.direction = Vector2.DOWN
 	game.snake.next_direction = Vector2.DOWN
 
+
+func _test_sequence_pickup_edge_cases(game: DaiDaiGame) -> void:
+	var spawner := game.bean_spawner
+	var snake := game.snake
+	for start_y in [4.5, game.rows - 0.5]:
+		_prepare_multiple_pickups(game)
+		snake.cells.clear()
+		for i in range(DaiDaiRules.START_LENGTH):
+			snake.cells.append(DaiDaiRules.wrap_position(
+				Vector2(5.5, start_y - i), game.cols, game.rows,
+			))
+		game.discovered_recipes.clear()
+		for color_index in [0, 2, 0, 2]:
+			game._eat_bean({"x": 0, "y": 0, "color": color_index})
+		# The farther bean is inserted first, so array order disagrees with path order.
+		spawner.add_bean(
+			DaiDaiRules.wrap_position(Vector2(5.5, start_y + 1.0), game.cols, game.rows),
+			2, false,
+		)
+		spawner.add_bean(
+			DaiDaiRules.wrap_position(Vector2(5.5, start_y + 0.2), game.cols, game.rows),
+			0, false,
+		)
+		game._game_update()
+		_check(
+			snake.eaten_colors.slice(0, 2) == [2, 0]
+			and game.discovered_recipes == ["duet:0-2"]
+			and game.color_history == [2],
+			"swept pickups follow path order (start y %s)" % start_y,
+		)
+
+	_prepare_multiple_pickups(game)
+	var restored := Vector2(6.3, 4.5)
+	game.gold_beans = [
+		{
+			"x": restored.x,
+			"y": restored.y,
+			"life": game.GOLD_LIFE,
+			"expires_ms": game.game_clock_ms,
+			"revert_color": 1,
+		},
+	]
+	game._game_update()
+	_check(
+		game.gold_beans.is_empty()
+		and spawner.beans.size() == 1
+		and Vector2(spawner.beans[0]["x"], spawner.beans[0]["y"]).is_equal_approx(restored)
+		and int(spawner.beans[0]["color"]) == 1,
+		"rainbow gold beans near the snake revert in place with their color",
+	)
+	game.reset_game(false)
 
 func _test_multiple_pickups(game: DaiDaiGame) -> void:
 	var spawner := game.bean_spawner

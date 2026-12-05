@@ -69,6 +69,7 @@ var boost_multiplier := 1
 var boost_deadline_ms := 0.0
 var is_raining := false
 var rain_generation := 0
+var rain_waves_remaining := 0
 var shed_skin: Array[Dictionary] = []
 var gold_beans: Array[Dictionary] = []
 var mushrooms: Array[Dictionary] = []
@@ -218,6 +219,7 @@ func reset_game(run_immediately: bool = false) -> void:
 	boost_deadline_ms = 0.0
 	is_raining = false
 	rain_generation += 1
+	rain_waves_remaining = 0
 	shed_skin.clear()
 	gold_beans.clear()
 	mushrooms.clear()
@@ -558,7 +560,14 @@ func _revert_expired_rainbow_gold() -> void:
 
 func _revert_gold_bean(gold: Dictionary) -> void:
 	var cell := Vector2(gold["x"], gold["y"])
-	if _is_occupied(cell):
+	# The bean already sat here before the rainbow, so the snake's wider spawn
+	# exclusion zone must not move it; only overlapping entities force a respawn.
+	if (
+		bean_spawner.has_cell(cell)
+		or _array_has_cell(shed_skin, cell)
+		or _array_has_cell(gold_beans, cell)
+		or _array_has_cell(mushrooms, cell)
+	):
 		bean_spawner.spawn_bean()
 	else:
 		bean_spawner.add_bean(cell, int(gold["revert_color"]), false)
@@ -840,6 +849,7 @@ func _start_heavy_rain(waves: int = 5) -> void:
 	rain_generation += 1
 	var generation := rain_generation
 	is_raining = true
+	rain_waves_remaining = waves
 	effects.start_heavy_rain()
 	_rain_bean_waves(generation, waves)
 
@@ -849,6 +859,7 @@ func _rain_bean_waves(generation: int, waves: int = 5) -> void:
 		await get_tree().create_timer(0.5).timeout
 		if generation != rain_generation:
 			return
+		rain_waves_remaining -= 1
 		for _i in range(3):
 			var cell := _find_free_cell(50)
 			if cell.x >= 0:
@@ -1296,19 +1307,19 @@ func _load_mode() -> String:
 	return saved if MODES.has(saved) else MODE_NORMAL
 
 
-func _save_setting(key: String, value: Variant) -> void:
+func _save_setting(key: String, value: Variant, section: String = "game") -> void:
 	if OS.get_environment("DAIDAI_TEST") == "1" and settings_path == DEFAULT_SETTINGS_PATH:
 		return
 	var config := ConfigFile.new()
 	config.load(settings_path)
-	config.set_value("game", key, value)
+	config.set_value(section, key, value)
 	config.save(settings_path)
 
 
 func _load_recipes() -> Array[String]:
 	var result: Array[String] = []
 	var config := ConfigFile.new()
-	if config.load("user://settings.cfg") != OK:
+	if config.load(settings_path) != OK:
 		return result
 	for recipe_id in config.get_value("recipes", "discovered", []):
 		if recipe_id is String and not result.has(recipe_id):
@@ -1317,12 +1328,7 @@ func _load_recipes() -> Array[String]:
 
 
 func _save_recipes() -> void:
-	if OS.get_environment("DAIDAI_TEST") == "1":
-		return
-	var config := ConfigFile.new()
-	config.load("user://settings.cfg")
-	config.set_value("recipes", "discovered", Array(discovered_recipes))
-	config.save("user://settings.cfg")
+	_save_setting("discovered", Array(discovered_recipes), "recipes")
 
 
 func _notification(what: int) -> void:
