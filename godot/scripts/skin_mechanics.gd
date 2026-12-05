@@ -46,6 +46,8 @@ var lifetime_ms := DEFAULT_LIFETIME_MS
 var rng := RandomNumberGenerator.new()
 ## Game-clock time of each player's last slipstream announcement, by index.
 var _announced_ms := {}
+## Sheds waiting for flush_enclosures at the end of the tick.
+var _pending_enclosures: Array[Dictionary] = []
 
 
 func _init(owner: DaiDaiGame) -> void:
@@ -57,6 +59,7 @@ func _init(owner: DaiDaiGame) -> void:
 ## Applies the run's skin lifetime and color stream (after the run rules).
 func reset() -> void:
 	_announced_ms.clear()
+	_pending_enclosures.clear()
 	if game.daily != null:
 		lifetime_ms = DEFAULT_LIFETIME_MS
 		rng.seed = game.daily.seed_for("skin")
@@ -75,7 +78,7 @@ func on_shed(player: DaiDaiPlayer, pieces: Array[Dictionary]) -> void:
 		return
 	for seq in range(pieces.size()):
 		_stamp(pieces[seq], game.game_clock_ms, seq)
-	game._apply_shared_effect(enclose.bind(player, pieces))
+	_pending_enclosures.append({"player": player, "pieces": pieces})
 
 
 func _stamp(piece: Dictionary, now: float, seq: int) -> void:
@@ -86,9 +89,28 @@ func _stamp(piece: Dictionary, now: float, seq: int) -> void:
 	piece["crack"] = false
 
 
-## Turns the beans in every small pocket next to `pieces` gold and returns how
-## many beans it converted.
-func enclose(player: DaiDaiPlayer, pieces: Array[Dictionary]) -> int:
+## Resolves the enclosures this tick's sheds closed. DaiDaiGame calls it at the
+## end of a tick, after every mover advanced, deferred board effects landed and
+## replacement beans spawned, and every pocket is found before any bean turns
+## gold, so simultaneous versus movers never depend on mover order. Returns how
+## many beans turned gold.
+func flush_enclosures() -> int:
+	if _pending_enclosures.is_empty():
+		return 0
+	var pending := _pending_enclosures.duplicate()
+	_pending_enclosures.clear()
+	var pockets: Array[PackedInt32Array] = []
+	for entry in pending:
+		pockets.append(_enclosed_by(entry["player"], entry["pieces"]))
+	var total := 0
+	for i in range(pending.size()):
+		total += _gild_pocket(pending[i]["player"], pockets[i])
+	return total
+
+
+## Free cells in every small pocket next to `pieces`, walled by all shed skin
+## and the body of `player`, who shed them.
+func _enclosed_by(player: DaiDaiPlayer, pieces: Array[Dictionary]) -> PackedInt32Array:
 	var cols := game.cols
 	var rows := game.rows
 	var walls := PackedByteArray()
@@ -107,9 +129,15 @@ func enclose(player: DaiDaiPlayer, pieces: Array[Dictionary]) -> int:
 	var max_cells := mini(
 		ENCLOSURE_MAX_CELLS, int(walls.count(0) * ENCLOSURE_MAX_SHARE),
 	)
-	var inside := enclosed_cells(walls, cols, rows, seeds, max_cells)
+	return enclosed_cells(walls, cols, rows, seeds, max_cells)
+
+
+## Turns the beans in `inside` gold for `player` and returns how many.
+func _gild_pocket(player: DaiDaiPlayer, inside: PackedInt32Array) -> int:
 	if inside.is_empty():
 		return 0
+	var cols := game.cols
+	var rows := game.rows
 	var inside_set := {}
 	for index in inside:
 		inside_set[index] = true
@@ -126,7 +154,7 @@ func enclose(player: DaiDaiPlayer, pieces: Array[Dictionary]) -> int:
 		game._spawn_particles(Vector2(bean["x"], bean["y"]), Color.GOLD, 10)
 	# Refill only up to the normal density; surplus beans are not replaced.
 	for _i in range(mini(gilded.size(), spawner.target_count - spawner.beans.size())):
-		game._spawn_replacement_bean()
+		spawner.spawn_bean()
 	var ripples := ENCLOSURE_RIPPLES / 2 if DaiDaiWebQuality.use_reduced_quality() else ENCLOSURE_RIPPLES
 	var stride := maxi(1, inside.size() / ripples)
 	for k in range(0, inside.size(), stride):

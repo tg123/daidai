@@ -32,6 +32,7 @@ func _run() -> void:
 	_test_enclosed_cells()
 	_test_shed_enclosure(game)
 	_test_open_shed_keeps_beans(game)
+	_test_versus_enclosure(game)
 	_test_aging_and_crumble(game)
 	_test_crumble_waits_for_head(game)
 	_test_shed_stamps_alternate_beans(game)
@@ -63,12 +64,7 @@ func _fresh(game: DaiDaiGame) -> void:
 
 
 func _set_worm(game: DaiDaiGame, cells: Array[Vector2], direction: Vector2) -> void:
-	game.snake.cells = cells
-	game.snake.previous_cells = cells.duplicate()
-	game.snake.direction = direction
-	game.snake.next_direction = direction
-	game.snake.eaten_colors.clear()
-	game.snake.sync_visuals()
+	_place(game.snake, cells, direction)
 
 
 func _wall_grid(cols: int, rows: int, cells: Array[Vector2i]) -> PackedByteArray:
@@ -138,17 +134,66 @@ func _test_shed_enclosure(game: DaiDaiGame) -> void:
 	var outside := origin + Vector2(3, -2)
 	game.bean_spawner.add_bean(inside, 0, false)
 	game.bean_spawner.add_bean(outside, 1, false)
-	game._eat_bean({"x": origin.x, "y": origin.y, "color": 2})
-	_check(game.shed_skin.size() == 19, "the loop sheds 19 pieces")
+	game.bean_spawner.add_bean(origin + Vector2.LEFT, 2, false)
+	game._game_update()
+	_check(game.shed_skin.size() == 20, "the loop sheds 20 pieces: %d" % game.shed_skin.size())
 	_check(game._array_has_cell(game.gold_beans, inside), "a bean inside the fence turns gold")
 	_check(not game.bean_spawner.has_cell(inside), "the fenced bean leaves the bean list")
 	_check(not game._array_has_cell(game.gold_beans, outside), "beans outside the fence stay normal")
 	_check(game.bean_spawner.has_cell(outside), "the outside bean is untouched")
 	_check(
-		game.bean_spawner.beans.size() == 2,
-		"a replacement bean keeps the pond stocked: %d" % game.bean_spawner.beans.size(),
+		game.bean_spawner.beans.size() == 3,
+		"replacement beans keep the pond stocked: %d" % game.bean_spawner.beans.size(),
 	)
 	_check(game.achievements.is_unlocked("skin_fence"), "fencing beans unlocks skin_fence")
+
+
+func _place(worm: DaiDaiSnake, cells: Array[Vector2], direction: Vector2) -> void:
+	worm.cells = cells
+	worm.previous_cells = cells.duplicate()
+	worm.direction = direction
+	worm.next_direction = direction
+	worm.eaten_colors.clear()
+	worm.sync_visuals()
+
+
+## Versus: `shedder` closes a loop around a bean on the same tick that the
+## other worm eats. Returns whether the fenced bean turned gold.
+func _versus_enclosure(game: DaiDaiGame, shedder_index: int, rival_casts_green: bool) -> bool:
+	_fresh(game)
+	var shedder := game.players[shedder_index]
+	var rival := game.players[1 - shedder_index]
+	var origin := Vector2(3, 40)
+	_place(shedder.snake, _loop_worm(origin), Vector2.LEFT)
+	_place(rival.snake, _column(game, 14, 10), Vector2.UP)
+	var inside := origin + Vector2(3, 3)
+	game.bean_spawner.add_bean(inside, 0, false)
+	game.bean_spawner.add_bean(origin + Vector2.LEFT, 0, false)
+	game.bean_spawner.add_bean(Vector2(14, 9), 2, false)
+	if rival_casts_green:
+		rival.combo_color = 2
+		rival.combo_count = DaiDaiRules.COMBO_THRESHOLD - 1
+	game._game_update()
+	_check(not game.game_over, "both versus worms survive the enclosure tick")
+	return game._array_has_cell(game.gold_beans, inside)
+
+
+func _test_versus_enclosure(game: DaiDaiGame) -> void:
+	game.screen_size_override = Vector2(1280, 720)
+	game.set_versus(true)
+	game.skin_mechanics.enabled = true
+	_check(game.versus, "versus starts for the enclosure test")
+	_check(
+		_versus_enclosure(game, 0, false) and _versus_enclosure(game, 1, false),
+		"either versus player can fence beans in",
+	)
+	# The rival's same-tick green reclaims 5 fence pieces before enclosures
+	# resolve, whichever player moves first.
+	_check(
+		not _versus_enclosure(game, 0, true) and not _versus_enclosure(game, 1, true),
+		"same-tick versus effects resolve before enclosures regardless of player order",
+	)
+	game.set_versus(false)
 
 
 func _test_open_shed_keeps_beans(game: DaiDaiGame) -> void:
@@ -162,7 +207,8 @@ func _test_open_shed_keeps_beans(game: DaiDaiGame) -> void:
 	game.bean_spawner.add_bean(beside, 0, false)
 	game._eat_bean({"x": x, "y": 9, "color": 2})
 	_check(game.shed_skin.size() == 19, "a straight worm sheds too")
-	_check(game.gold_beans.is_empty(), "a straight shed encloses nothing")
+	_check(game.skin_mechanics.flush_enclosures() == 0, "a straight shed encloses nothing")
+	_check(game.gold_beans.is_empty(), "a straight shed gilds nothing")
 	_check(game.bean_spawner.has_cell(beside), "beans next to open skin stay normal")
 
 

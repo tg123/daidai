@@ -524,6 +524,7 @@ func _step_players(movers: Array[DaiDaiPlayer]) -> void:
 	if deferring_shared_effects:
 		deferring_shared_effects = false
 		_flush_shared_effects()
+	skin_mechanics.flush_enclosures()
 
 
 ## Runs `effect` now, or after every simultaneous mover has advanced.
