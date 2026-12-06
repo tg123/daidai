@@ -19,6 +19,8 @@ func _run() -> void:
 	_test_daily_rules()
 	_test_daily_records()
 	_test_achievement_persistence()
+	_test_mission_rolls()
+	_test_mission_progress()
 	_test_translations()
 
 	var packed_scene := load("res://scenes/Main.tscn") as PackedScene
@@ -43,6 +45,9 @@ func _run() -> void:
 	_test_achievement_flush_and_secret(game)
 	_test_meta_layout_and_shortcuts(game)
 	_test_long_share_text_fits(game)
+	_test_missions_in_game(game)
+	_test_mission_modes(game)
+	_test_mission_panel(game)
 
 	# Let the heartbeat loop's fade-out finish so its playback is released.
 	await create_timer(0.3).timeout
@@ -182,9 +187,20 @@ func _test_translations() -> void:
 	for definition in DaiDaiAchievements.DEFINITIONS:
 		keys.append("ach.%s.name" % definition["id"])
 		keys.append("ach.%s.desc" % definition["id"])
+	keys.append_array(
+		["mission.title", "mission.done", "mission.sweep", "mission.sweepReward", "mission.reward.oneup"],
+	)
+	for mission in DaiDaiMissions.POOL:
+		keys.append("mission.%s" % mission["id"])
 	for locale in parsed:
 		for key in keys:
 			_check((parsed[locale] as Dictionary).has(key), "%s has %s" % [locale, key])
+		for mission in DaiDaiMissions.POOL:
+			if (mission["goals"] as Array).max() > 1:
+				_check(
+					"{n}" in str((parsed[locale] as Dictionary).get("mission.%s" % mission["id"], "")),
+					"%s mission.%s shows its goal" % [locale, mission["id"]],
+				)
 
 
 func _test_menu(game: DaiDaiGame) -> void:
@@ -591,6 +607,321 @@ func _test_recent_systems(game: DaiDaiGame) -> void:
 	tracker.record_state(500, 5, 30)
 	_check(tracker.is_unlocked("hard_500"), "500 points in Hard mode unlocks hard_500")
 	game.mode = DaiDaiGame.MODE_NORMAL
+	game.reset_game(false)
+
+
+func _test_mission_rolls() -> void:
+	var picker := RandomNumberGenerator.new()
+	var all_ok := true
+	for seed_value in range(200):
+		for tier in [DaiDaiMissions.TIER_EASY, DaiDaiMissions.TIER_NORMAL, DaiDaiMissions.TIER_HARD]:
+			picker.seed = seed_value
+			var rolled := DaiDaiMissions.roll(picker, tier)
+			var categories := {}
+			var last_category := -1
+			for mission in rolled:
+				categories[mission["category"]] = true
+				var category := DaiDaiMissions.CATEGORIES.find(mission["category"])
+				all_ok = all_ok and category > last_category
+				last_category = category
+			all_ok = all_ok and rolled.size() == DaiDaiMissions.MISSION_COUNT and categories.size() == 3
+	_check(all_ok, "every roll has three missions from different categories, listed in order")
+	picker.seed = 42
+	var first := DaiDaiMissions.roll(picker, DaiDaiMissions.TIER_NORMAL)
+	picker.seed = 42
+	_check(first == DaiDaiMissions.roll(picker, DaiDaiMissions.TIER_NORMAL), "rolls are deterministic per seed")
+
+	var duo: Array[int] = [0, 1]
+	var duo_seen := {}
+	var rain_seen := {}
+	for seed_value in range(300):
+		picker.seed = seed_value
+		for mission in DaiDaiMissions.roll(picker, DaiDaiMissions.TIER_NORMAL, duo, "duo"):
+			duo_seen[mission["id"]] = true
+		picker.seed = seed_value
+		for mission in DaiDaiMissions.roll(picker, DaiDaiMissions.TIER_NORMAL, [], "rain"):
+			rain_seen[mission["id"]] = true
+	for impossible in ["rainbow", "gold", "laser", "regrow", "purple_rescue", "magics"]:
+		_check(not duo_seen.has(impossible), "duo day never rolls %s" % impossible)
+	_check(duo_seen.has("red_boost") and duo_seen.has("duet"), "duo day still rolls red and blue missions")
+	_check(not rain_seen.has("rain_beans"), "the endless-rain day skips the rain mission")
+
+	var tracker := DaiDaiMissions.new()
+	picker.seed = 7
+	var overlap := false
+	for _run in range(30):
+		var previous: Array = tracker.missions.map(func(m: Dictionary) -> String: return m["id"])
+		tracker.start(picker, DaiDaiMissions.TIER_NORMAL)
+		for mission in tracker.missions:
+			overlap = overlap or previous.has(mission["id"])
+	_check(not overlap, "classic runs never repeat the previous run's missions")
+
+	for definition in DaiDaiMissions.POOL:
+		var goals: Array = definition["goals"]
+		_check(
+			int(goals[0]) <= int(goals[1]) and int(goals[1]) <= int(goals[2]) and int(goals[0]) >= 1,
+			"%s goals grow with difficulty" % definition["id"],
+		)
+	tracker.start(picker, DaiDaiMissions.TIER_HARD)
+	_check(
+		tracker.reward_scale == 2
+		and int(tracker.missions[0]["reward"])
+		== int(DaiDaiMissions.definition(tracker.missions[0]["id"])["reward"]) * 2
+		and int(tracker.missions[0]["goal"])
+		== int(DaiDaiMissions.definition(tracker.missions[0]["id"])["goals"][2]),
+		"Hard mode uses the hard goals and doubles rewards",
+	)
+
+
+func _test_mission_progress() -> void:
+	var tracker := DaiDaiMissions.new()
+	var events: Array[String] = []
+	tracker.completed.connect(func(index: int) -> void: events.append("done:%d" % index))
+	tracker.swept.connect(func() -> void: events.append("swept"))
+	tracker.set_missions(
+		[
+			DaiDaiMissions.definition("red_boost"),
+			DaiDaiMissions.definition("chains"),
+			DaiDaiMissions.definition("magics"),
+		],
+	)
+	tracker.record_magic(0, {"multiplier": 2})
+	tracker.record_magic(0, {"multiplier": 2})
+	_check(
+		int(tracker.missions[0]["progress"]) == 2 and int(tracker.missions[2]["progress"]) == 1,
+		"red boost tracks the best multiplier and magics count distinct colors",
+	)
+	tracker.suspended = true
+	tracker.record_magic(0, {"multiplier": 8})
+	_check(int(tracker.missions[0]["progress"]) == 2, "suspended missions ignore progress")
+	tracker.suspended = false
+	tracker.record_magic(0, {"multiplier": 4})
+	tracker.record_magic(0, {"multiplier": 16})
+	_check(events == ["done:0"], "a mission completes exactly once: %s" % [events])
+	for _i in range(3):
+		tracker.record_chain("duet")
+	tracker.record_magic(1)
+	tracker.record_magic(3)
+	_check(
+		events == ["done:0", "done:1", "done:2", "swept"] and tracker.all_done(),
+		"the sweep fires once after the last mission: %s" % [events],
+	)
+	tracker.record("chains", 5)
+	_check(events.size() == 4, "finished missions stay quiet")
+	tracker.clear()
+	tracker.record("chains")
+	_check(not tracker.active and tracker.missions.is_empty(), "cleared missions stay inactive")
+
+
+func _set_missions(game: DaiDaiGame, ids: Array[String]) -> void:
+	var definitions: Array[Dictionary] = []
+	for id in ids:
+		definitions.append(DaiDaiMissions.definition(id))
+	game.missions.set_missions(definitions)
+	game._refresh_ui()
+
+
+func _test_missions_in_game(game: DaiDaiGame) -> void:
+	var missions := game.missions
+	var tracker := game.achievements
+	game.missions_enabled = true
+	game.mode = DaiDaiGame.MODE_NORMAL
+	game.reset_game(false)
+	_check(
+		missions.active and missions.missions.size() == 3
+		and missions.tier == DaiDaiMissions.TIER_NORMAL,
+		"a classic Normal run rolls three Normal missions",
+	)
+	game.set_paused(false)
+	_set_missions(game, ["rain_beans", "duet", "dragonfly"])
+	game.player_one.is_raining = true
+	var score_before := game.score
+	# Four colors in rotation never form a same-color magic or a chain.
+	for i in range(8):
+		game._eat_bean({"x": 1.0, "y": 1.0, "color": i % 4})
+	game.player_one.is_raining = false
+	_check(
+		bool(missions.missions[0]["done"]) and game.score == score_before + 8 * 15 + 80,
+		"eating 8 beans in the rain completes the mission and pays its reward: %d" % (game.score - score_before),
+	)
+	var toasts: Array[String] = [game.meta_ui.toast_label.text]
+	toasts.append_array(game.meta_ui.toast_queue)
+	var name := game.mission_panel.mission_text(missions.missions[0])
+	_check(
+		toasts.any(func(text: String) -> bool: return name in text and "+80" in text),
+		"completing a mission shows a toast with its reward: %s" % [toasts],
+	)
+	game.trigger_sequence_combo({"kind": "duet", "colors": [0, 1]}, 0, false)
+	_check(bool(missions.missions[1]["done"]), "a duet completes the duet mission")
+	game.lives = 2
+	game.creatures.dragonfly_bonus.emit(Vector2.ZERO, DaiDaiPondCreatures.DRAGONFLY_BONUS)
+	_check(not bool(missions.missions[2]["done"]), "one dragonfly bean is not enough on Normal")
+	score_before = game.score
+	game.creatures.dragonfly_bonus.emit(Vector2.ZERO, DaiDaiPondCreatures.DRAGONFLY_BONUS)
+	_check(
+		missions.all_done() and game.lives == 3 and game.score == score_before + 80,
+		"sweeping all missions in Normal mode pays a 1UP",
+	)
+	_check(tracker.is_unlocked("mission_sweep"), "sweeping all missions unlocks mission_sweep")
+	game.lives = DaiDaiGame.MAX_LIVES
+	_set_missions(game, ["frog"])
+	score_before = game.score
+	game.creatures.frog_scared.emit(Vector2.ZERO)
+	_check(
+		game.lives == DaiDaiGame.MAX_LIVES
+		and game.score == score_before + 80 + DaiDaiGame.MUSHROOM_FULL_LIVES_SCORE,
+		"the sweep 1UP turns into score at full lives",
+	)
+
+	_set_missions(game, ["fish", "gold", "laser"])
+	game._eat_bean({"x": 1.0, "y": 1.0, "color": 0, "fish_bumped": true})
+	game._count_laser_hit({})
+	var head := game.snake.cells[0]
+	var target := DaiDaiRules.wrap_position(head + game.snake.next_direction, game.cols, game.rows)
+	game.gold_beans.append({"x": target.x, "y": target.y, "life": DaiDaiGame.GOLD_LIFE})
+	game.god_mode = true
+	game._game_update()
+	game.god_mode = false
+	_check(
+		int(missions.missions[0]["progress"]) == 1
+		and int(missions.missions[1]["progress"]) == 1
+		and int(missions.missions[2]["progress"]) == 1,
+		"fish-bumped beans, gold beans and laser hits count: %s" % [missions.missions],
+	)
+	_set_missions(game, ["shed", "regrow", "purple_rescue"])
+	game.growth_pending = game.shed_length - game.snake.cells.size() - 1
+	game._eat_bean({"x": 1.0, "y": 1.0, "color": 0})
+	_check(bool(missions.missions[0]["done"]), "molting completes the shed mission")
+	for _i in range(5):
+		var cell := game._find_free_cell(100)
+		game.shed_skin.append({"x": cell.x, "y": cell.y, "life": DaiDaiGame.SHED_VISUAL_LIFE})
+	game.trigger_magic(2)
+	_check(bool(missions.missions[1]["done"]), "green regrowth counts converted skins")
+	game.growth_pending = game.shed_length - 4 - game.snake.cells.size()
+	game.trigger_magic(4)
+	_check(bool(missions.missions[2]["done"]), "purple while the heartbeat races completes purple_rescue")
+
+	_set_missions(game, ["chains"])
+	game.activate_god_mode()
+	game.trigger_sequence_combo({"kind": "mix", "colors": [0, 1]}, 0, false)
+	_check(int(missions.missions[0]["progress"]) == 0, "god mode suspends mission progress")
+	game.reset_game(false)
+	_check(not missions.suspended, "a new run lifts the god-mode suspension")
+	game.missions_enabled = false
+	game.reset_game(false)
+
+
+func _test_mission_modes(game: DaiDaiGame) -> void:
+	var missions := game.missions
+	game.missions_enabled = true
+	game.mode = DaiDaiGame.MODE_HARD
+	game.reset_game(false)
+	_check(missions.tier == DaiDaiMissions.TIER_HARD, "Hard mode rolls hard missions")
+	game.set_paused(false)
+	_set_missions(game, ["frog"])
+	var score_before := game.score
+	var lives_before := game.lives
+	game.creatures.frog_scared.emit(Vector2.ZERO)
+	game.creatures.frog_scared.emit(Vector2.ZERO)
+	_check(
+		game.lives == lives_before
+		and game.score == score_before + 160 + DaiDaiMissions.SWEEP_BONUS * 2,
+		"Hard mode keeps its single life and pays double score instead: %d" % (game.score - score_before),
+	)
+	game.mode = DaiDaiGame.MODE_DAIDAI
+	game.reset_game(false)
+	_check(missions.tier == DaiDaiMissions.TIER_EASY, "Daidai mode rolls easy missions")
+
+	game.mode = DaiDaiGame.MODE_NORMAL
+	var day := _day_with("duo")
+	game.set_daily_mode(true, day)
+	var daily_ids: Array = missions.missions.map(func(m: Dictionary) -> String: return m["id"])
+	var picker := RandomNumberGenerator.new()
+	picker.seed = game.daily.seed_for("missions")
+	var expected: Array = DaiDaiMissions.roll(
+		picker, DaiDaiMissions.TIER_NORMAL, game.daily.allowed_colors(), "duo",
+	).map(func(m: Dictionary) -> String: return m["id"])
+	game.reset_game(false)
+	_check(
+		daily_ids == expected
+		and daily_ids == missions.missions.map(func(m: Dictionary) -> String: return m["id"]),
+		"daily missions come from the daily seed and repeat every attempt: %s" % [daily_ids],
+	)
+	_check(
+		missions.tier == DaiDaiMissions.TIER_NORMAL and not daily_ids.has("rainbow"),
+		"daily missions use Normal goals and respect the daily rule",
+	)
+	game.set_paused(false)
+	_set_missions(game, ["frog"])
+	game.creatures.frog_scared.emit(Vector2.ZERO)
+	_check(
+		game.lives == DaiDaiGame.DAILY_LIVES and game._mission_sweep_reward_text() == "+150",
+		"daily sweeps pay score, never a life",
+	)
+	game.set_daily_mode(false)
+
+	game.screen_size_override = Vector2(1280.0, 720.0)
+	game.set_versus(true)
+	_check(game.versus and not missions.active, "versus runs have no missions")
+	game._refresh_ui()
+	_check(not game.mission_panel.visible, "versus hides the mission panel")
+	game.trigger_sequence_combo({"kind": "duet", "colors": [0, 1]}, 0, false)
+	_check(missions.missions.is_empty(), "versus events never create mission progress")
+	game.set_versus(false)
+	game.screen_size_override = Vector2.ZERO
+	_check(missions.active and missions.missions.size() == 3, "leaving versus rolls missions again")
+	game.missions_enabled = false
+	game.reset_game(false)
+
+
+func _test_mission_panel(game: DaiDaiGame) -> void:
+	var panel := game.mission_panel
+	game.missions_enabled = true
+	game.reset_game(false)
+	_check(panel.visible and panel.expanded and panel.title_label.visible, "start screen shows the full missions")
+	var description := panel.mission_text(game.missions.missions[0])
+	_check(description in panel.rows[0].text, "expanded rows describe the mission")
+	game.set_paused(false)
+	_check(
+		panel.visible and not panel.expanded and not (description in panel.rows[0].text),
+		"playing shows the compact mission tracker",
+	)
+	game.set_paused(true)
+	game.meta_ui.open_wall()
+	_check(not panel.visible, "the achievements wall hides the missions")
+	game.meta_ui.close_wall()
+	game.toggle_recipe_book()
+	panel._process(0.0)
+	_check(game.hud.recipe_book.visible and not panel.visible, "the recipe book hides the missions")
+	game.toggle_recipe_book()
+	panel._process(0.0)
+	_check(panel.visible, "closing the recipe book brings the missions back")
+
+	game.reset_game(false)
+	var shown: Array = game.missions.missions.map(func(m: Dictionary) -> String: return m["id"])
+	game.reset_game(true)
+	_check(
+		game.missions.missions.map(func(m: Dictionary) -> String: return m["id"]) == shown,
+		"starting with Enter keeps the missions the start screen showed",
+	)
+	game._finish_game()
+	game.reset_game(true)
+	_check(
+		game.missions.missions.map(func(m: Dictionary) -> String: return m["id"]) != shown,
+		"restarting after game over rolls new missions",
+	)
+	game.reset_game(false)
+	var full_size: Vector2 = game.hud.ui_root.size
+	for screen in [Vector2(844.0, 390.0), Vector2(360.0, 640.0), Vector2(1280.0, 720.0)]:
+		_resize_ui(game, screen)
+		var rect := panel.get_rect()
+		_check(
+			rect.position.y >= DaiDaiMissionPanel.TOP_BAR_HEIGHT and rect.end.x <= screen.x
+			and not rect.intersects(game.hud.utility_container.get_rect()),
+			"the mission panel stays on a %s screen clear of the utility buttons: %s" % [screen, rect],
+		)
+	_resize_ui(game, full_size)
+	game.missions_enabled = false
 	game.reset_game(false)
 
 
