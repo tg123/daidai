@@ -474,6 +474,8 @@ func _process(delta: float) -> void:
 			_refresh_ui()
 		_update_sky_drop()
 		_run_due_gameplay_calls()
+	# A tick that ended the run this frame stops worm motion and lasers too.
+	running = running and not game_over
 	if gameplay_timed and (game_over or running):
 		effects.advance_falling_beans(delta)
 		bean_spawner.advance_drops(delta)
