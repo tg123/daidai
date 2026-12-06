@@ -36,6 +36,8 @@ var offer: Array[String] = []
 ## The hard shell has a charge ready to absorb the next crash.
 var shell_ready := false
 var sheds := 0
+## Offers earned by sheds while another offer was still open.
+var pending_offers := 0
 ## Non-zero seeds (daily challenge) make offer n depend only on the seed, n and
 ## the earlier picks, so the same picks always see the same cards.
 var run_seed := 0
@@ -48,6 +50,7 @@ func start(seed_value: int = 0, excluded_ids: Array[String] = []) -> void:
 	offer.clear()
 	shell_ready = false
 	sheds = 0
+	pending_offers = 0
 	run_seed = seed_value
 	excluded = excluded_ids.duplicate()
 	if run_seed == 0:
@@ -86,10 +89,28 @@ func on_shed() -> void:
 		shell_ready = true
 
 
+## Opens an offer for a shed, or queues it behind the one being chosen.
+## Returns whether a new offer opened.
+func request_offer() -> bool:
+	if is_choosing():
+		pending_offers += 1
+		return false
+	return not roll_offer().is_empty()
+
+
+## After a pick, opens the next queued offer; returns whether one opened.
+func open_pending_offer() -> bool:
+	while pending_offers > 0 and not is_choosing():
+		pending_offers -= 1
+		roll_offer()
+	return is_choosing()
+
+
 ## Draws up to OFFER_SIZE distinct eligible cards, weighted by rarity.
 func roll_offer() -> Array[String]:
 	if run_seed != 0:
-		rng.seed = hash([run_seed, sheds])
+		# Sheds still queued come after this offer's shed.
+		rng.seed = hash([run_seed, sheds - pending_offers])
 	var pool := eligible()
 	offer.clear()
 	while offer.size() < OFFER_SIZE and not pool.is_empty():

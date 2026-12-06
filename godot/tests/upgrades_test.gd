@@ -37,6 +37,9 @@ func _run() -> void:
 
 	_test_shed_freezes_play(game)
 	_test_keyboard_pick(game)
+	_test_shed_inside_frame(game)
+	_test_queued_offers(game)
+	await _test_rain_waits_for_pick(game)
 	_test_other_inputs(game)
 	_test_timeout(game)
 	_test_pause_during_pick(game)
@@ -111,9 +114,9 @@ func _pad(button: JoyButton) -> InputEventJoypadButton:
 	return event
 
 
-func _stick(value: float) -> InputEventJoypadMotion:
+func _stick(value: float, axis: JoyAxis = JOY_AXIS_LEFT_X) -> InputEventJoypadMotion:
 	var event := InputEventJoypadMotion.new()
-	event.axis = JOY_AXIS_LEFT_X
+	event.axis = axis
 	event.axis_value = value
 	return event
 
@@ -222,6 +225,24 @@ func _test_seeded_offers() -> void:
 	a.roll_offer()
 	_check(a.offer == first, "rerolling the same seeded shed shows the same cards")
 
+	# A shed while choosing waits its turn and still draws its own shed's cards.
+	a.start(1234)
+	b.start(1234)
+	a.on_shed()
+	a.request_offer()
+	a.on_shed()
+	_check(not a.request_offer() and a.pending_offers == 1, "a shed while choosing queues its offer")
+	a.choose(0)
+	_check(a.open_pending_offer() and a.pending_offers == 0, "the queued offer opens after the pick")
+	b.on_shed()
+	b.request_offer()
+	b.choose(0)
+	b.on_shed()
+	b.request_offer()
+	_check(a.offer == b.offer, "a queued seeded offer matches one drawn after the pick")
+	a.choose(0)
+	_check(not a.open_pending_offer(), "nothing opens once the queue is empty")
+
 
 func _test_translations() -> void:
 	var parsed = JSON.parse_string(FileAccess.get_file_as_string("res://assets/i18n.json"))
@@ -287,6 +308,83 @@ func _test_keyboard_pick(game: DaiDaiGame) -> void:
 	_check(game.game_clock_ms > clock, "play resumes after the pick")
 
 
+func _test_shed_inside_frame(game: DaiDaiGame) -> void:
+	_fresh(game)
+	var cells: Array[Vector2] = []
+	for x in range(game.shed_length - 1):
+		cells.append(Vector2(x % game.cols, 2 + x / game.cols))
+	_set_worm(game, cells, Vector2.UP)
+	game.growth_pending = 0
+	game.bean_spawner.add_bean(Vector2(0, 1), 2, false)
+	game._spawn_projectile(game.player_one)
+	var laser: Dictionary = game.golden_projectiles.back()
+	var laser_life := int(laser["life"])
+	var called := [false]
+	game._schedule_gameplay_call(0.0, func() -> void: called[0] = true)
+	var clock := game.game_clock_ms
+	var pond_clock := game.creatures.clock
+	game.player_one.accumulator_ms = game.player_one.speed_ms - 1.0
+	game.projectile_accumulator = DaiDaiGame.PROJECTILE_STEP_SECONDS
+	game._process(0.05)
+	_check(game.upgrades.is_choosing(), "a shed during a frame opens the picker")
+	_check(
+		game.game_clock_ms == clock
+		and game.creatures.clock == pond_clock
+		and int(laser["life"]) == laser_life
+		and not called[0],
+		"the rest of the shedding frame freezes too",
+	)
+	game.upgrades.offer.clear()
+
+
+func _test_queued_offers(game: DaiDaiGame) -> void:
+	var picker := game.upgrade_picker
+	_fresh(game)
+	_shed(game)
+	_shed(game)
+	_check(game.upgrades.pending_offers == 1, "a second shed before the pick queues an offer")
+	picker._unhandled_input(_key(KEY_LEFT))
+	picker._unhandled_input(_key(KEY_ENTER))
+	_check(
+		game.upgrades.is_choosing()
+		and picker.is_open()
+		and picker.selected == 1
+		and picker.time_left == DaiDaiUpgradePicker.TIMEOUT_SECONDS,
+		"the queued offer opens fresh after the first pick",
+	)
+	game.choose_upgrade(0)
+	var picks := 0
+	for id in game.upgrades.owned():
+		picks += game.upgrades.level(id)
+	_check(not game.upgrades.is_choosing() and picks == 2, "two sheds award two picks")
+
+
+func _test_rain_waits_for_pick(game: DaiDaiGame) -> void:
+	_fresh(game)
+	_check(
+		game.effects.gameplay_driven_falls and game.bean_spawner.gameplay_driven_drops,
+		"upgrade runs drive falls and drops from the game clock",
+	)
+	game.trigger_magic(1, 0.2)
+	_shed(game)
+	# One wave plus the closing second, measured in real time.
+	await create_timer(1.7).timeout
+	game._process(1.7)
+	_check(
+		game.is_raining and game.rain_waves_remaining == 1,
+		"rain does not run out while the picker is open",
+	)
+	game.choose_upgrade(0)
+	_set_worm(game, [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)], Vector2.RIGHT)
+	game.shed_skin.clear()
+	for _i in range(int(1.6 / STEP)):
+		game._process(STEP)
+	_check(
+		not game.is_raining and game.rain_waves_remaining == 0,
+		"rain finishes on game time after the pick",
+	)
+
+
 func _test_other_inputs(game: DaiDaiGame) -> void:
 	var picker := game.upgrade_picker
 	_fresh(game)
@@ -308,6 +406,19 @@ func _test_other_inputs(game: DaiDaiGame) -> void:
 	_check(picker.selected == 2, "the stick re-arms after settling")
 	picker._unhandled_input(_pad(JOY_BUTTON_A))
 	_check(game.upgrades.level(offer[2]) == 1, "gamepad A takes the highlighted card")
+
+	# The stick was still pushed when A picked; the next offer must re-arm it.
+	_fresh(game)
+	_shed(game)
+	picker._unhandled_input(_stick(0.9))
+	_check(picker.selected == 2, "the first stick push on a new offer moves the highlight")
+	picker._unhandled_input(_stick(0.1, JOY_AXIS_LEFT_Y))
+	picker._unhandled_input(_stick(0.9))
+	_check(picker.selected == 2, "a settled cross axis does not re-arm a held stick")
+	picker._unhandled_input(_stick(0.0))
+	picker._unhandled_input(_stick(-0.9, JOY_AXIS_LEFT_Y))
+	_check(picker.selected == 1, "the stick re-arms once both axes settle")
+	picker._unhandled_input(_stick(0.0, JOY_AXIS_LEFT_Y))
 
 	_fresh(game)
 	_shed(game)
@@ -467,6 +578,13 @@ func _test_magnet(game: DaiDaiGame) -> void:
 		_check(
 			game.beans_eaten == (1 if magnet else 0),
 			"a bean beside the path is %s" % ("pulled in by the magnet" if magnet else "left alone"),
+		)
+		_set_worm(game, [Vector2(5, 5), Vector2(4, 5), Vector2(3, 5)], Vector2.RIGHT)
+		game.gold_beans = [{"x": 6, "y": 6, "life": 600}]
+		game._game_update()
+		_check(
+			game.gold_beans.is_empty() == magnet,
+			"a gold bean beside the path is %s" % ("pulled in by the magnet" if magnet else "left alone"),
 		)
 
 

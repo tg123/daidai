@@ -173,7 +173,7 @@ func has_cell(cell: Vector2) -> bool:
 	return index_at(cell) >= 0
 
 
-# Landing state drives creature targeting, so daily runs advance it on gameplay time.
+# Landing state drives creature targeting, so daily and upgrade runs advance it on gameplay time.
 func advance_drops(delta: float) -> void:
 	for bean in beans:
 		var drop_phase := float(bean["drop_phase"])

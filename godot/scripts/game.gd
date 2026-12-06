@@ -119,7 +119,10 @@ var shed_length := SHED_LENGTH
 var endless_rain := false
 var next_endless_rain_ms := 0.0
 var sky_drop_cells: Array[Vector2] = []
-# Daily runs schedule delayed playable drops on game_clock_ms instead of real timers.
+## Daily and upgrade runs time rain and delayed bean drops on game_clock_ms
+## instead of real timers, so pauses and upgrade picks freeze them.
+var gameplay_timed := false
+# Gameplay-timed runs schedule delayed playable drops here.
 var gameplay_delayed_calls: Array[Dictionary] = []
 var deferring_shared_effects := false
 var deferred_shared_effects: Array[Callable] = []
@@ -427,9 +430,10 @@ func reset_game(run_immediately: bool = false) -> void:
 	else:
 		snake.reset(cols, rows)
 	effects.reset(cols, rows)
-	effects.gameplay_driven_falls = seeded_run
+	gameplay_timed = seeded_run or upgrades_active()
+	effects.gameplay_driven_falls = gameplay_timed
 	bean_spawner.reset(cols, rows, _is_occupied)
-	bean_spawner.gameplay_driven_drops = seeded_run
+	bean_spawner.gameplay_driven_drops = gameplay_timed
 	growth_pending = start_length - DaiDaiRules.START_LENGTH
 	creatures.reset(cols, rows)
 	_reset_upgrades()
@@ -456,17 +460,21 @@ func _process(delta: float) -> void:
 				_step_player(player_one)
 				if game_over or upgrades.is_choosing():
 					break
-			# Pond creatures only track player one, so versus leaves the pond to the worms.
-			if not game_over:
-				creatures.advance(delta)
-			game_clock_ms += delta_ms
+			# An offer opened by this frame's shed freezes the rest of the frame too.
+			running = not upgrades.is_choosing()
+			if running:
+				# Pond creatures only track player one, so versus leaves the pond to the worms.
+				if not game_over:
+					creatures.advance(delta)
+				game_clock_ms += delta_ms
+	if running:
 		var seconds := int(floor(game_clock_ms / 1000.0))
 		if seconds != elapsed_seconds:
 			elapsed_seconds = seconds
 			_refresh_ui()
 		_update_sky_drop()
 		_run_due_gameplay_calls()
-	if seeded_run and (game_over or running):
+	if gameplay_timed and (game_over or running):
 		effects.advance_falling_beans(delta)
 		bean_spawner.advance_drops(delta)
 	for player in players:
@@ -649,7 +657,7 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 		var gold := gold_beans[gold_index]
 		if not DaiDaiRules.movement_hits(
 			previous_head, head, Vector2(gold["x"], gold["y"]),
-			DaiDaiRules.PICKUP_RADIUS, cols, rows,
+			upgrades.pickup_radius(), cols, rows,
 		):
 			continue
 		gold_beans.remove_at(gold_index)
@@ -1607,7 +1615,7 @@ func _start_heavy_rain(waves: int = 5, player: DaiDaiPlayer = null) -> void:
 
 
 func _rain_bean_waves(player_index: int, generation: int, waves: int = 5) -> void:
-	if seeded_run:
+	if gameplay_timed:
 		for wave in range(waves):
 			_schedule_gameplay_call(
 				0.5 * (wave + 1), _spawn_rain_wave.bind(player_index, generation),
@@ -2031,7 +2039,7 @@ func _spawn_falling_bean(cell: Vector2, color_index: int) -> void:
 
 
 func _spawn_delayed_falling_bean(delay: float) -> void:
-	if seeded_run:
+	if gameplay_timed:
 		_schedule_gameplay_call(delay, _spawn_random_falling_bean)
 		return
 	var generation := resize_generation
@@ -2098,7 +2106,7 @@ func _update_sky_drop() -> void:
 func _spawn_delayed_specific_bean(cell: Vector2i, color_index: int, delay: float) -> void:
 	var generation := resize_generation
 	sky_drop_cells.append(Vector2(cell))
-	if seeded_run:
+	if gameplay_timed:
 		_schedule_gameplay_call(delay, _spawn_falling_bean.bind(Vector2(cell), color_index))
 		return
 	await get_tree().create_timer(delay).timeout
@@ -2528,7 +2536,7 @@ func _offer_upgrades(player: DaiDaiPlayer) -> void:
 	upgrades.on_shed()
 	if not upgrades_active() or player != player_one:
 		return
-	if upgrades.roll_offer().is_empty():
+	if not upgrades.request_offer():
 		return
 	_play_audio("combo")
 	upgrade_picker.sync()
@@ -2552,6 +2560,10 @@ func choose_upgrade(index: int) -> void:
 		],
 	)
 	upgrade_picker.sync()
+	# A shed earned while choosing opens its own offer after the closed one.
+	if upgrades.open_pending_offer():
+		_play_audio("combo")
+		upgrade_picker.sync()
 	_refresh_ui()
 
 

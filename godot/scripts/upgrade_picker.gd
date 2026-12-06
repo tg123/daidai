@@ -37,6 +37,7 @@ var reduced_quality := false
 var _offer_key := ""
 var _text_key := ""
 var _stick_held := false
+var _stick := Vector2.ZERO
 
 
 func setup(owner_hud: DaiDaiHUD, upgrades: DaiDaiUpgrades, owner_game: DaiDaiGame) -> void:
@@ -79,6 +80,9 @@ func sync() -> void:
 		selected = int(tracker.offer.size() / 2.0)
 		time_left = TIMEOUT_SECONDS
 		_text_key = ""
+		# Stick releases are ignored while closed, so re-arm for the new offer.
+		_stick_held = false
+		_stick = Vector2.ZERO
 	var text_key := ""
 	if not offer_key.is_empty():
 		text_key = "%s|%s|%s" % [offer_key, hud.i18n.get_locale(), _input_kind()]
@@ -156,12 +160,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		var motion := event as InputEventJoypadMotion
 		if motion.axis != JOY_AXIS_LEFT_X and motion.axis != JOY_AXIS_LEFT_Y:
 			return
-		# The stick is analog: one step per push, re-armed once it settles.
+		# The stick is analog: one step per push, re-armed once both axes settle.
 		var value := motion.axis_value
+		if motion.axis == JOY_AXIS_LEFT_X:
+			_stick.x = value
+		else:
+			_stick.y = value
 		if absf(value) >= STICK_PRESS and not _stick_held:
 			_stick_held = true
 			move_selection(1 if value > 0.0 else -1)
-		elif absf(value) <= STICK_RELEASE:
+		elif absf(_stick.x) <= STICK_RELEASE and absf(_stick.y) <= STICK_RELEASE:
 			_stick_held = false
 	elif not (event is InputEventScreenTouch or event is InputEventScreenDrag):
 		return
