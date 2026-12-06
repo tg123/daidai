@@ -297,4 +297,54 @@ func _test_render_effects(game: DaiDaiGame) -> void:
 	)
 	game.effects.automatic_quality = automatic
 	game.reset_game(false)
+	await _test_first_trigger_hitches(game)
 	game.set_process(true)
+
+
+## Each of these used to compile shaders synchronously on first draw (up to ~0.8 s
+## on GL Compatibility). The startup warmup must have compiled them already.
+func _test_first_trigger_hitches(game: DaiDaiGame) -> void:
+	_check(
+		game.warmup_root == null and game.warmup_nodes.is_empty()
+		and game.get_node_or_null("ShaderWarmup") == null and not game.hud.rain_filter.visible,
+		"startup shader warmup frees its hidden visuals",
+	)
+	game.set_paused(false)
+	game.god_mode = true
+	var triggers := {
+		"gold magic": func() -> void: game.trigger_magic(3),
+		"rain magic": func() -> void: game.trigger_magic(1),
+		"mushroom": func() -> void: game.spawn_mushroom(),
+		"fish": func() -> void: game.creatures.spawn_fish(),
+		"dragonfly": func() -> void: game.creatures.spawn_dragonfly(),
+		"frog": func() -> void: game.creatures.spawn_frog(),
+		"turtle": func() -> void: game.creatures.spawn_turtle(),
+	}
+	var report: Array[String] = []
+	var counts_pipelines := RenderingServer.get_current_rendering_method() != "gl_compatibility"
+	for name: String in triggers:
+		await RenderingServer.frame_post_draw
+		var pipelines_before := _draw_pipelines()
+		var started := Time.get_ticks_usec()
+		(triggers[name] as Callable).call()
+		await RenderingServer.frame_post_draw
+		var first := Time.get_ticks_usec()
+		await RenderingServer.frame_post_draw
+		var worst_ms := maxf(first - started, Time.get_ticks_usec() - first) / 1000.0
+		var compiled := _draw_pipelines() - pipelines_before
+		report.append("%s=%.1fms/%d" % [name, worst_ms, compiled])
+		_check(worst_ms < 100.0, "first %s does not hitch (%.1f ms frame)" % [name, worst_ms])
+		# GPU driver shader caches can hide cold-start compiles in frame times;
+		# Godot's pipeline counters (Forward+/Mobile) do not depend on them.
+		if counts_pipelines:
+			_check(compiled == 0, "first %s compiles no pipelines while drawing (%d)" % [name, compiled])
+	print("Godot first-trigger frames (ms/pipelines): %s" % ", ".join(report))
+	game.god_mode = false
+	game.reset_game(false)
+
+
+func _draw_pipelines() -> int:
+	return int(
+		Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_DRAW)
+		+ Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_SURFACE)
+	)

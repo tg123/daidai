@@ -333,50 +333,69 @@ func _rebuild_wall() -> void:
 		achievements.unlocked_count(),
 		DaiDaiAchievements.DEFINITIONS.size(),
 	]
-	for child in wall_list.get_children():
-		child.free()
+	# Rows are built once; reopening only updates values (unchanged Label text is not reshaped).
+	if wall_list.get_child_count() != DaiDaiAchievements.DEFINITIONS.size():
+		for child in wall_list.get_children():
+			child.free()
+		for definition in DaiDaiAchievements.DEFINITIONS:
+			wall_list.add_child(_make_wall_row(str(definition["id"])))
 	for definition in DaiDaiAchievements.DEFINITIONS:
 		var id: String = definition["id"]
 		var unlocked := achievements.is_unlocked(id)
 		var hidden := bool(definition.get("secret", false)) and not unlocked
-		var row := HBoxContainer.new()
-		row.name = id
-		row.add_theme_constant_override("separation", 10)
+		var row := wall_list.get_node(id) as HBoxContainer
 		row.modulate = Color.WHITE if unlocked else Color(1.0, 1.0, 1.0, 0.5)
-		var icon := Label.new()
-		icon.text = "🔒" if hidden else str(definition["icon"])
-		icon.custom_minimum_size = Vector2(40.0, 0.0)
-		icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		icon.add_theme_font_size_override("font_size", 24)
-		row.add_child(icon)
-		var texts := VBoxContainer.new()
-		texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		texts.add_theme_constant_override("separation", 0)
-		row.add_child(texts)
-		var title := Label.new()
+		(row.get_node("Icon") as Label).text = "🔒" if hidden else str(definition["icon"])
+		var title := row.get_node("Texts/Title") as Label
 		title.text = "???" if hidden else hud.translate("ach.%s.name" % id)
-		title.add_theme_font_size_override("font_size", 16)
 		title.add_theme_color_override(
 			"font_color", Color8(255, 221, 87) if unlocked else Color.WHITE
 		)
-		texts.add_child(title)
-		var description := Label.new()
-		description.text = hud.translate("ach.secret") if hidden else hud.translate("ach.%s.desc" % id)
-		description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		description.add_theme_font_size_override("font_size", 12)
-		description.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.8))
-		texts.add_child(description)
-		var status := Label.new()
+		(row.get_node("Texts/Description") as Label).text = (
+			hud.translate("ach.secret") if hidden else hud.translate("ach.%s.desc" % id)
+		)
+		var status := row.get_node("Status") as Label
 		var target := achievements.goal(id)
 		if unlocked:
 			status.text = "✅"
 		elif target > 1 and not hidden:
 			status.text = "%d/%d" % [achievements.progress_value(id), target]
-		status.custom_minimum_size = Vector2(70.0, 0.0)
-		status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		status.add_theme_font_size_override("font_size", 13)
-		row.add_child(status)
-		wall_list.add_child(row)
+		else:
+			status.text = ""
+
+
+func _make_wall_row(id: String) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.name = id
+	row.add_theme_constant_override("separation", 10)
+	var icon := Label.new()
+	icon.name = "Icon"
+	icon.custom_minimum_size = Vector2(40.0, 0.0)
+	icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	icon.add_theme_font_size_override("font_size", 24)
+	row.add_child(icon)
+	var texts := VBoxContainer.new()
+	texts.name = "Texts"
+	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	texts.add_theme_constant_override("separation", 0)
+	row.add_child(texts)
+	var title := Label.new()
+	title.name = "Title"
+	title.add_theme_font_size_override("font_size", 16)
+	texts.add_child(title)
+	var description := Label.new()
+	description.name = "Description"
+	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	description.add_theme_font_size_override("font_size", 12)
+	description.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.8))
+	texts.add_child(description)
+	var status := Label.new()
+	status.name = "Status"
+	status.custom_minimum_size = Vector2(70.0, 0.0)
+	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	status.add_theme_font_size_override("font_size", 13)
+	row.add_child(status)
+	return row
 
 
 func _show_next_toast() -> void:

@@ -193,6 +193,17 @@ func _test_menu(game: DaiDaiGame) -> void:
 	_check(meta.menu_row.visible and meta.daily_button.visible, "start screen shows the meta menu")
 	meta.open_wall()
 	_check(meta.wall_list.get_child_count() == DaiDaiAchievements.DEFINITIONS.size(), "wall lists every achievement")
+	var first_row := meta.wall_list.get_child(0)
+	var frog_status := meta.wall_list.get_node("frog_scare/Status") as Label
+	var frog_was_unlocked := game.achievements.is_unlocked("frog_scare")
+	meta.close_wall()
+	game.achievements.record_event("frog_scare")
+	meta.open_wall()
+	_check(meta.wall_list.get_child(0) == first_row, "reopening the wall reuses its rows instead of rebuilding")
+	_check(
+		frog_was_unlocked or frog_status.text == "✅",
+		"a reused wall row reflects achievements unlocked since the last open",
+	)
 	_check(not meta.menu_row.visible, "wall hides the menu row")
 	game._steer(Vector2.RIGHT)
 	_check(game.paused and not game.has_started, "steering does not start a run behind the wall")
