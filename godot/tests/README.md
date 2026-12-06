@@ -16,3 +16,9 @@ The retired browser suite defined 40 test bodies (52 runs after expanding the 13
 The old game-specific DOM selectors and mutable `window.__test` bridge are not retained. `Web Preview + ?e2e=1` exposes a read-only state snapshot for exported-browser assertions; production exports expose nothing.
 
 `progression_test.gd` covers features added after the migration: date-seeded daily challenge rules, reproducible layouts, daily best/streak records, share text, achievements (unlocking, persistence, god-mode suspension), the achievements wall, and translations for every locale.
+
+`performance_test.gd` runs effect regressions before the render benchmark, including in CI: 60 storm samples of 40 simultaneous burst/rain triggers plus particle/ripple updates must have p95 CPU time below 16 ms, with no new nodes, timers, meshes, materials, or shaders. It also checks bounded cosmetic budgets, slot reuse, reset cancellation, sustained-low-FPS quality reduction, and uncapped playable falling beans. The headless CPU budget is not a GPU FPS guarantee.
+
+CI requires the explicit `Godot performance regression test passed` marker as well as a successful exit, so a script compilation failure cannot silently skip the regression checks.
+
+Run without `--headless` to additionally exercise the real renderer: after idle shader warmup, first and repeated bursts/rain/ripples must trigger zero draw-time pipeline compilations and keep node/resource counts stable. The test reports first-effect frame time and p95 frame time without enforcing a hardware-dependent FPS threshold. Pipeline compilation counters are supported by Forward+/Mobile; Compatibility runs still exercise shader rendering and resource stability.
