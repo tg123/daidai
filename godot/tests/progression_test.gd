@@ -209,6 +209,11 @@ func _test_menu(game: DaiDaiGame) -> void:
 	_check(game.paused and not game.has_started, "steering does not start a run behind the wall")
 	meta.close_wall()
 	_check(meta.menu_row.visible, "closing the wall restores the menu")
+	if not frog_was_unlocked:
+		# Relock so the later frog_scared hook test still proves a real unlock.
+		game.achievements._unlocked.erase("frog_scare")
+		game.achievements._dirty = true
+		game.achievements.flush()
 	game.set_paused(false)
 	_check(not meta.menu_row.visible, "menu is hidden while playing")
 	game.toggle_daily_mode()
