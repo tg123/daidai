@@ -561,9 +561,16 @@ func _refresh_pips() -> void:
 
 func _build_visuals() -> void:
 	_clear_visuals()
+	visuals = build_model()
+	add_child(visuals["root"] as Node3D)
+	_refresh_pips()
+
+
+## Builds the catfish nodes without adding them to the tree (game.gd also draws
+## one during shader warmup so the first visit does not hitch).
+func build_model() -> Dictionary:
 	var root := Node3D.new()
 	root.name = "CatfishKing"
-	add_child(root)
 	var body := Node3D.new()
 	root.add_child(body)
 	var model := Node3D.new()
@@ -582,7 +589,7 @@ func _build_visuals() -> void:
 		var base := Vector3(side * 0.5, 0.72, 0.95)
 		_part(model, _material(Color(0.98, 0.96, 0.85), 0.3), Vector3.ONE * 0.2, base)
 		_part(
-			body, _material(Color(0.07, 0.07, 0.07), 0.4), Vector3.ONE * 0.11,
+			model, _material(Color(0.07, 0.07, 0.07), 0.4), Vector3.ONE * 0.11,
 			base + Vector3(side * 0.03, 0.03, 0.08),
 		)
 	var whiskers: Array[Node3D] = []
@@ -631,7 +638,8 @@ func _build_visuals() -> void:
 		var pip := _part(pips, _material(Color(1.0, 0.55, 0.1), 0.3, 0.9), Vector3.ONE * 0.3)
 		pip.position = Vector3((i - (HP - 1) / 2.0) * 0.55, 0.0, 0.0)
 		pip_nodes.append(pip)
-	visuals = {
+	body.rotation.y = atan2(float(lane.x), float(lane.y))
+	return {
 		"root": root,
 		"body": body,
 		"tail": tail,
@@ -645,8 +653,6 @@ func _build_visuals() -> void:
 		"pips": pips,
 		"pip_nodes": pip_nodes,
 	}
-	body.rotation.y = atan2(float(lane.x), float(lane.y))
-	_refresh_pips()
 
 
 func _clear_visuals() -> void:

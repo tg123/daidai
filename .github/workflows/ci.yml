@@ -32,6 +32,11 @@ jobs:
           "$GODOT" --headless --path godot --script res://tests/catfish_test.gd
           "$GODOT" --headless --path godot --script res://tests/regression_test.gd
           "$GODOT" --headless --path godot --script res://tests/progression_test.gd
-          "$GODOT" --headless --path godot --script res://tests/performance_test.gd
+          if ! performance_output=$("$GODOT" --headless --path godot --script res://tests/performance_test.gd 2>&1); then
+            printf '%s\n' "$performance_output"
+            exit 1
+          fi
+          printf '%s\n' "$performance_output"
+          grep -Fxq 'Godot performance regression test passed' <<< "$performance_output"
       - name: Run scene smoke test
         run: '"$GODOT" --headless --path godot --quit-after 120'
