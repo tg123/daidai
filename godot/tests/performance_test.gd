@@ -138,7 +138,9 @@ func _test_effect_regressions(game: DaiDaiGame) -> void:
 	effects.automatic_quality = false
 	effects._apply_quality()
 	var nodes_before := get_node_count()
-	var resources_before := Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT)
+	# OBJECT_RESOURCE_COUNT only tracks cached (path-backed) resources; OBJECT_COUNT
+	# also sees meshes/materials/shaders created with .new().
+	var objects_before := Performance.get_monitor(Performance.OBJECT_COUNT)
 	var rain_renderer := effects.rain_node
 	var burst_renderer := effects.particle_node
 	var burst_mesh := burst_renderer.multimesh.mesh
@@ -157,8 +159,9 @@ func _test_effect_regressions(game: DaiDaiGame) -> void:
 	_check(effects.particles.size() == 256, "burst storms stay bounded at 256 particles")
 	_check(get_node_count() == nodes_before, "repeated bursts and rain allocate no scene nodes or timers")
 	_check(
-		Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT) == resources_before,
-		"repeated bursts and rain allocate no meshes, materials, or shaders",
+		Performance.get_monitor(Performance.OBJECT_COUNT) == objects_before,
+		"repeated bursts and rain retain no meshes, materials, shaders, or other objects (%+d)"
+		% (Performance.get_monitor(Performance.OBJECT_COUNT) - objects_before),
 	)
 	timings.sort()
 	var p95_usec := timings[ceili(timings.size() * 0.95) - 1]
@@ -210,6 +213,10 @@ func _test_effect_regressions(game: DaiDaiGame) -> void:
 	for _i in range(10):
 		effects._update_quality(1.0 / 60.0)
 	_check(not effects.reduced_web_quality, "an isolated slow frame does not downgrade quality")
+	var live_projectile := effects.create_projectile(Vector3.ZERO)
+	var has_projectile_light := func() -> bool:
+		return live_projectile.get_children().any(func(child: Node) -> bool: return child is OmniLight3D)
+	_check(has_projectile_light.call(), "high-quality projectiles carry a light")
 	for _i in range(100):
 		effects._update_quality(1.0 / 30.0)
 	_check(effects.reduced_web_quality, "sustained 30 FPS activates the low-cost effect profile")
@@ -218,6 +225,13 @@ func _test_effect_regressions(game: DaiDaiGame) -> void:
 		and not bool((effects.water_mesh.material_override as ShaderMaterial).get_shader_parameter("high_quality"))
 		and not (game.get_node("MainLight") as DirectionalLight3D).shadow_enabled,
 		"low quality simplifies the expensive pond shaders and disables shadows",
+	)
+	_check(not has_projectile_light.call(), "low quality removes lights from live projectiles")
+	live_projectile.queue_free()
+	_check(
+		effects.pond_flower_node.multimesh.visible_instance_count * 4
+		<= effects.lily_pad_node.multimesh.visible_instance_count + 3,
+		"low quality only shows pond flowers on visible lily pads",
 	)
 	for i in range(100):
 		effects.spawn_particles(Vector3.ZERO, Color.GREEN, 16)
@@ -265,7 +279,7 @@ func _test_render_effects(game: DaiDaiGame) -> void:
 	for _i in range(WARMUP_FRAMES):
 		await process_frame
 	var compilations_before := Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_DRAW)
-	var resources_before := Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT)
+	var objects_before := Performance.get_monitor(Performance.OBJECT_COUNT)
 	var nodes_before := get_node_count()
 	var intervals: Array[int] = []
 	var previous := Time.get_ticks_usec()
@@ -286,8 +300,9 @@ func _test_render_effects(game: DaiDaiGame) -> void:
 	)
 	_check(get_node_count() == nodes_before, "rendered effects keep scene node count stable")
 	_check(
-		Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT) == resources_before,
-		"rendered effects keep resource count stable",
+		Performance.get_monitor(Performance.OBJECT_COUNT) == objects_before,
+		"rendered effects keep object count stable (%+d)"
+		% (Performance.get_monitor(Performance.OBJECT_COUNT) - objects_before),
 	)
 	var first_frame_usec := intervals[0]
 	intervals.sort()
@@ -311,37 +326,93 @@ func _test_first_trigger_hitches(game: DaiDaiGame) -> void:
 	)
 	game.set_paused(false)
 	game.god_mode = true
-	var triggers := {
-		"gold magic": func() -> void: game.trigger_magic(3),
-		"rain magic": func() -> void: game.trigger_magic(1),
-		"mushroom": func() -> void: game.spawn_mushroom(),
-		"fish": func() -> void: game.creatures.spawn_fish(),
-		"dragonfly": func() -> void: game.creatures.spawn_dragonfly(),
-		"frog": func() -> void: game.creatures.spawn_frog(),
-		"turtle": func() -> void: game.creatures.spawn_turtle(),
-		"achievement unlock": func() -> void: game.achievements.record_event("frog_scare"),
-	}
+	var creatures := game.creatures
+	var auto_spawn := creatures.auto_spawn
+	creatures.auto_spawn = false
 	var report: Array[String] = []
-	var counts_pipelines := RenderingServer.get_current_rendering_method() != "gl_compatibility"
-	for name: String in triggers:
-		await RenderingServer.frame_post_draw
-		var pipelines_before := _draw_pipelines()
-		var started := Time.get_ticks_usec()
-		(triggers[name] as Callable).call()
-		await RenderingServer.frame_post_draw
-		var first := Time.get_ticks_usec()
-		await RenderingServer.frame_post_draw
-		var worst_ms := maxf(first - started, Time.get_ticks_usec() - first) / 1000.0
-		var compiled := _draw_pipelines() - pipelines_before
-		report.append("%s=%.1fms/%d" % [name, worst_ms, compiled])
-		_check(worst_ms < 100.0, "first %s does not hitch (%.1f ms frame)" % [name, worst_ms])
-		# GPU driver shader caches can hide cold-start compiles in frame times;
-		# Godot's pipeline counters (Forward+/Mobile) do not depend on them.
-		if counts_pipelines:
-			_check(compiled == 0, "first %s compiles no pipelines while drawing (%d)" % [name, compiled])
+	await _measure_first_draw(report, "gold magic", func() -> void: game.trigger_magic(3))
+	await _measure_first_draw(report, "rain magic", func() -> void: game.trigger_magic(1))
+	await _measure_first_draw(report, "mushroom", func() -> void: game.spawn_mushroom())
+	await _measure_first_draw(report, "fish", func() -> void: game.creatures.spawn_fish())
+	# Gold magic gilded every bean and game processing is off, so seed a landed
+	# board for the bean-targeting creatures.
+	game.bean_spawner.reset(game.cols, game.rows, game._is_occupied)
+	game.bean_spawner.advance_drops(1.0)
+	# Creatures only move on game time, so step each one across its visible stages
+	# (dragonfly halo, frog tongue and held bean, turtle body) before the next spawns.
+	var spawned := {}
+	await _measure_first_draw(
+		report, "dragonfly", func() -> void: spawned["dragonfly"] = creatures.spawn_dragonfly(),
+	)
+	_check(bool(spawned["dragonfly"]), "dragonfly spawns on a landed bean")
+	var dragonfly := creatures.find_first(DaiDaiPondCreatures.Kind.DRAGONFLY)
+	if not dragonfly.is_empty():
+		var perch_dragonfly := func() -> void:
+			creatures.advance(DaiDaiPondCreatures.DRAGONFLY_ARRIVE_TIME + 0.05)
+			creatures.advance(0.02)
+		await _measure_first_draw(report, "dragonfly perch", perch_dragonfly)
+		_check(
+			dragonfly["state"] == "perch"
+			and (not dragonfly.has("halo") or (dragonfly["halo"] as Node3D).visible),
+			"dragonfly reaches its perch with its halo shown",
+		)
+	await _measure_first_draw(
+		report, "frog", func() -> void: spawned["frog"] = creatures.spawn_frog(),
+	)
+	_check(bool(spawned["frog"]), "frog spawns beside a landed bean")
+	var frog := creatures.find_first(DaiDaiPondCreatures.Kind.FROG)
+	if not frog.is_empty():
+		await _measure_first_draw(
+			report, "frog landing", creatures.advance.bind(DaiDaiPondCreatures.FROG_ENTER_TIME + 0.05),
+		)
+		_check(frog["state"] == "aim", "frog lands and aims")
+		var extend_tongue := func() -> void:
+			creatures.advance(DaiDaiPondCreatures.FROG_AIM_TIME + 0.05)
+			creatures.advance(DaiDaiPondCreatures.FROG_TONGUE_OUT_TIME * 0.5)
+		await _measure_first_draw(report, "frog tongue", extend_tongue)
+		_check((frog["tongue"] as Node3D).visible, "frog tongue is drawn")
+		await _measure_first_draw(
+			report, "frog snatch", creatures.advance.bind(DaiDaiPondCreatures.FROG_TONGUE_OUT_TIME),
+		)
+		_check((frog["held_bean"] as Node3D).visible, "frog holds the snatched bean")
+	await _measure_first_draw(
+		report, "turtle warning", func() -> void: spawned["turtle"] = creatures.spawn_turtle(),
+	)
+	_check(bool(spawned["turtle"]), "turtle spawns")
+	var turtle := creatures.find_first(DaiDaiPondCreatures.Kind.TURTLE)
+	if not turtle.is_empty():
+		await _measure_first_draw(
+			report, "turtle crawl", creatures.advance.bind(DaiDaiPondCreatures.TURTLE_WARNING_TIME + 0.05),
+		)
+		_check(
+			turtle["state"] == "crawl" and (turtle["node"] as Node3D).visible,
+			"turtle body appears after its warning",
+		)
+	await _measure_first_draw(
+		report, "achievement unlock", func() -> void: game.achievements.record_event("frog_scare"),
+	)
 	print("Godot first-trigger frames (ms/pipelines): %s" % ", ".join(report))
+	creatures.auto_spawn = auto_spawn
 	game.god_mode = false
 	game.reset_game(false)
+
+
+func _measure_first_draw(report: Array[String], name: String, action: Callable) -> void:
+	await RenderingServer.frame_post_draw
+	var pipelines_before := _draw_pipelines()
+	var started := Time.get_ticks_usec()
+	action.call()
+	await RenderingServer.frame_post_draw
+	var first := Time.get_ticks_usec()
+	await RenderingServer.frame_post_draw
+	var worst_ms := maxf(first - started, Time.get_ticks_usec() - first) / 1000.0
+	var compiled := _draw_pipelines() - pipelines_before
+	report.append("%s=%.1fms/%d" % [name, worst_ms, compiled])
+	_check(worst_ms < 100.0, "first %s does not hitch (%.1f ms frame)" % [name, worst_ms])
+	# GPU driver shader caches can hide cold-start compiles in frame times;
+	# Godot's pipeline counters (Forward+/Mobile) do not depend on them.
+	if RenderingServer.get_current_rendering_method() != "gl_compatibility":
+		_check(compiled == 0, "first %s compiles no pipelines while drawing (%d)" % [name, compiled])
 
 
 func _draw_pipelines() -> int:

@@ -447,6 +447,18 @@ func _apply_quality() -> void:
 			mini(int(entry[1]), node.multimesh.instance_count)
 			if reduced_web_quality else node.multimesh.instance_count
 		)
+	# Flower i sits on lily pad i * 4, so only show flowers whose pad is visible.
+	pond_flower_node.multimesh.visible_instance_count = mini(
+		ceili(lily_pad_node.multimesh.visible_instance_count / 4.0),
+		pond_flower_node.multimesh.instance_count,
+	) if reduced_web_quality else pond_flower_node.multimesh.instance_count
+	if reduced_web_quality:
+		for overlay in projectile_overlays:
+			var root = overlay.get("node")
+			if is_instance_valid(root):
+				for child in (root as Node).get_children():
+					if child is OmniLight3D:
+						child.free()
 	while ripples.size() > _max_ripples():
 		ripples.remove_at(0)
 	while particles.size() > _max_particles():
