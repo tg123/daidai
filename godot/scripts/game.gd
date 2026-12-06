@@ -371,15 +371,22 @@ func _process(delta: float) -> void:
 		if versus:
 			_run_versus_timeline(delta)
 		else:
+			var frame_end := game_clock_ms + delta_ms
 			while player_one.accumulator_ms >= player_one.speed_ms:
 				player_one.accumulator_ms -= player_one.speed_ms
+				if is_timed():
+					# Time Attack ticks on their own timestamps so nothing scores after time-up.
+					game_clock_ms = maxf(game_clock_ms, frame_end - player_one.accumulator_ms)
+					if timed_mode.is_over(game_clock_ms):
+						_finish_game()
+						break
 				_step_player(player_one)
 				if game_over:
 					break
 			# Pond creatures only track player one, so versus leaves the pond to the worms.
 			if not game_over:
 				creatures.advance(delta)
-			game_clock_ms += delta_ms
+			game_clock_ms = frame_end
 		var seconds := int(floor(game_clock_ms / 1000.0))
 		if seconds != elapsed_seconds:
 			elapsed_seconds = seconds

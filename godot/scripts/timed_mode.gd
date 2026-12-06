@@ -129,7 +129,6 @@ func update_schedule(now_ms: float) -> bool:
 	for i in range(clocks.size() - 1, -1, -1):
 		if now_ms >= float(clocks[i]["expires_ms"]):
 			clocks.remove_at(i)
-			_schedule_next(now_ms)
 			changed = true
 	if changed:
 		sync_visuals()
@@ -138,7 +137,8 @@ func update_schedule(now_ms: float) -> bool:
 
 func place_clock(cell: Vector2, now_ms: float) -> void:
 	clocks.append({"x": cell.x, "y": cell.y, "expires_ms": now_ms + CLOCK_LIFE_MS})
-	_schedule_next(now_ms)
+	# Arrivals are spaced spawn to spawn, so eating or missing one never delays the next.
+	next_clock_ms = now_ms + rng.randf_range(CLOCK_GAP_MIN_MS, CLOCK_GAP_MAX_MS)
 	sync_visuals()
 
 
@@ -155,12 +155,13 @@ func take_clocks_along(
 	var taken: Array[Dictionary] = []
 	for i in range(clocks.size() - 1, -1, -1):
 		var clock := clocks[i]
+		if now_ms >= float(clock["expires_ms"]):
+			continue
 		if DaiDaiRules.movement_hits(
 			from, to, Vector2(clock["x"], clock["y"]), DaiDaiRules.PICKUP_RADIUS, cols, rows,
 		):
 			taken.append(clock)
 			clocks.remove_at(i)
-			_schedule_next(now_ms)
 	if not taken.is_empty():
 		sync_visuals()
 	return taken
@@ -171,12 +172,6 @@ func has_cell(cell: Vector2) -> bool:
 		if Vector2(clock["x"], clock["y"]).distance_squared_to(cell) < 0.25:
 			return true
 	return false
-
-
-func _schedule_next(now_ms: float) -> void:
-	next_clock_ms = maxf(
-		next_clock_ms, now_ms + rng.randf_range(CLOCK_GAP_MIN_MS, CLOCK_GAP_MAX_MS),
-	)
 
 
 func _process(_delta: float) -> void:

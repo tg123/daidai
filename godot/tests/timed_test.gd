@@ -39,6 +39,7 @@ func _run() -> void:
 	_test_mode_rules(game)
 	_test_countdown(game)
 	_test_clock_beans(game)
+	_test_time_up_mid_frame(game)
 	_test_hit_costs_time(game)
 	_test_low_time_warning(game)
 	_test_separate_high_score(game)
@@ -171,12 +172,20 @@ func _test_clock_beans(game: DaiDaiGame) -> void:
 	game.game_clock_ms = DaiDaiTimedMode.FIRST_CLOCK_MS
 	game._process(0.0)
 	_check(timed.clocks.size() == 1, "a clock bean spawns on schedule")
+	var first_spawn_ms := game.game_clock_ms
+	var scheduled_ms := timed.next_clock_ms
+	_check(
+		scheduled_ms >= first_spawn_ms + DaiDaiTimedMode.CLOCK_GAP_MIN_MS
+		and scheduled_ms <= first_spawn_ms + DaiDaiTimedMode.CLOCK_GAP_MAX_MS,
+		"the next clock bean is due 12-18 s after this one spawned",
+	)
 	var clock_cell := Vector2(timed.clocks[0]["x"], timed.clocks[0]["y"])
 	_check(game._is_occupied(clock_cell), "clock beans block other spawns")
 	_check(timed.get_child_count() == 1, "the clock bean is drawn")
 	timed.next_clock_ms = game.game_clock_ms
 	game._process(0.0)
 	_check(timed.clocks.size() == DaiDaiTimedMode.MAX_CLOCKS, "only one clock bean at a time")
+	timed.next_clock_ms = scheduled_ms
 
 	var score_before := game.score
 	var length_before := game.snake.cells.size() + game.growth_pending
@@ -193,16 +202,27 @@ func _test_clock_beans(game: DaiDaiGame) -> void:
 		"clock beans score nothing and do not grow the worm",
 	)
 	_check(
-		timed.next_clock_ms >= game.game_clock_ms + DaiDaiTimedMode.CLOCK_GAP_MIN_MS,
-		"the next clock bean waits a full gap after one is eaten",
+		is_equal_approx(timed.next_clock_ms, scheduled_ms),
+		"eating a clock bean does not push back the next one",
 	)
 
 	game.game_clock_ms = timed.next_clock_ms
 	game._process(0.0)
 	_check(timed.clocks.size() == 1, "clock beans keep coming")
+	scheduled_ms = timed.next_clock_ms
 	game.game_clock_ms += DaiDaiTimedMode.CLOCK_LIFE_MS
 	game._process(0.0)
 	_check(timed.clocks.is_empty(), "uneaten clock beans expire")
+	_check(
+		is_equal_approx(timed.next_clock_ms, scheduled_ms),
+		"an expiring clock bean does not push back the next one",
+	)
+
+	var ahead := _cell_ahead(game)
+	timed.clocks.append({"x": ahead.x, "y": ahead.y, "expires_ms": game.game_clock_ms})
+	game._game_update()
+	_check(timed.clocks_eaten == 1, "an expired clock bean cannot be eaten")
+	timed.clocks.clear()
 
 	for _i in range(4):
 		game._collect_clock(Vector2.ZERO)
@@ -212,6 +232,35 @@ func _test_clock_beans(game: DaiDaiGame) -> void:
 	)
 	game.reset_game(false)
 	_check(timed.clocks_eaten == 0 and is_equal_approx(timed.deadline_ms, DaiDaiTimedMode.TIME_LIMIT_MS), "restarting resets the clock")
+
+
+## One long frame that crosses time-up: the tick before the deadline still eats,
+## the tick after it must not score or collect a clock to extend the run.
+func _test_time_up_mid_frame(game: DaiDaiGame) -> void:
+	var timed := game.timed_mode
+	_start_timed(game)
+	var speed := game.player_one.speed_ms
+	game.game_clock_ms = timed.deadline_ms - speed * 0.5
+	game.player_one.accumulator_ms = speed * 0.75
+	var step := game.snake.next_direction
+	var first := DaiDaiRules.wrap_position(game.snake.cells[0] + step, game.cols, game.rows)
+	var second := DaiDaiRules.wrap_position(first + step, game.cols, game.rows)
+	game.bean_spawner.add_bean(first, 0, false)
+	game.bean_spawner.add_bean(second, 0, false)
+	timed.place_clock(second, game.game_clock_ms)
+	var score_before := game.score
+	var deadline_before := timed.deadline_ms
+	# Ticks land 0.25 tick before and 0.75 tick after the deadline.
+	game._process(speed * 1.5 / 1000.0)
+	_check(game.game_over, "time-up mid-frame ends the run")
+	_check(not game.bean_spawner.has_cell(first) and game.score > score_before, "the tick before time-up still eats")
+	_check(game.bean_spawner.has_cell(second), "no bean is eaten after time-up")
+	_check(
+		timed.clocks.size() == 1 and timed.clocks_eaten == 0
+		and is_equal_approx(timed.deadline_ms, deadline_before),
+		"no clock bean is collected after time-up",
+	)
+	game.reset_game(false)
 
 
 func _hit_shed_skin(game: DaiDaiGame) -> void:
