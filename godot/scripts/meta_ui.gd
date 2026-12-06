@@ -21,6 +21,7 @@ var wall: Control
 var wall_panel: PanelContainer
 var wall_title: Label
 var wall_close: Button
+var wall_play_games: Button
 var wall_scroll: ScrollContainer
 var wall_list: VBoxContainer
 var share_text := ""
@@ -35,6 +36,7 @@ var _copy_generation := 0
 
 signal daily_pressed
 signal wall_toggled(open: bool)
+signal play_achievements_pressed
 
 
 func setup(owner_hud: DaiDaiHUD, tracker: DaiDaiAchievements) -> void:
@@ -67,6 +69,7 @@ func update_state(state: Dictionary) -> void:
 	copy_button.visible = sharing
 	share_label.visible = sharing and not is_wall_open()
 	daily_banner.visible = not daily_banner.text.is_empty()
+	wall_play_games.visible = bool(state.get("play_achievements", false))
 	_layout()
 
 
@@ -247,6 +250,16 @@ func _build() -> void:
 	wall_title.add_theme_font_size_override("font_size", 22)
 	wall_title.add_theme_color_override("font_color", Color8(255, 221, 87))
 	header.add_child(wall_title)
+	wall_play_games = Button.new()
+	wall_play_games.name = "PlayGamesAchievements"
+	wall_play_games.icon = DaiDaiHUD.ICON_LEADERBOARD
+	wall_play_games.expand_icon = true
+	wall_play_games.flat = true
+	wall_play_games.focus_mode = Control.FOCUS_NONE
+	wall_play_games.custom_minimum_size = Vector2(40.0, 36.0)
+	wall_play_games.visible = false
+	wall_play_games.pressed.connect(func() -> void: play_achievements_pressed.emit())
+	header.add_child(wall_play_games)
 	wall_close = Button.new()
 	wall_close.name = "CloseWall"
 	wall_close.text = "✕"
@@ -273,6 +286,7 @@ func _refresh_text() -> void:
 		"menu.classic" if bool(_state.get("daily_active", false)) else "menu.daily"
 	)
 	achievements_button.text = _glyph("R3", "E") + hud.translate("menu.achievements")
+	wall_play_games.tooltip_text = hud.translate("menu.playAchievements")
 	copy_button.text = _copy_text("menu.copy")
 	if is_wall_open():
 		_rebuild_wall()

@@ -17,6 +17,9 @@ class FakePlayGames:
 
 	var submitted: Array[int] = []
 	var shown := 0
+	var unlocked: Array[String] = []
+	var achievements_shown := 0
+	var sign_ins := 0
 
 	func submitScore(_id: String, value: int) -> void:
 		submitted.append(value)
@@ -24,15 +27,27 @@ class FakePlayGames:
 	func showLeaderboard(_id: String) -> void:
 		shown += 1
 
+	func unlockAchievement(id: String) -> void:
+		unlocked.append(id)
+
+	func showAchievements() -> void:
+		achievements_shown += 1
+
 	func signIn() -> void:
-		pass
+		sign_ins += 1
+
+
+func _fake_online_services(backend: FakePlayGames) -> DaiDaiOnlineServices:
+	var services := DaiDaiOnlineServices.new()
+	services._play_games = backend
+	services._leaderboard_id = "test"
+	services._achievement_ids = {"first_bean": "play_first_bean", "score_500": "play_score_500"}
+	return services
 
 
 func _check_leaderboard_retries() -> void:
-	var leaderboard := DaiDaiLeaderboard.new()
 	var backend := FakePlayGames.new()
-	leaderboard._play_games = backend
-	leaderboard._leaderboard_id = "test"
+	var leaderboard := _fake_online_services(backend)
 	leaderboard._authenticated = true
 	leaderboard.submit_score(100)
 	leaderboard.submit_score(200)
@@ -50,6 +65,37 @@ func _check_leaderboard_retries() -> void:
 	leaderboard.show_leaderboard()
 	_check(backend.submitted.size() == 3, "accepted leaderboard score is not resent")
 	leaderboard.free()
+
+
+func _check_play_achievements() -> void:
+	var backend := FakePlayGames.new()
+	var services := _fake_online_services(backend)
+	services.unlock_achievement("first_bean")
+	services.unlock_achievement("length_40")
+	_check(backend.unlocked.is_empty(), "achievements wait for Play Games sign-in")
+	services.show_achievements()
+	_check(
+		backend.sign_ins == 1 and backend.achievements_shown == 0,
+		"opening achievements while signed out prompts sign-in",
+	)
+	services._on_user_authenticated(true)
+	_check(
+		backend.unlocked == ["play_first_bean"] and backend.achievements_shown == 1,
+		"sign-in sends mapped unlocks and then opens achievements",
+	)
+	services.unlock_achievement("first_bean")
+	_check(backend.unlocked.size() == 1, "an in-flight achievement is not requested twice")
+	services._on_achievement_unlocked(false, "play_first_bean")
+	services.unlock_achievement("score_500")
+	_check(
+		backend.unlocked == ["play_first_bean", "play_first_bean", "play_score_500"],
+		"a failed achievement unlock is retried with the next request",
+	)
+	services._on_achievement_unlocked(true, "play_first_bean")
+	services._on_achievement_unlocked(true, "play_score_500")
+	services.show_achievements()
+	_check(backend.unlocked.size() == 3, "confirmed achievements are not resent")
+	services.free()
 
 
 func _run() -> void:
@@ -193,7 +239,7 @@ func _run() -> void:
 		and desktop_paused_controls["language"],
 		"desktop pause exposes mute and language",
 	)
-	_check(game.leaderboard != null, "game creates the leaderboard facade")
+	_check(game.online_services != null, "game creates the online services facade")
 	var saved_mode := game.mode
 	game.mode = DaiDaiGame.MODE_NORMAL
 	_check(game.counts_for_leaderboard(), "normal solo runs count for the leaderboard")
@@ -205,11 +251,18 @@ func _run() -> void:
 	game.god_mode = false
 	game.mode = saved_mode
 	_check(
-		not game.leaderboard.is_available(),
-		"leaderboard is unavailable without the Play Games Android plugin",
+		not game.online_services.has_leaderboard()
+		and not game.online_services.has_achievements(),
+		"online services are unavailable without the Play Games Android plugin",
 	)
-	game.leaderboard.submit_score(100)
-	game.leaderboard.show_leaderboard()
+	game.online_services.submit_score(100)
+	game.online_services.show_leaderboard()
+	game.online_services.unlock_achievement("first_bean")
+	game.online_services.show_achievements()
+	_check(
+		not game.meta_ui.wall_play_games.visible,
+		"Play Games achievements button stays hidden without a backend",
+	)
 	_check(
 		game.hud.leaderboard_button.focus_mode == Control.FOCUS_NONE,
 		"leaderboard button cannot retain keyboard focus",
@@ -222,6 +275,7 @@ func _run() -> void:
 	_check(i18n.t("btn.leaderboard") == "Leaderboard", "leaderboard label is translated")
 	i18n.set_locale(original_locale)
 	_check_leaderboard_retries()
+	_check_play_achievements()
 	_check(
 		game.hud.restart_button.focus_mode == Control.FOCUS_NONE,
 		"restart button cannot retain keyboard focus",

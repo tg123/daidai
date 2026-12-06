@@ -109,28 +109,36 @@ The Android version code is derived from the release tag as `major * 1000000 + m
 
 To re-upload an existing release's AAB or push it to another track, run the **Google Play Upload** workflow manually.
 
-## Leaderboard
+## Leaderboard and achievements
 
-`scripts/leaderboard.gd` (`DaiDaiLeaderboard`) is a platform-agnostic facade: the game submits each normal-mode solo run's score (not Daidai/Hard mode, versus, daily, or god-mode runs) and the saved normal-mode hi-score at startup, and the HUD shows a trophy button while paused or after game over when a backend is available.
+`scripts/online_services.gd` (`DaiDaiOnlineServices`) is a platform-agnostic facade for online leaderboards and achievements.
+
+- **Leaderboard:** the game submits each normal-mode solo run's score (not Daidai/Hard mode, versus, daily, or god-mode runs) and the saved normal-mode hi-score at startup. The HUD shows a trophy button while paused or after game over.
+- **Achievements:** every local unlock from `DaiDaiAchievements` (which already applies the mode and god-mode rules) is mirrored, and achievements unlocked earlier are sent again once per launch so existing players are backfilled. The achievements wall shows a Play Games trophy button in its header.
 
 | Platform | Backend |
 | --- | --- |
 | Android AAB (Gradle build) | Google Play Games Services |
-| Android APK (non-Gradle), Windows, macOS, Web, Xbox | None yet — local hi-score only, trophy button hidden |
+| Android APK (non-Gradle), Windows, macOS, Web, Xbox | None yet: local hi-score and local achievements only, Play Games buttons hidden |
 
 To enable Google Play Games:
 
-1. In Play Console, set up Play Games Services for `io.github.tg123.daidai`, link the Android OAuth client for the upload and app-signing certificates, and create a leaderboard (integer score, larger is better).
-2. Set both IDs in `project.godot`; neither is secret:
+1. In Play Console, set up Play Games Services for `io.github.tg123.daidai` and link the Android OAuth client for the upload and app-signing certificates.
+2. Create a leaderboard (integer score, larger is better) and one achievement per entry in `DaiDaiAchievements.DEFINITIONS` (mark `secret_meteor` hidden). Published achievements cannot be deleted, so test with Play Games testers first.
+3. Set the IDs in `project.godot`; none are secret. Each feature is enabled only when its IDs are set, and unmapped achievements are skipped:
    ```ini
    [daidai]
    play_games/app_id="123456789012"
    play_games/leaderboard_id="CgkI..."
+   play_games/achievements={
+   "first_bean": "CgkI...",
+   "score_500": "CgkI..."
+   }
    ```
-3. Update `PRIVACY.md` and `public/privacy.html` (all locales): the policy currently states the game transmits nothing and uses no third-party SDKs.
-4. Release as usual. `addons/daidai_play_games` packages the plugin only for Gradle exports with a non-empty `app_id`, because the Play Games SDK needs its `APP_ID` manifest entry.
+4. Update `PRIVACY.md` and `public/privacy.html` (all locales): the policy currently states the game transmits nothing and uses no third-party SDKs.
+5. Release as usual. `addons/daidai_play_games` packages the plugin only for Gradle exports with a non-empty `app_id`, because the Play Games SDK needs its `APP_ID` manifest entry.
 
-The bundled AARs are from [godot-play-game-services](https://github.com/godot-sdk-integrations/godot-play-game-services) v3.4.0 (MIT, see `addons/daidai_play_games/LICENSE`). Players are signed in automatically if Play Games already knows them; otherwise, the first trophy tap prompts sign-in. Scores earned while signed out are kept in memory and the best one is submitted after sign-in. Failed submissions are retried on the next sign-in, run, or trophy tap.
+The bundled AARs are from [godot-play-game-services](https://github.com/godot-sdk-integrations/godot-play-game-services) v3.4.0 (MIT, see `addons/daidai_play_games/LICENSE`). Players are signed in automatically if Play Games already knows them; otherwise, the first Play Games button tap prompts sign-in. Scores and unlocks earned while signed out are kept in memory (best score only) and sent after sign-in. Failed requests are retried on the next sign-in, new score or unlock, or Play Games button tap.
 
 ## Microsoft Store (Windows)
 
