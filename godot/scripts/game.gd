@@ -89,6 +89,10 @@ var konami_buffer: Array[String] = []
 var heart_buffer: Array[String] = []
 var tribute_triggered := false
 var next_sky_drop_ms := 0.0
+var warmup_root: Node3D
+var warmup_nodes: Array[Node] = []
+var warmup_frames_left := 0
+var warmup_materials: Array[Material] = []
 var rng := RandomNumberGenerator.new()
 var viewport_baseline := Vector2.ZERO
 var resize_generation := 0
@@ -256,6 +260,76 @@ func _ready() -> void:
 	creatures.setup(snake, bean_spawner, effects, audio, hud, _is_occupied)
 	reset_game(false)
 	next_sky_drop_ms = Time.get_ticks_msec() + rng.randf_range(60000.0, 120000.0)
+	_prewarm_visuals()
+
+
+## GL Compatibility (web/mobile) compiles each new material/light/canvas shader
+## combination synchronously on first draw, which froze the game for up to ~0.8 s
+## the first time gold magic, mushrooms, creatures or rain appeared. Draw one of
+## each under the opaque pond floor during startup, then free them.
+func _prewarm_visuals() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	warmup_root = Node3D.new()
+	warmup_root.name = "ShaderWarmup"
+	warmup_root.position = Vector3((cols - 1) / 2.0, -1.5, (rows - 1) / 2.0)
+	add_child(warmup_root)
+	var parts: Array[Node3D] = [
+		effects._make_mushroom(),
+		effects._make_sphere(0.35, Color(DaiDaiEffects.SKIN_COLOR, 0.7)),
+		creatures._build_fish(Color(1.0, 0.55, 0.2))["node"],
+		creatures._build_turtle()["node"],
+		creatures._build_warning_marker()["marker"],
+	]
+	var dragonfly := creatures._build_dragonfly()
+	if dragonfly.has("halo"):
+		(dragonfly["halo"] as Sprite3D).visible = true
+	parts.append(dragonfly["node"])
+	var frog := creatures._build_frog()
+	(frog["tongue"] as Node3D).visible = true
+	(frog["tongue_tip"] as Node3D).visible = true
+	var held := frog["held_bean"] as MeshInstance3D
+	held.mesh = creatures.bean_meshes[0]
+	held.material_override = creatures.bean_materials[0]
+	held.visible = true
+	parts.append(frog["node"])
+	var gold := MeshInstance3D.new()
+	gold.mesh = effects.gold_effect_mesh
+	gold.material_override = effects.gold_effect_material
+	parts.append(gold)
+	for part in parts:
+		warmup_root.add_child(part)
+	# The projectile brings its gold light (native) and additive 2D glow overlays.
+	var projectile := effects.create_projectile(warmup_root.global_position)
+	projectile.position.y = warmup_root.position.y
+	(projectile.get_child(0) as Node3D).visible = true
+	warmup_nodes = [warmup_root, projectile]
+	for overlay in effects.projectile_overlays:
+		for key in ["glow", "core", "sparkle"]:
+			(overlay[key] as CanvasItem).self_modulate.a = 0.004
+	hud.rain_filter.visible = true
+	(hud.rain_filter.material as ShaderMaterial).set_shader_parameter("strength", 0.0)
+	warmup_frames_left = 4
+	get_tree().process_frame.connect(_on_warmup_frame)
+
+
+func _on_warmup_frame() -> void:
+	warmup_frames_left -= 1
+	if warmup_frames_left > 0:
+		return
+	get_tree().process_frame.disconnect(_on_warmup_frame)
+	# Keep the materials (not the nodes): freeing the last user of a material
+	# variant frees its shader, and the next spawn would compile it again.
+	for node in warmup_nodes:
+		if is_instance_valid(node):
+			for mesh in node.find_children("*", "GeometryInstance3D", true, false):
+				var material := (mesh as GeometryInstance3D).material_override
+				if material != null and not warmup_materials.has(material):
+					warmup_materials.append(material)
+			node.queue_free()
+	warmup_nodes.clear()
+	warmup_root = null
+	hud.rain_filter.visible = false
 
 
 func _exit_tree() -> void:

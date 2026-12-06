@@ -14,6 +14,9 @@ const POND_FLOWER_COUNT := 6
 const BUBBLE_COUNT := 60
 const MARINE_SNOW_COUNT := 160
 const MAX_RIPPLES := 96
+const MAX_PARTICLES := 256
+const RAIN_WAVES := 3
+const RAIN_DROPS_PER_WAVE := 150
 const BED_RIPPLE_HEIGHT := 0.04
 const WATER_SURFACE_Y := 4.5
 const SKIN_COLOR := Color(0.53, 0.53, 0.53)
@@ -41,6 +44,12 @@ var rain_splash_budget := 0.0
 var atmosphere_node: Node3D
 var ephemeral_node: Node3D
 var particles: Array[Dictionary] = []
+var particle_node: MultiMeshInstance3D
+var rain_node: MultiMeshInstance3D
+var rain_time := -1.0
+var quality_warmup := 3.0
+var slow_frame_time := 0.0
+var automatic_quality := true
 var ripples: Array[Dictionary] = []
 var falling_beans: Array[Dictionary] = []
 # Daily runs advance playable falls from the gameplay clock so pauses freeze them.
@@ -70,6 +79,12 @@ var reduced_web_quality := false
 func _ready() -> void:
 	rng.randomize()
 	reduced_web_quality = _use_reduced_web_quality()
+	var quality_args := OS.get_cmdline_user_args()
+	if "--quality=low" in quality_args:
+		reduced_web_quality = true
+	if "--quality=high" in quality_args:
+		reduced_web_quality = false
+	automatic_quality = not OS.has_feature("web") and not "--quality=high" in quality_args
 	_prepare_shared_effect_resources()
 	atmosphere_node = Node3D.new()
 	atmosphere_node.name = "Atmosphere"
@@ -78,6 +93,8 @@ func _ready() -> void:
 	ephemeral_node.name = "Ephemeral"
 	add_child(ephemeral_node)
 	_build_ripple_renderer()
+	_build_particle_renderer()
+	_build_rain_renderer()
 	gold_overlay_root = Node2D.new()
 	gold_overlay_root.name = "GoldOverlay"
 	gold_overlay_root.z_index = -5
@@ -90,8 +107,14 @@ func reset(new_cols: int, new_rows: int) -> void:
 	for child in ephemeral_node.get_children():
 		child.free()
 	particles.clear()
+	particle_node.multimesh.set_instance_color(0, Color(0.0, 0.0, 0.0, 0.0))
+	particle_node.multimesh.visible_instance_count = 1
+	rain_time = -1.0
+	rain_node.multimesh.visible_instance_count = 1
+	(rain_node.material_override as ShaderMaterial).set_shader_parameter("elapsed", -1.0)
 	ripples.clear()
-	ripple_node.multimesh.visible_instance_count = 0
+	ripple_node.multimesh.set_instance_custom_data(0, Color(0.0, 0.0, 0.0, 0.0))
+	ripple_node.multimesh.visible_instance_count = 1
 	rain_splash_start_ms = 0
 	rain_splash_end_ms = 0
 	rain_splash_budget = 0.0
@@ -121,6 +144,7 @@ func configure_environment(new_cols: int, new_rows: int, camera_distance: float)
 	_build_lily_pads()
 	_build_bubbles()
 	_build_marine_snow()
+	_apply_quality()
 
 	var world := get_node("../WorldEnvironment") as WorldEnvironment
 	if world.environment != null:
@@ -287,7 +311,9 @@ void fragment() {
 	multimesh.use_custom_data = true
 	multimesh.mesh = quad
 	multimesh.instance_count = _max_ripples()
-	multimesh.visible_instance_count = 0
+	multimesh.set_instance_transform(0, Transform3D.IDENTITY)
+	multimesh.set_instance_custom_data(0, Color(0.0, 0.0, 0.0, 0.0))
+	multimesh.visible_instance_count = 1
 	ripple_node.multimesh = multimesh
 	ripple_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ripple_node.custom_aabb = AABB(Vector3(-1.0e4, -10.0, -1.0e4), Vector3(2.0e4, 20.0, 2.0e4))
@@ -311,7 +337,143 @@ func _update_ripples(delta: float) -> void:
 		)
 		multimesh.set_instance_transform(i, transform)
 		multimesh.set_instance_custom_data(i, Color(normalized, float(ripple["strength"]), 0.0, 0.0))
-	multimesh.visible_instance_count = ripples.size()
+	if ripples.is_empty():
+		multimesh.set_instance_custom_data(0, Color(0.0, 0.0, 0.0, 0.0))
+	multimesh.visible_instance_count = maxi(1, ripples.size())
+
+
+func _max_particles() -> int:
+	return 64 if reduced_web_quality else MAX_PARTICLES
+
+
+func _build_particle_renderer() -> void:
+	particle_node = MultiMeshInstance3D.new()
+	particle_node.name = "BurstParticles"
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.09
+	mesh.height = 0.18
+	mesh.radial_segments = 6
+	mesh.rings = 4
+	var shader := Shader.new()
+	shader.code = """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, shadows_disabled;
+void fragment() {
+	ALBEDO = COLOR.rgb;
+	EMISSION = COLOR.rgb * 0.2;
+	ALPHA = COLOR.a;
+}
+"""
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	particle_node.material_override = material
+	var multimesh := MultiMesh.new()
+	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.use_colors = true
+	multimesh.mesh = mesh
+	multimesh.instance_count = MAX_PARTICLES
+	multimesh.set_instance_transform(0, Transform3D.IDENTITY)
+	multimesh.set_instance_color(0, Color(0.0, 0.0, 0.0, 0.0))
+	# Keep one transparent instance submitted so the shader is ready before a burst.
+	multimesh.visible_instance_count = 1
+	particle_node.multimesh = multimesh
+	particle_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	particle_node.custom_aabb = AABB(Vector3(-1.0e4, -10.0, -1.0e4), Vector3(2.0e4, 40.0, 2.0e4))
+	add_child(particle_node)
+
+
+func _update_particles(delta: float) -> void:
+	var drag := exp(-2.4 * delta)
+	for i in range(particles.size() - 1, -1, -1):
+		var particle := particles[i]
+		var velocity := particle["velocity"] as Vector3
+		particle["position"] = (particle["position"] as Vector3) + velocity * delta
+		velocity *= drag
+		velocity.y += 0.9 * delta
+		particle["velocity"] = velocity
+		particle["life"] = float(particle["life"]) - delta
+		if float(particle["life"]) <= 0.0:
+			particles.remove_at(i)
+	var multimesh := particle_node.multimesh
+	for i in range(particles.size()):
+		var particle := particles[i]
+		var amount := float(particle["life"])
+		multimesh.set_instance_transform(
+			i, Transform3D(Basis.from_scale(Vector3.ONE * amount), particle["position"] as Vector3),
+		)
+		var color := particle["color"] as Color
+		color.a *= amount
+		multimesh.set_instance_color(i, color)
+	if particles.is_empty():
+		multimesh.set_instance_color(0, Color(0.0, 0.0, 0.0, 0.0))
+	multimesh.visible_instance_count = maxi(1, particles.size())
+
+
+func _update_quality(delta: float) -> void:
+	if not automatic_quality or reduced_web_quality:
+		return
+	if quality_warmup > 0.0:
+		quality_warmup -= delta
+		return
+	# Ignore stalls/window suspension; downgrade only after sustained slow rendering.
+	if delta > 0.25:
+		return
+	if delta > 1.0 / 45.0:
+		slow_frame_time += delta
+	else:
+		slow_frame_time = maxf(0.0, slow_frame_time - delta)
+	if slow_frame_time >= 3.0:
+		reduced_web_quality = true
+		_apply_quality()
+
+
+func _apply_quality() -> void:
+	(floor_mesh.material_override as ShaderMaterial).set_shader_parameter(
+		"high_quality", not reduced_web_quality,
+	)
+	(water_mesh.material_override as ShaderMaterial).set_shader_parameter(
+		"high_quality", not reduced_web_quality,
+	)
+	(get_node("../MainLight") as DirectionalLight3D).shadow_enabled = not reduced_web_quality
+	var world := get_node("../WorldEnvironment") as WorldEnvironment
+	if world.environment != null:
+		world.environment.glow_enabled = not reduced_web_quality
+	for entry in [
+		[grass_node, 48], [rock_node, 16], [floating_plant_node, 27],
+		[lily_pad_node, 12], [bubble_node, 24], [marine_snow_node, 80],
+	]:
+		var node := entry[0] as MultiMeshInstance3D
+		node.multimesh.visible_instance_count = (
+			mini(int(entry[1]), node.multimesh.instance_count)
+			if reduced_web_quality else node.multimesh.instance_count
+		)
+	# Flower i sits on lily pad i * 4, so only show flowers whose pad is visible.
+	pond_flower_node.multimesh.visible_instance_count = mini(
+		ceili(lily_pad_node.multimesh.visible_instance_count / 4.0),
+		pond_flower_node.multimesh.instance_count,
+	) if reduced_web_quality else pond_flower_node.multimesh.instance_count
+	if reduced_web_quality:
+		for overlay in projectile_overlays:
+			var root = overlay.get("node")
+			if is_instance_valid(root):
+				for child in (root as Node).get_children():
+					if child is OmniLight3D:
+						child.free()
+	while ripples.size() > _max_ripples():
+		ripples.remove_at(0)
+	while particles.size() > _max_particles():
+		particles.remove_at(0)
+	(rain_node.material_override as ShaderMaterial).set_shader_parameter(
+		"drops_per_wave", 60 if reduced_web_quality or OS.has_feature("web") else RAIN_DROPS_PER_WAVE,
+	)
+	(rain_node.material_override as ShaderMaterial).set_shader_parameter(
+		"wave_count", 2 if reduced_web_quality or OS.has_feature("web") else RAIN_WAVES,
+	)
+	_update_rain_visibility()
+	rain_node.position = Vector3((cols - 1) / 2.0, 11.0, (rows - 1) / 2.0)
+	(rain_node.material_override as ShaderMaterial).set_shader_parameter(
+		"box_extents", Vector3(cols / 2.0, 7.5, rows / 2.0),
+	)
 
 
 func _update_rain_splashes(delta: float) -> void:
@@ -332,29 +494,14 @@ func _update_rain_splashes(delta: float) -> void:
 
 
 func spawn_particles(world_position: Vector3, color: Color, count: int) -> void:
-	var particle_count := mini(count, 4) if OS.has_feature("web") else count
+	var particle_count := mini(count, 4) if reduced_web_quality or OS.has_feature("web") else count
+	particle_count = mini(particle_count, _max_particles() - particles.size())
 	for _i in range(particle_count):
-		var particle := MeshInstance3D.new()
-		var mesh := SphereMesh.new()
-		mesh.radius = 0.09
-		mesh.height = 0.18
-		mesh.radial_segments = 6
-		mesh.rings = 4
-		particle.mesh = mesh
-		var material := StandardMaterial3D.new()
-		material.albedo_color = color
-		material.emission_enabled = true
-		material.emission = color
-		material.emission_energy_multiplier = 0.2
-		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		particle.material_override = material
-		particle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		particle.position = Vector3(world_position.x, 0.5, world_position.z)
-		ephemeral_node.add_child(particle)
 		# Water drag keeps bursts soft: pieces drift outward, then float up.
 		particles.append(
 			{
-				"node": particle,
+				"position": Vector3(world_position.x, 0.5, world_position.z),
+				"color": color,
 				"velocity": Vector3(
 					rng.randf_range(-1.8, 1.8),
 					rng.randf_range(0.4, 2.0),
@@ -369,10 +516,16 @@ func start_heavy_rain() -> void:
 	var now := Time.get_ticks_msec()
 	rain_splash_start_ms = now + 650
 	rain_splash_end_ms = now + (3400 if OS.has_feature("web") else 4200)
-	_spawn_rain_wave()
-	_delayed_rain_wave(0.9)
-	if not OS.has_feature("web"):
-		_delayed_rain_wave(1.6)
+	rain_time = 0.0
+	_update_rain_visibility()
+	(rain_node.material_override as ShaderMaterial).set_shader_parameter("elapsed", rain_time)
+
+
+func _update_rain_visibility() -> void:
+	var reduced := reduced_web_quality or OS.has_feature("web")
+	rain_node.multimesh.visible_instance_count = (
+		(120 if reduced else RAIN_WAVES * RAIN_DROPS_PER_WAVE) if rain_time >= 0.0 else 1
+	)
 
 
 func spawn_falling_bean(
@@ -407,7 +560,7 @@ func create_projectile(world_position: Vector3) -> Node3D:
 	projectile.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	projectile.visible = false
 	root.add_child(projectile)
-	if not OS.has_feature("web"):
+	if not OS.has_feature("web") and not reduced_web_quality:
 		var light := OmniLight3D.new()
 		light.light_color = Color.GOLD
 		light.light_energy = 1.5
@@ -558,22 +711,15 @@ func advance_falling_beans(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
-	for i in range(particles.size() - 1, -1, -1):
-		var particle := particles[i]
-		var node := particle["node"] as MeshInstance3D
-		var velocity := particle["velocity"] as Vector3
-		node.position += velocity * delta
-		velocity *= exp(-2.4 * delta)
-		velocity.y += 0.9 * delta
-		particle["velocity"] = velocity
-		particle["life"] = float(particle["life"]) - delta
-		var amount := maxf(0.0, float(particle["life"]))
-		node.scale = Vector3.ONE * amount
-		var material := node.material_override as StandardMaterial3D
-		material.albedo_color.a = amount
-		if amount <= 0.0:
-			node.queue_free()
-			particles.remove_at(i)
+	if DisplayServer.get_name() != "headless" and get_window().has_focus():
+		_update_quality(delta)
+	_update_particles(delta)
+	if rain_time >= 0.0:
+		rain_time += delta
+		if rain_time > 4.6:
+			rain_time = -1.0
+			_update_rain_visibility()
+		(rain_node.material_override as ShaderMaterial).set_shader_parameter("elapsed", rain_time)
 
 	_update_rain_splashes(delta)
 	_update_ripples(delta)
@@ -581,7 +727,7 @@ func _process(delta: float) -> void:
 		advance_falling_beans(delta)
 
 	if bubble_node != null and bubble_node.multimesh != null:
-		for i in range(bubbles.size()):
+		for i in range(bubble_node.multimesh.visible_instance_count):
 			var bubble := bubbles[i]
 			var position := bubble["position"] as Vector3
 			position.y += float(bubble["speed"]) * delta
@@ -740,6 +886,14 @@ void vertex() {
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 void fragment() {
+	if (!high_quality) {
+		float grain = gradient_noise(world_position.xz * 0.72);
+		float light = sin(world_position.x * 0.8 + TIME * 0.6)
+			* cos(world_position.z * 0.7 - TIME * 0.5);
+		ALBEDO = mix(vec3(0.02, 0.1, 0.095), vec3(0.13, 0.33, 0.21), grain);
+		EMISSION = vec3(0.62, 1.0, 0.86) * pow(max(light, 0.0), 8.0) * caustic_strength;
+		ROUGHNESS = 0.85;
+	} else {
 	vec2 domain = world_position.xz * 0.12;
 	vec2 warp = vec2(
 		fbm(domain + vec2(7.3, 19.1)),
@@ -782,6 +936,7 @@ void fragment() {
 	ALBEDO = bed * mix(0.8, 1.06, sun_pool) + caustic_color * caustic * 0.04;
 	EMISSION = caustic_color * caustic * caustic_strength;
 	ROUGHNESS = 0.85;
+	}
 }
 """
 	var material := ShaderMaterial.new()
@@ -831,8 +986,8 @@ float swell(vec2 p, float t) {
 }
 float surface(vec2 p, float t) {
 	float h = swell(p, t);
-	h += gradient_noise(p * 1.7 + vec2(t * 0.35, t * 0.22)) * 0.07;
 	if (high_quality) {
+		h += gradient_noise(p * 1.7 + vec2(t * 0.35, t * 0.22)) * 0.07;
 		h += gradient_noise(p * 3.9 - vec2(t * 0.42, -t * 0.3)) * 0.028;
 	}
 	return h;
@@ -853,7 +1008,9 @@ void fragment() {
 
 	float fresnel = 0.03 + 0.97 * pow(1.0 - clamp(abs(dot(n, view_world)), 0.0, 1.0), 5.0);
 	float diffuse = clamp(dot(n, normalize(sun_direction)), 0.0, 1.0);
-	float sun_pool = smoothstep(0.05, 0.4, gradient_noise(p * 0.05 + vec2(TIME * 0.02, -TIME * 0.015)));
+	float sun_pool = high_quality
+		? smoothstep(0.05, 0.4, gradient_noise(p * 0.05 + vec2(TIME * 0.02, -TIME * 0.015)))
+		: 0.5 + sin(p.x * 0.05 + p.y * 0.04 + TIME * 0.02) * 0.5;
 
 	vec3 glint_normal = normalize(vec3(glint_tilt.x, 1.0, glint_tilt.y));
 	float alignment = max(dot(n, glint_normal), 0.0);
@@ -1337,48 +1494,54 @@ void fragment() {
 	atmosphere_node.add_child(marine_snow_node)
 
 
-func _spawn_rain_wave() -> void:
-	var rain := GPUParticles3D.new()
-	rain.amount = 60 if OS.has_feature("web") else 150
-	rain.lifetime = 2.5
-	rain.one_shot = true
-	rain.explosiveness = 0.8
-	rain.position = Vector3((cols - 1) / 2.0, 11.0, (rows - 1) / 2.0)
-	var process := ParticleProcessMaterial.new()
-	process.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	process.emission_box_extents = Vector3(cols / 2.0, 7.5, rows / 2.0)
-	process.direction = Vector3.DOWN
-	process.spread = 4.0
-	process.initial_velocity_min = 5.0
-	process.initial_velocity_max = 12.0
-	process.gravity = Vector3(0.0, -3.0, 0.0)
-	rain.process_material = process
+func _build_rain_renderer() -> void:
+	rain_node = MultiMeshInstance3D.new()
+	rain_node.name = "Rain"
 	var drop := CylinderMesh.new()
 	drop.top_radius = 0.01
 	drop.bottom_radius = 0.03
 	drop.height = 1.2
 	drop.radial_segments = 4
-	var material := StandardMaterial3D.new()
-	material.albedo_color = Color(0.67, 0.8, 1.0, 0.7)
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	drop.material = material
-	rain.draw_pass_1 = drop
-	rain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	ephemeral_node.add_child(rain)
-	rain.emitting = true
-	_free_later(rain, 3.0)
-
-
-func _delayed_rain_wave(delay: float) -> void:
-	await get_tree().create_timer(delay).timeout
-	_spawn_rain_wave()
-
-
-func _free_later(node: Node, delay: float) -> void:
-	await get_tree().create_timer(delay).timeout
-	if is_instance_valid(node):
-		node.queue_free()
+	var shader := Shader.new()
+	shader.code = """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, shadows_disabled;
+uniform float elapsed = -1.0;
+uniform vec3 box_extents = vec3(20.0, 7.5, 15.0);
+uniform int drops_per_wave = 150;
+uniform int wave_count = 3;
+varying float alive;
+void vertex() {
+	int wave = INSTANCE_ID / drops_per_wave;
+	float start = wave == 0 ? 0.0 : (wave == 1 ? 0.9 : 1.6);
+	float age = elapsed - start - INSTANCE_CUSTOM.w * 0.5;
+	VERTEX += (INSTANCE_CUSTOM.xyz * 2.0 - 1.0) * box_extents;
+	VERTEX.y -= (5.0 + INSTANCE_CUSTOM.w * 7.0) * max(age, 0.0)
+		+ 1.5 * max(age, 0.0) * max(age, 0.0);
+	alive = elapsed >= 0.0 && age >= 0.0 && age < 2.5
+		&& wave < wave_count ? 0.7 : 0.0;
+}
+void fragment() {
+	ALBEDO = vec3(0.67, 0.8, 1.0);
+	ALPHA = alive;
+}
+"""
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	rain_node.material_override = material
+	var multimesh := MultiMesh.new()
+	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.use_custom_data = true
+	multimesh.mesh = drop
+	multimesh.instance_count = RAIN_WAVES * RAIN_DROPS_PER_WAVE
+	multimesh.visible_instance_count = 1
+	for i in range(multimesh.instance_count):
+		multimesh.set_instance_transform(i, Transform3D.IDENTITY)
+		multimesh.set_instance_custom_data(i, Color(rng.randf(), rng.randf(), rng.randf(), rng.randf()))
+	rain_node.multimesh = multimesh
+	rain_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	rain_node.custom_aabb = AABB(Vector3(-1.0e4, -100.0, -1.0e4), Vector3(2.0e4, 200.0, 2.0e4))
+	add_child(rain_node)
 
 
 func _make_sphere(radius: float, color: Color) -> MeshInstance3D:
