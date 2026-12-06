@@ -30,6 +30,10 @@ var _in_flight_score := 0
 var _pending_achievements: Dictionary = {}
 var _in_flight_achievements: Dictionary = {}
 var _show_after_sign_in := ""
+## isAuthenticated and signIn both answer through userAuthenticated, in request
+## order, so only one of them is kept outstanding at a time.
+var _auth_check_pending := false
+var _sign_in_pending := false
 
 
 func _ready() -> void:
@@ -47,6 +51,7 @@ func _ready() -> void:
 	_play_games.connect("scoreSubmitted", _on_score_submitted)
 	_play_games.connect("achievementUnlocked", _on_achievement_unlocked)
 	_play_games.call("initialize")
+	_auth_check_pending = true
 	_play_games.call("isAuthenticated")
 
 
@@ -92,7 +97,8 @@ func _has_any_feature() -> bool:
 func _show(screen: String) -> void:
 	if not _authenticated:
 		_show_after_sign_in = screen
-		_play_games.call("signIn")
+		if not _auth_check_pending:
+			_sign_in()
 		return
 	_flush_pending_score()
 	_flush_pending_achievements()
@@ -119,10 +125,25 @@ func _flush_pending_achievements() -> void:
 		_play_games.call("unlockAchievement", play_id)
 
 
+func _sign_in() -> void:
+	if _sign_in_pending:
+		return
+	_sign_in_pending = true
+	_play_games.call("signIn")
+
+
 func _on_user_authenticated(is_authenticated: bool) -> void:
 	_authenticated = is_authenticated
+	var was_auth_check := _auth_check_pending
+	if was_auth_check:
+		_auth_check_pending = false
+	else:
+		_sign_in_pending = false
 	if not is_authenticated:
-		_show_after_sign_in = ""
+		if was_auth_check and not _show_after_sign_in.is_empty():
+			_sign_in()
+		else:
+			_show_after_sign_in = ""
 		return
 	var screen := _show_after_sign_in
 	_show_after_sign_in = ""

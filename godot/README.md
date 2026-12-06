@@ -113,7 +113,7 @@ To re-upload an existing release's AAB or push it to another track, run the **Go
 
 `scripts/online_services.gd` (`DaiDaiOnlineServices`) is a platform-agnostic facade for online leaderboards and achievements.
 
-- **Leaderboard:** the game submits each normal-mode solo run's score (not Daidai/Hard mode, versus, daily, or god-mode runs) and the saved normal-mode hi-score at startup. The HUD shows a trophy button while paused or after game over.
+- **Leaderboard:** the game submits each normal-mode solo run's score (not Daidai/Hard mode, versus, daily, or god-mode runs) and, at startup, the saved best of those eligible runs (kept separately from the local hi-score, which can include god-mode runs). The HUD shows a trophy button while paused or after game over.
 - **Achievements:** every local unlock from `DaiDaiAchievements` (which already applies the mode and god-mode rules) is mirrored, and achievements unlocked earlier are sent again once per launch so existing players are backfilled. The achievements wall shows a Play Games trophy button in its header.
 
 | Platform | Backend |

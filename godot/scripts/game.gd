@@ -37,6 +37,9 @@ const MODES: Array[String] = [MODE_NORMAL, MODE_HARD, MODE_DAIDAI]
 const MODE_LIVES := {MODE_DAIDAI: 1, MODE_NORMAL: START_LIVES, MODE_HARD: 1}
 const DAILY_LIVES := 1
 const DEFAULT_SETTINGS_PATH := "user://settings.cfg"
+## Best score from leaderboard-eligible runs only; never backfilled from the
+## legacy hi_score, which may include god-mode runs.
+const LEADERBOARD_BEST_KEY := "leaderboard_best"
 
 @onready var snake: DaiDaiSnake = $Snake
 @onready var bean_spawner: DaiDaiBeanSpawner = $BeanSpawner
@@ -244,7 +247,7 @@ func _ready() -> void:
 	online_services = DaiDaiOnlineServices.new()
 	online_services.name = "OnlineServices"
 	add_child(online_services)
-	online_services.submit_score(_load_saved_score("hi_score"))
+	online_services.submit_score(_load_saved_score(LEADERBOARD_BEST_KEY))
 	discovered_recipes = _load_recipes()
 	load_input_devices()
 	Input.joy_connection_changed.connect(_on_joy_connection_changed)
@@ -2206,6 +2209,8 @@ func _record_hi_score() -> void:
 	if score > hi_score:
 		hi_score = score
 		_save_hi_score()
+	if counts_for_leaderboard() and score > _load_saved_score(LEADERBOARD_BEST_KEY):
+		_save_setting(LEADERBOARD_BEST_KEY, score)
 
 
 func _load_mode() -> String:

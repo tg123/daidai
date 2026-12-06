@@ -98,6 +98,32 @@ func _check_play_achievements() -> void:
 	services.free()
 
 
+func _check_play_sign_in_serialization() -> void:
+	var backend := FakePlayGames.new()
+	var services := _fake_online_services(backend)
+	services._auth_check_pending = true
+	services.show_leaderboard()
+	_check(backend.sign_ins == 0, "a Play Games screen tap waits for the startup auth check")
+	services._on_user_authenticated(false)
+	_check(
+		backend.sign_ins == 1 and services._show_after_sign_in == "leaderboard",
+		"a signed-out startup check signs in and keeps the requested screen",
+	)
+	services.show_leaderboard()
+	_check(backend.sign_ins == 1, "a second tap does not start another sign-in")
+	services._on_user_authenticated(true)
+	_check(backend.shown == 1, "the requested screen opens after the manual sign-in")
+	services._authenticated = false
+	services.show_achievements()
+	_check(backend.sign_ins == 2, "a tap after the startup check signs in immediately")
+	services._on_user_authenticated(false)
+	_check(
+		services._show_after_sign_in.is_empty() and backend.achievements_shown == 0,
+		"a failed manual sign-in drops the requested screen",
+	)
+	services.free()
+
+
 func _run() -> void:
 	OS.set_environment("DAIDAI_TEST", "1")
 	var i18n := DaiDaiI18n.new()
@@ -276,6 +302,7 @@ func _run() -> void:
 	i18n.set_locale(original_locale)
 	_check_leaderboard_retries()
 	_check_play_achievements()
+	_check_play_sign_in_serialization()
 	_check(
 		game.hud.restart_button.focus_mode == Control.FOCUS_NONE,
 		"restart button cannot retain keyboard focus",
