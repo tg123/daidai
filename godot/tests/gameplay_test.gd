@@ -755,9 +755,25 @@ func _test_mode_records_are_isolated(game: DaiDaiGame) -> void:
 	_check(int(saved.get_value("game", "hi_score", 0)) == 100, "switching mode keeps the normal record")
 	_check(int(saved.get_value("game", "hi_score_hard", 0)) == 200, "switching mode keeps the hard record")
 	_check(str(saved.get_value("game", "mode", "")) == DaiDaiGame.MODE_NORMAL, "switching mode saves the mode")
+	_check(
+		not saved.has_section_key("game", DaiDaiGame.LEADERBOARD_BEST_KEY),
+		"switching from daidai to normal does not save the leaderboard best",
+	)
 	game.cycle_mode()
 	game.set_process(false)
 	_check(game.hi_score == 200, "hard mode loads its own record")
+	game.set_paused(false)
+	game.set_paused(true)
+	game.score = 650
+	game.set_mode(DaiDaiGame.MODE_NORMAL)
+	game.set_process(false)
+	saved.load(settings_path)
+	_check(
+		int(saved.get_value("game", "hi_score_hard", 0)) == 650
+		and int(saved.get_value("game", "hi_score", 0)) == 100
+		and not saved.has_section_key("game", DaiDaiGame.LEADERBOARD_BEST_KEY),
+		"switching from hard to normal saves only the hard record",
+	)
 
 	game.settings_path = previous_path
 	DirAccess.remove_absolute(absolute_path)

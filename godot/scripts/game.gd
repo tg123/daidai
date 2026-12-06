@@ -1744,6 +1744,7 @@ func set_mode(value: String) -> void:
 	if not MODES.has(value):
 		return
 	_record_hi_score()
+	score = 0
 	mode = value
 	_save_setting("mode", mode)
 	reset_game(false)
