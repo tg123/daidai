@@ -16,3 +16,5 @@ The retired browser suite defined 40 test bodies (52 runs after expanding the 13
 The old game-specific DOM selectors and mutable `window.__test` bridge are not retained. `Web Preview + ?e2e=1` exposes a read-only state snapshot for exported-browser assertions; production exports expose nothing.
 
 `progression_test.gd` covers features added after the migration: date-seeded daily challenge rules, reproducible layouts, daily best/streak records, share text, achievements (unlocking, persistence, god-mode suspension), the achievements wall, and translations for every locale.
+
+`timed_test.gd` covers Time Attack: the countdown and its pause behavior, clock bean spawning/expiry/pickup, crash time penalties, the low-time warning, S/A/B/C ranks, the separate high score, its achievements, the T / LT menu shortcuts, exclusivity with the daily challenge and versus, and that classic runs are unchanged.
