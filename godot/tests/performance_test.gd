@@ -353,7 +353,7 @@ func _test_first_trigger_hitches(game: DaiDaiGame) -> void:
 		await _measure_first_draw(report, "dragonfly perch", perch_dragonfly)
 		_check(
 			dragonfly["state"] == "perch"
-			and (not dragonfly.has("halo") or (dragonfly["halo"] as Node3D).visible),
+			and (not dragonfly.has("halo") or _drawn_in_view(dragonfly["halo"] as Node3D)),
 			"dragonfly reaches its perch with its halo shown",
 		)
 	await _measure_first_draw(
@@ -370,7 +370,7 @@ func _test_first_trigger_hitches(game: DaiDaiGame) -> void:
 			creatures.advance(DaiDaiPondCreatures.FROG_AIM_TIME + 0.05)
 			creatures.advance(DaiDaiPondCreatures.FROG_TONGUE_OUT_TIME * 0.5)
 		await _measure_first_draw(report, "frog tongue", extend_tongue)
-		_check((frog["tongue"] as Node3D).visible, "frog tongue is drawn")
+		_check(_drawn_in_view(frog["tongue"] as Node3D), "frog tongue is drawn in view")
 		await _measure_first_draw(
 			report, "frog snatch", creatures.advance.bind(DaiDaiPondCreatures.FROG_TONGUE_OUT_TIME),
 		)
@@ -381,12 +381,17 @@ func _test_first_trigger_hitches(game: DaiDaiGame) -> void:
 	_check(bool(spawned["turtle"]), "turtle spawns")
 	var turtle := creatures.find_first(DaiDaiPondCreatures.Kind.TURTLE)
 	if not turtle.is_empty():
-		await _measure_first_draw(
-			report, "turtle crawl", creatures.advance.bind(DaiDaiPondCreatures.TURTLE_WARNING_TIME + 0.05),
-		)
+		# The crawl starts offscreen, so pose the body mid-field to draw it in this frame.
+		var reveal_turtle := func() -> void:
+			creatures.advance(DaiDaiPondCreatures.TURTLE_WARNING_TIME + 0.05)
+			var half := float(turtle["remaining"]) * 0.5
+			turtle["pos"] = (turtle["pos"] as Vector2) + (turtle["heading"] as Vector2) * half
+			turtle["remaining"] = half
+			creatures._place_turtle(turtle)
+		await _measure_first_draw(report, "turtle crawl", reveal_turtle)
 		_check(
-			turtle["state"] == "crawl" and (turtle["node"] as Node3D).visible,
-			"turtle body appears after its warning",
+			turtle["state"] == "crawl" and _drawn_in_view(turtle["node"] as Node3D),
+			"turtle body appears in view after its warning",
 		)
 	await _measure_first_draw(
 		report, "achievement unlock", func() -> void: game.achievements.record_event("frog_scare"),
@@ -413,6 +418,20 @@ func _measure_first_draw(report: Array[String], name: String, action: Callable) 
 	# Godot's pipeline counters (Forward+/Mobile) do not depend on them.
 	if RenderingServer.get_current_rendering_method() != "gl_compatibility":
 		_check(compiled == 0, "first %s compiles no pipelines while drawing (%d)" % [name, compiled])
+
+
+## True when node is shown and its origin projects well inside the camera's visible rect.
+func _drawn_in_view(node: Node3D) -> bool:
+	if not node.is_visible_in_tree():
+		return false
+	var camera := root.get_camera_3d()
+	var point := node.global_position
+	var view := root.get_visible_rect()
+	var inset := view.grow(-minf(view.size.x, view.size.y) * 0.05)
+	return (
+		camera.is_position_in_frustum(point)
+		and inset.has_point(camera.unproject_position(point))
+	)
 
 
 func _draw_pipelines() -> int:

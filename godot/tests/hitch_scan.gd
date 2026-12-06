@@ -178,19 +178,38 @@ func _force_transition(kind: int) -> bool:
 			creature["t"] = DaiDaiPondCreatures.DRAGONFLY_ARRIVE_TIME
 			creatures.advance(0.0)
 			creatures.advance(0.0)
-			return (creature["halo"] as Node3D).visible
+			return _drawn_in_view(creature["halo"] as Node3D)
 		DaiDaiPondCreatures.Kind.FROG:
 			creature["state"] = "tongue_out"
 			creature["t"] = DaiDaiPondCreatures.FROG_TONGUE_OUT_TIME * 0.5
 			creatures.advance(0.0)
-			return (creature["tongue"] as Node3D).visible
+			return _drawn_in_view(creature["tongue"] as Node3D)
 		DaiDaiPondCreatures.Kind.TURTLE:
 			if String(creature["state"]) != "warning":
 				return false
 			creature["t"] = DaiDaiPondCreatures.TURTLE_WARNING_TIME
 			creatures.advance(0.0)
-			return (creature["node"] as Node3D).visible
+			# The crawl starts offscreen, so pose the body mid-field to draw it this frame.
+			var half := float(creature["remaining"]) * 0.5
+			creature["pos"] = (creature["pos"] as Vector2) + (creature["heading"] as Vector2) * half
+			creature["remaining"] = half
+			creatures._place_turtle(creature)
+			return _drawn_in_view(creature["node"] as Node3D)
 	return false
+
+
+## True when node is shown and its origin projects well inside the camera's visible rect.
+func _drawn_in_view(node: Node3D) -> bool:
+	if not node.is_visible_in_tree():
+		return false
+	var camera := root.get_camera_3d()
+	var point := node.global_position
+	var view := root.get_visible_rect()
+	var inset := view.grow(-minf(view.size.x, view.size.y) * 0.05)
+	return (
+		camera.is_position_in_frustum(point)
+		and inset.has_point(camera.unproject_position(point))
+	)
 
 
 func _measure(action: Callable) -> Dictionary:
