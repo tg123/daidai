@@ -74,6 +74,12 @@ All headings use the same movement speed. Releasing direction input keeps the cu
 
 Debug builds also expose direct effect testing: `1`–`5` trigger the five color powers, `6` adds one growth unit, `7`/`8`/`9` fire a rainbow, red-blue duet, or red-purple three-plus-two sequence combo without recording a recipe discovery, and `Shift`+`1`/`2`/`3`/`4` summon a fish, dragonfly, frog, or turtle. Release exports disable these shortcuts.
 
+Burst particles and rain reuse prebuilt instanced renderers instead of creating meshes, materials, and GPU particle systems during play. Transparent idle instances submit their shaders during startup, before the first effect. Cosmetic bursts and ripples have fixed budgets; playable falling beans are never capped.
+
+GL Compatibility (web and mobile) compiles each new material, light, and canvas shader combination synchronously on first draw, which froze the first gold magic for up to ~0.8 s and the first mushroom, turtle, or rain for 40-550 ms. During startup the game draws one of each lazily compiled visual (gold projectile with its light and glow, mushroom, shed skin, every pond creature, turtle warning marker, rain filter) under the opaque pond floor for a few frames, then frees the nodes but keeps their materials so the compiled shaders stay cached. The achievement wall builds its rows once and only updates them on reopen.
+
+Native builds start at full quality and automatically simplify pond shaders, decoration, rain, shadows, and glow after sustained rendering below 45 FPS. Startup and suspension stalls are ignored, and quality stays reduced for the session rather than oscillating. To override effect quality, launch with `-- --quality=low` or `-- --quality=high`; forced high quality disables automatic reduction.
+
 ## Browser export
 
 The `Web` preset produces a single-threaded WebAssembly build that works on GitHub Pages and itch.io without cross-origin-isolation headers:
