@@ -319,6 +319,7 @@ func _test_first_trigger_hitches(game: DaiDaiGame) -> void:
 		"dragonfly": func() -> void: game.creatures.spawn_dragonfly(),
 		"frog": func() -> void: game.creatures.spawn_frog(),
 		"turtle": func() -> void: game.creatures.spawn_turtle(),
+		"achievement unlock": func() -> void: game.achievements.record_event("frog_scare"),
 	}
 	var report: Array[String] = []
 	var counts_pipelines := RenderingServer.get_current_rendering_method() != "gl_compatibility"
