@@ -36,6 +36,8 @@ func _run() -> void:
 	_test_lethal_contact(game)
 	_test_wave_swallows_and_spits_row(game)
 	_test_next_wave_recalls_row(game)
+	_test_swims_between_waves(game)
+	_test_swim_waits_for_worm(game)
 	_test_row_aims_the_laser(game)
 	_test_defeat_drops_gold(game)
 	_test_timeout_leaves_without_penalty(game)
@@ -92,6 +94,14 @@ func _spot(game: DaiDaiGame) -> Vector2i:
 func _advance(catfish: DaiDaiCatfishBoss, seconds: float) -> void:
 	var elapsed := 0.0
 	while elapsed < seconds - 0.0001:
+		catfish.advance(STEP)
+		elapsed += STEP
+
+
+## Steps until the catfish reaches `wanted` (or `limit` seconds pass).
+func _advance_until(catfish: DaiDaiCatfishBoss, wanted: String, limit: float) -> void:
+	var elapsed := 0.0
+	while catfish.state != wanted and elapsed < limit:
 		catfish.advance(STEP)
 		elapsed += STEP
 
@@ -271,7 +281,7 @@ func _test_next_wave_recalls_row(game: DaiDaiGame) -> void:
 	_land(game, _spot(game))
 	var first_row := catfish.spat.duplicate()
 	var beans_after_first := game.bean_spawner.beans.size()
-	_advance(catfish, float(catfish.params()["wave_every"]) + STEP)
+	_advance_until(catfish, "rear", float(catfish.params()["wave_every"]) + 10.0)
 	_check(catfish.state == "rear", "the catfish rears up to telegraph its next wave")
 	_check(catfish.waves == 1, "the rear-up comes before the wave")
 	_advance(catfish, DaiDaiCatfishBoss.REAR_TIME + STEP)
@@ -282,6 +292,90 @@ func _test_next_wave_recalls_row(game: DaiDaiGame) -> void:
 		game.bean_spawner.beans.size() == beans_after_first,
 		"repeated waves never flood the pond with beans",
 	)
+
+
+func _test_swims_between_waves(game: DaiDaiGame) -> void:
+	var catfish := _fresh(game)
+	_land(game, _spot(game))
+	var start := catfish.pos
+	var wave_every := float(catfish.params()["wave_every"])
+	_advance(catfish, wave_every * DaiDaiCatfishBoss.SWIM_AT + STEP)
+	_check(catfish.state == "swim", "the catfish swims off between waves")
+	var target := Vector2(catfish.swim_target)
+	var travel := target.distance_to(start)
+	_check(
+		travel >= DaiDaiCatfishBoss.SWIM_MIN - 0.75 and travel <= DaiDaiCatfishBoss.SWIM_MAX + 0.75,
+		"the catfish swims a few cells to a new spot",
+	)
+	_check(not catfish.lane_directions(catfish.swim_target).is_empty(), "the new spot has room for a row")
+	_check(
+		catfish._path_worm_distance(start, target) >= DaiDaiCatfishBoss.SWIM_PATH_CLEAR,
+		"the swim path keeps clear of the worm",
+	)
+	_advance(catfish, 0.5)
+	var mid := catfish.pos
+	_check(mid.distance_to(start) > 0.5 and mid.distance_to(target) < travel, "the catfish moves toward its new spot")
+	_check(catfish.is_solid(), "a swimming catfish is still lethal")
+	_check(
+		catfish.blocks_movement(mid + Vector2(-2, 0), mid + Vector2(-1, 0)),
+		"bumping into a swimming catfish is judged where it is now",
+	)
+	_check(catfish.take_laser_hit(mid), "a swimming catfish can be hit by the laser")
+	_advance_until(catfish, "rear", 10.0)
+	_check(
+		catfish.pos == target and Vector2(catfish.cell) == target,
+		"the catfish settles on its new spot before rearing up",
+	)
+	_advance(catfish, DaiDaiCatfishBoss.REAR_TIME + STEP)
+	var expected := Vector2(catfish.cell + catfish.lane * DaiDaiCatfishBoss.LINE_START)
+	_check(
+		catfish.waves == 2 and Vector2(catfish.spat[0]["x"], catfish.spat[0]["y"]) == expected,
+		"the next row points at the catfish's new spot",
+	)
+	# Beaten mid-swim, it drops the gold where it is.
+	_advance_until(catfish, "swim", wave_every)
+	_advance(catfish, 0.5)
+	var at := catfish.pos
+	while not game.bean_spawner.beans.is_empty():
+		game.bean_spawner.remove_at(0)
+	game.gold_beans.clear()
+	# Leave the defeat achievements for _test_defeat_drops_gold.
+	game.achievements.suspended = true
+	catfish.take_laser_hit(at)
+	catfish.take_laser_hit(at)
+	game.achievements.suspended = false
+	_check(catfish.state == "defeated", "a swimming catfish can be driven off")
+	_check(
+		Vector2(catfish.cell).distance_to(at) <= 0.75 and not game.gold_beans.is_empty(),
+		"a catfish beaten mid-swim drops its gold where it is",
+	)
+
+
+func _test_swim_waits_for_worm(game: DaiDaiGame) -> void:
+	var catfish := _fresh(game)
+	_land(game, _spot(game))
+	_advance(catfish, float(catfish.params()["wave_every"]) * DaiDaiCatfishBoss.SWIM_AT + STEP)
+	_check(catfish.state == "swim", "the catfish starts to swim")
+	var heading := (Vector2(catfish.swim_target) - catfish.pos).normalized()
+	# Park the worm across the catfish's path, just ahead of it.
+	var block := catfish.pos + heading * 3.6
+	var side := Vector2(-heading.y, heading.x)
+	var cells: Array[Vector2] = []
+	for i in range(DaiDaiRules.START_LENGTH):
+		cells.append((block + side * (i - 2)).round())
+	_set_worm(game, cells, Vector2(side.round()) if side.round() != Vector2.ZERO else Vector2.RIGHT)
+	_advance(catfish, 2.0)
+	_check(catfish.swim_waiting, "the catfish stops when the worm is in its way")
+	_check(
+		catfish._worm_distance(catfish.pos) >= DaiDaiCatfishBoss.SWIM_WAIT_RADIUS - 0.01,
+		"a swimming catfish never swims into the worm",
+	)
+	var waiting_at := catfish.pos
+	_advance(catfish, 1.0)
+	_check(catfish.pos == waiting_at, "the waiting catfish holds its place")
+	_set_worm(game, _row(Vector2(1, 1), Vector2.RIGHT), Vector2.RIGHT)
+	_advance_until(catfish, "rear", 10.0)
+	_check(catfish.state == "rear", "the catfish carries on once the worm moves away")
 
 
 func _test_row_aims_the_laser(game: DaiDaiGame) -> void:

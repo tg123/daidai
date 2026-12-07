@@ -5,6 +5,8 @@ class_name DaiDaiCatfishBoss
 ## It runs on the game clock (frozen while paused) and only in single-player.
 ##   - A growing shadow telegraphs the landing spot; it never lands on the worm
 ##     and hovers until the worm has room to steer clear.
+##   - Between waves it swims to a new spot nearby, stopping whenever the
+##     worm is in its way, then rears up for the next wave.
 ##   - Each wave swallows the beans around it and spits a row of orange beans
 ##     straight out of its mouth, so eating the row toward it aims the laser.
 ##   - HP orange-laser hits drive it off and it drops a pile of gold beans.
@@ -47,6 +49,15 @@ const LINE_LENGTH := 5
 const LANE_RADIUS := 0.9
 const GOLD_RADIUS := 3.5
 const RETRY_DELAY := 4.0
+## Midway between waves it swims SWIM_MIN..SWIM_MAX cells to a new spot.
+const SWIM_AT := 0.45
+const SWIM_SPEED := 2.2
+const SWIM_MIN := 4.0
+const SWIM_MAX := 8.0
+const SWIM_ATTEMPTS := 16
+## Its swim path keeps this far from the worm; it stops when the worm comes close.
+const SWIM_PATH_CLEAR := 3.0
+const SWIM_WAIT_RADIUS := 2.2
 const SCHEDULE_JITTER := 12.0
 const LANES: Array[Vector2i] = [Vector2i.RIGHT, Vector2i.LEFT, Vector2i.DOWN, Vector2i.UP]
 ## Seconds of active play; "stay" is how long it waits to be driven off.
@@ -63,9 +74,15 @@ var cols := 40
 var rows := 30
 var clock := 0.0
 var next_spawn := 0.0
-## "" while absent, then shadow → surface → up ⇄ rear → defeated | leave.
+## "" while absent, then shadow → surface → up → swim → rear → up … → defeated | leave.
 var state := ""
+## Where the catfish settles (wave and spat row origin); pos is where it is now.
 var cell := Vector2i.ZERO
+var pos := Vector2.ZERO
+var swim_target := Vector2i.ZERO
+var swim_tried := false
+var swim_waiting := false
+var wake := 0.0
 var lane := Vector2i.RIGHT
 var hits := 0
 var t := 0.0
@@ -144,32 +161,32 @@ func is_active() -> bool:
 
 ## Lethal and laser-hittable only once it has settled on the pond bed.
 func is_solid() -> bool:
-	return state == "up" or state == "rear"
+	return state in ["up", "swim", "rear"]
 
 
 ## True when a worm head moving from -> to runs into the catfish.
 func blocks_movement(from: Vector2, to: Vector2) -> bool:
 	if not is_solid():
 		return false
-	return DaiDaiRules.movement_hits(from, to, Vector2(cell), HIT_RADIUS, cols, rows)
+	return DaiDaiRules.movement_hits(from, to, pos, HIT_RADIUS, cols, rows)
 
 
 ## The catfish's wave zone stays clear of new beans while it is around.
 func reserves_cell(at: Vector2) -> bool:
-	if state not in ["shadow", "surface", "up", "rear"]:
+	if state not in ["shadow", "surface", "up", "swim", "rear"]:
 		return false
-	return DaiDaiRules.wrapped_delta(Vector2(cell), at, cols, rows).length() <= float(params()["radius"])
+	return DaiDaiRules.wrapped_delta(pos, at, cols, rows).length() <= float(params()["radius"])
 
 
 ## Called for each laser step; returns true when the laser struck the catfish.
 func take_laser_hit(point: Vector2) -> bool:
-	if not is_solid() or point.distance_to(Vector2(cell)) > LASER_RADIUS:
+	if not is_solid() or point.distance_to(pos) > LASER_RADIUS:
 		return false
 	hits += 1
 	hurt = HURT_TIME
 	if effects != null:
-		effects.spawn_particles(Vector3(cell.x, 0.8, cell.y), Color(1.0, 0.6, 0.15), 14)
-		effects.spawn_ripple(Vector3(cell.x, 0.0, cell.y), 3.0, 0.7, 1.0)
+		effects.spawn_particles(Vector3(pos.x, 0.8, pos.y), Color(1.0, 0.6, 0.15), 14)
+		effects.spawn_ripple(Vector3(pos.x, 0.0, pos.y), 3.0, 0.7, 1.0)
 	_refresh_pips()
 	hit_taken.emit(hits, HP)
 	if hits >= HP:
@@ -203,12 +220,24 @@ func advance(delta: float) -> void:
 		"up":
 			stay += delta
 			wave_timer += delta
+			var wave_every := float(params()["wave_every"])
 			if stay >= float(params()["stay"]):
 				_leave()
-			elif wave_timer >= float(params()["wave_every"]):
-				wave_timer = 0.0
-				_choose_lane()
-				_set_state("rear")
+			elif not swim_tried and wave_timer >= wave_every * SWIM_AT:
+				swim_tried = true
+				swim_target = _pick_swim_target()
+				if swim_target.x >= 0:
+					_set_state("swim")
+			elif wave_timer >= wave_every:
+				_start_rear()
+		"swim":
+			stay += delta
+			if stay >= float(params()["stay"]):
+				_leave()
+			elif _swim(delta):
+				cell = swim_target
+				pos = Vector2(cell)
+				_start_rear()
 		"rear":
 			stay += delta
 			if t >= REAR_TIME:
@@ -238,6 +267,9 @@ func spawn(at: Vector2i = Vector2i(-1, -1)) -> bool:
 	if at.x < 0:
 		return false
 	cell = at
+	pos = Vector2(at)
+	swim_tried = false
+	swim_waiting = false
 	hits = 0
 	stay = 0.0
 	wave_timer = 0.0
@@ -264,6 +296,56 @@ func _set_state(value: String) -> void:
 	t = 0.0
 
 
+func _start_rear() -> void:
+	wave_timer = 0.0
+	swim_tried = false
+	_choose_lane()
+	_set_state("rear")
+
+
+## Moves toward swim_target; returns true on arrival. It holds still while the
+## worm is close to its next step or the head is about to cross it.
+func _swim(delta: float) -> bool:
+	var to_target := Vector2(swim_target) - pos
+	var distance := to_target.length()
+	if distance <= 0.001:
+		return true
+	var step := to_target / distance * minf(distance, SWIM_SPEED * delta)
+	swim_waiting = (
+		_worm_distance(pos + step) < SWIM_WAIT_RADIUS
+		or _in_head_path(pos + step, HIT_RADIUS + 0.3)
+	)
+	if swim_waiting:
+		return false
+	pos += step
+	if effects != null and not reduced_quality:
+		wake -= delta
+		if wake <= 0.0:
+			wake = 0.35
+			effects.spawn_ripple(Vector3(pos.x, 0.0, pos.y), 2.2, 0.7, 0.7)
+	return pos.distance_to(Vector2(swim_target)) <= 0.001
+
+
+func _pick_swim_target() -> Vector2i:
+	for _attempt in range(SWIM_ATTEMPTS):
+		var angle := rng.randf_range(0.0, TAU)
+		var reach := rng.randf_range(SWIM_MIN, SWIM_MAX)
+		var at := Vector2i((pos + Vector2(cos(angle), sin(angle)) * reach).round())
+		if (
+			at.x < SPOT_MARGIN or at.y < SPOT_MARGIN
+			or at.x > cols - 1 - SPOT_MARGIN or at.y > rows - 1 - SPOT_MARGIN
+		):
+			continue
+		if lane_directions(at).is_empty():
+			continue
+		if creatures != null and creatures._turtle_near(Vector2(at), 4.0):
+			continue
+		if _path_worm_distance(pos, Vector2(at)) < SWIM_PATH_CLEAR:
+			continue
+		return at
+	return Vector2i(-1, -1)
+
+
 func _land() -> void:
 	_set_state("up")
 	_raise_wave()
@@ -272,14 +354,16 @@ func _land() -> void:
 
 
 func _defeat() -> void:
+	# A catfish beaten mid-swim drops its gold where it is.
+	cell = Vector2i(pos.round())
 	_set_state("defeated")
 	wave_flash = -1.0
 	_play("catfish_defeat")
 	_announce("fx.catfishDefeated")
 	if effects != null:
 		var count := 10 if reduced_quality else 24
-		effects.spawn_particles(Vector3(cell.x, 0.8, cell.y), Color.GOLD, count)
-		effects.spawn_ripple(Vector3(cell.x, 0.0, cell.y), 6.0, 1.2, 1.2)
+		effects.spawn_particles(Vector3(pos.x, 0.8, pos.y), Color.GOLD, count)
+		effects.spawn_ripple(Vector3(pos.x, 0.0, pos.y), 6.0, 1.2, 1.2)
 	defeated.emit(Vector2(cell), _gold_cells())
 
 
@@ -290,7 +374,7 @@ func _leave() -> void:
 
 
 func _finish() -> void:
-	var at := Vector2(cell)
+	var at := pos
 	_clear()
 	next_spawn = clock + _scheduled_delay("repeat")
 	departed.emit(at)
@@ -449,6 +533,26 @@ func _worm_distance(at: Vector2) -> float:
 	return best
 
 
+## Closest any worm segment comes to the straight path from -> to.
+func _path_worm_distance(from: Vector2, to: Vector2) -> float:
+	if snake == null:
+		return INF
+	var best := INF
+	for segment in snake.cells:
+		var offset := DaiDaiRules.wrapped_delta(from, segment, cols, rows)
+		var closest := Geometry2D.get_closest_point_to_segment(offset, Vector2.ZERO, to - from)
+		best = minf(best, closest.distance_to(offset))
+	return best
+
+
+func _in_head_path(at: Vector2, radius: float) -> bool:
+	if snake == null or snake.cells.is_empty():
+		return false
+	var head := snake.cells[0]
+	var next := DaiDaiRules.wrap_position(head + snake.next_direction.normalized(), cols, rows)
+	return DaiDaiRules.movement_hits(head, next, at, radius, cols, rows)
+
+
 func _head_distance(at: Vector2) -> float:
 	if snake == null or snake.cells.is_empty():
 		return INF
@@ -480,8 +584,12 @@ func _animate() -> void:
 	var ring_material := visuals["ring_material"] as StandardMaterial3D
 	var radius := float(params()["radius"])
 	var time := clock
-	var target_yaw := atan2(float(lane.x), float(lane.y))
-	body.rotation.y = lerp_angle(body.rotation.y, target_yaw, 0.12)
+	# It faces where it swims, then turns to spit its row down the lane.
+	var facing := Vector2(lane)
+	if state == "swim":
+		facing = Vector2(swim_target) - pos
+	if facing.length_squared() > 0.0001:
+		body.rotation.y = lerp_angle(body.rotation.y, atan2(facing.x, facing.y), 0.12)
 	var lift := 0.0
 	var tilt := 0.0
 	var fade := 1.0
@@ -507,7 +615,12 @@ func _animate() -> void:
 			var progress := clampf(t / LEAVE_TIME, 0.0, 1.0)
 			lift = progress * progress * SURFACE_FROM_Y
 			fade = 1.0 - progress
-	var settled := state == "up" or state == "rear"
+		"swim":
+			if not swim_waiting:
+				body.rotation.z = sin(time * 6.0) * 0.08
+	if state != "swim" and state != "defeated":
+		body.rotation.z = lerpf(body.rotation.z, 0.0, 0.2)
+	var settled := is_solid()
 	shadow.visible = state == "shadow" or state == "surface"
 	marker.visible = state == "shadow" or state == "surface"
 	if marker.visible:
@@ -523,7 +636,10 @@ func _animate() -> void:
 	body.position.y = lift
 	body.rotation.x = tilt
 	var tail := visuals["tail"] as Node3D
-	tail.rotation.y = sin(time * (9.0 if state == "rear" else 3.0)) * 0.45
+	var beat := 3.0
+	if state == "rear" or (state == "swim" and not swim_waiting):
+		beat = 9.0
+	tail.rotation.y = sin(time * beat) * 0.45
 	var whiskers := visuals["whiskers"] as Array
 	for i in range(whiskers.size()):
 		var whisker := whiskers[i] as Node3D
@@ -543,7 +659,7 @@ func _animate() -> void:
 	if settled and float(params()["stay"]) - stay <= WARN_BEFORE_LEAVE:
 		pips.visible = sin(time * 12.0) > -0.3
 	pips.position.y = 2.5 + lift + sin(time * 3.0) * 0.06
-	root.position = Vector3(cell.x, 0.0, cell.y)
+	root.position = Vector3(pos.x, 0.0, pos.y)
 
 
 func _refresh_pips() -> void:
