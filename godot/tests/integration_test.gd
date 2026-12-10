@@ -124,6 +124,68 @@ func _check_play_sign_in_serialization() -> void:
 	services.free()
 
 
+func _key(keycode: Key) -> InputEventKey:
+	var event := InputEventKey.new()
+	event.keycode = keycode
+	event.pressed = true
+	return event
+
+
+func _left_trigger(value: float) -> InputEventJoypadMotion:
+	var event := InputEventJoypadMotion.new()
+	event.axis = JOY_AXIS_TRIGGER_LEFT
+	event.axis_value = value
+	return event
+
+
+func _check_play_games_shortcuts(game: DaiDaiGame) -> void:
+	var backend := FakePlayGames.new()
+	var services := game.online_services
+	services._play_games = backend
+	services._leaderboard_id = "test"
+	services._achievement_ids = {"first_bean": "play_first_bean"}
+	services._authenticated = true
+	var was_paused := game.paused
+	game.set_paused(true)
+	game._refresh_ui()
+	var meta := game.meta_ui
+	_check(game.hud.leaderboard_button.visible, "leaderboard button shows with a backend")
+	_check(
+		game.hud.leaderboard_button.tooltip_text.ends_with("(L)"),
+		"leaderboard tooltip shows its keyboard shortcut",
+	)
+	meta._unhandled_input(_key(KEY_L))
+	_check(backend.shown == 1, "L opens the leaderboard from the menu")
+	meta._unhandled_input(_left_trigger(1.0))
+	meta._unhandled_input(_left_trigger(1.0))
+	_check(backend.shown == 2, "a held LT opens the leaderboard once")
+	meta._unhandled_input(_left_trigger(0.0))
+	meta.open_wall()
+	_check(meta.wall_play_games.visible, "Play Games achievements button shows with a backend")
+	meta._unhandled_input(_key(KEY_L))
+	meta._unhandled_input(_left_trigger(1.0))
+	_check(
+		backend.achievements_shown == 2 and backend.shown == 2 and meta.is_wall_open(),
+		"L and LT open Play Games achievements from the wall",
+	)
+	meta._unhandled_input(_left_trigger(0.0))
+	meta.close_wall()
+	game.set_paused(false)
+	game._refresh_ui()
+	meta._unhandled_input(_key(KEY_L))
+	meta._unhandled_input(_left_trigger(1.0))
+	meta._unhandled_input(_left_trigger(0.0))
+	_check(backend.shown == 2, "leaderboard shortcuts are ignored during play")
+	services._play_games = null
+	services._leaderboard_id = ""
+	services._achievement_ids = {}
+	services._authenticated = false
+	game.set_paused(was_paused)
+	game._refresh_ui()
+	meta._unhandled_input(_key(KEY_L))
+	_check(backend.shown == 2, "leaderboard shortcut is inert without a backend")
+
+
 func _run() -> void:
 	OS.set_environment("DAIDAI_TEST", "1")
 	var i18n := DaiDaiI18n.new()
@@ -303,6 +365,7 @@ func _run() -> void:
 	_check_leaderboard_retries()
 	_check_play_achievements()
 	_check_play_sign_in_serialization()
+	_check_play_games_shortcuts(game)
 	_check(
 		game.hud.restart_button.focus_mode == Control.FOCUS_NONE,
 		"restart button cannot retain keyboard focus",

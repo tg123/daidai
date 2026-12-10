@@ -223,6 +223,7 @@ func update_state(state: Dictionary) -> void:
 	_set_utility_button(players_button, null, "SELECT")
 	players_button.text = "2P" if is_versus else "1P"
 	_set_utility_button(recipes_button, ICON_RECIPES, "RB")
+	_set_utility_button(leaderboard_button, ICON_LEADERBOARD, "LT")
 	if not language_button.visible:
 		_close_language_menu()
 	if not recipes_button.visible:
@@ -770,7 +771,10 @@ func _refresh_static_text() -> void:
 	)
 	mute_button.tooltip_text = translate("btn.sound")
 	language_button.tooltip_text = translate("btn.language")
-	leaderboard_button.tooltip_text = translate("btn.leaderboard")
+	leaderboard_button.tooltip_text = "%s (%s)" % [
+		translate("btn.leaderboard"),
+		_gamepad_glyph("LT") if _has_gamepad() else "L",
+	]
 	recipes_button.tooltip_text = "%s (%s)" % [
 		translate("btn.recipes"),
 		_gamepad_glyph("RB") if _has_gamepad() else "R",
@@ -1339,6 +1343,7 @@ func _gamepad_glyph(button: String) -> String:
 	)
 	if is_playstation:
 		return {
-			"A": "✕", "B": "◯", "X": "☐", "Y": "△", "LB": "L1", "RB": "R1", "SELECT": "❐",
+			"A": "✕", "B": "◯", "X": "☐", "Y": "△", "LB": "L1", "RB": "R1", "LT": "L2",
+			"SELECT": "❐",
 		}.get(button, button)
 	return {"A": "Ⓐ", "B": "Ⓑ", "X": "Ⓧ", "Y": "Ⓨ", "SELECT": "❐"}.get(button, button)
