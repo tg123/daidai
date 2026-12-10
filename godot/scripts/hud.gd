@@ -22,6 +22,7 @@ const ICON_VOLUME := preload("res://assets/icons/volume.svg")
 const ICON_MUTED := preload("res://assets/icons/muted.svg")
 const ICON_LANGUAGE := preload("res://assets/icons/language.svg")
 const ICON_GITHUB := preload("res://assets/icons/github.svg")
+const ICON_LEADERBOARD := preload("res://assets/icons/leaderboard.svg")
 const ICON_RECIPES := preload("res://assets/icons/recipes.svg")
 const RESTART_SIZE := Vector2(220.0, 58.0)
 const MODE_SIZE := Vector2(300.0, 44.0)
@@ -62,6 +63,7 @@ var input_buttons: Array[Button] = []
 var pause_button: Button
 var mute_button: Button
 var language_button: Button
+var leaderboard_button: Button
 var players_button: Button
 var recipes_button: Button
 var github_button: Button
@@ -103,6 +105,7 @@ func bind_game(value: Node) -> void:
 	pause_button.pressed.connect(func() -> void: game.call("toggle_pause"))
 	mute_button.pressed.connect(func() -> void: game.call("toggle_mute"))
 	language_button.pressed.connect(func() -> void: game.call("cycle_language"))
+	leaderboard_button.pressed.connect(func() -> void: game.call("show_leaderboard"))
 	players_button.pressed.connect(func() -> void: game.call("toggle_versus"))
 	recipes_button.pressed.connect(func() -> void: game.call("toggle_recipe_book"))
 	github_button.pressed.connect(
@@ -196,6 +199,9 @@ func update_state(state: Dictionary) -> void:
 	pause_button.visible = visibility["pause"]
 	mute_button.visible = visibility["mute"]
 	language_button.visible = visibility["language"]
+	leaderboard_button.visible = (
+		bool(state.get("leaderboard", false)) and not is_versus and visibility["mute"]
+	)
 	players_button.visible = visibility["players"]
 	recipes_button.visible = visibility["recipes"]
 	utility_container.visible = (
@@ -204,6 +210,7 @@ func update_state(state: Dictionary) -> void:
 		or language_button.visible
 		or players_button.visible
 		or recipes_button.visible
+		or leaderboard_button.visible
 	)
 	# The centre overlay checks which utility buttons it must clear.
 	_layout_center_overlay()
@@ -216,6 +223,7 @@ func update_state(state: Dictionary) -> void:
 	_set_utility_button(players_button, null, "SELECT")
 	players_button.text = "2P" if is_versus else "1P"
 	_set_utility_button(recipes_button, ICON_RECIPES, "RB")
+	_set_utility_button(leaderboard_button, ICON_LEADERBOARD, "LT")
 	if not language_button.visible:
 		_close_language_menu()
 	if not recipes_button.visible:
@@ -678,6 +686,9 @@ func _build_hud() -> void:
 	pause_button = _utility_button(ICON_PAUSE)
 	mute_button = _utility_button(ICON_VOLUME)
 	language_button = _utility_button(ICON_LANGUAGE)
+	leaderboard_button = _utility_button(ICON_LEADERBOARD)
+	leaderboard_button.name = "Leaderboard"
+	leaderboard_button.visible = false
 	recipes_button = _utility_button(ICON_RECIPES)
 	recipes_button.name = "RecipeBookButton"
 	players_button = _utility_button(null)
@@ -685,7 +696,10 @@ func _build_hud() -> void:
 	players_button.add_theme_font_size_override("font_size", 16)
 	players_button.text = "1P"
 	players_button.visible = false
-	for button in [pause_button, mute_button, language_button, recipes_button, players_button]:
+	for button in [
+		pause_button, mute_button, language_button, recipes_button, players_button,
+		leaderboard_button,
+	]:
 		utility_container.add_child(button)
 
 	language_menu = PanelContainer.new()
@@ -757,6 +771,10 @@ func _refresh_static_text() -> void:
 	)
 	mute_button.tooltip_text = translate("btn.sound")
 	language_button.tooltip_text = translate("btn.language")
+	leaderboard_button.tooltip_text = "%s (%s)" % [
+		translate("btn.leaderboard"),
+		_gamepad_glyph("LT") if _has_gamepad() else "L",
+	]
 	recipes_button.tooltip_text = "%s (%s)" % [
 		translate("btn.recipes"),
 		_gamepad_glyph("RB") if _has_gamepad() else "R",
@@ -1297,6 +1315,7 @@ func _release_control_focus() -> void:
 		focus_owner == pause_button
 		or focus_owner == mute_button
 		or focus_owner == language_button
+		or focus_owner == leaderboard_button
 		or focus_owner == players_button
 		or focus_owner == recipes_button
 		or focus_owner == restart_button
@@ -1324,6 +1343,7 @@ func _gamepad_glyph(button: String) -> String:
 	)
 	if is_playstation:
 		return {
-			"A": "✕", "B": "◯", "X": "☐", "Y": "△", "LB": "L1", "RB": "R1", "SELECT": "❐",
+			"A": "✕", "B": "◯", "X": "☐", "Y": "△", "LB": "L1", "RB": "R1", "LT": "L2",
+			"SELECT": "❐",
 		}.get(button, button)
 	return {"A": "Ⓐ", "B": "Ⓑ", "X": "Ⓧ", "Y": "Ⓨ", "SELECT": "❐"}.get(button, button)

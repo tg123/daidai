@@ -115,6 +115,37 @@ The Android version code is derived from the release tag as `major * 1000000 + m
 
 To re-upload an existing release's AAB or push it to another track, run the **Google Play Upload** workflow manually.
 
+## Leaderboard and achievements
+
+`scripts/online_services.gd` (`DaiDaiOnlineServices`) is a platform-agnostic facade for online leaderboards and achievements.
+
+- **Leaderboard:** the game submits each normal-mode solo run's score (not Daidai/Hard mode, versus, daily, or god-mode runs) and, at startup, the saved best of those eligible runs (kept separately from the local hi-score, which can include god-mode runs). The HUD shows a trophy button while paused or after game over; `L` or LT also opens it.
+- **Achievements:** every local unlock from `DaiDaiAchievements` (which already applies the mode and god-mode rules) is mirrored, and achievements unlocked earlier are sent again once per launch so existing players are backfilled. The achievements wall shows a Play Games trophy button in its header; `L` or LT also opens it while the wall is open.
+
+| Platform | Backend |
+| --- | --- |
+| Android AAB (Gradle build) | Google Play Games Services |
+| Android APK (non-Gradle), Windows, macOS, Web, Xbox | None yet: local hi-score and local achievements only, Play Games buttons hidden |
+
+To enable Google Play Games:
+
+1. In Play Console, set up Play Games Services for `io.github.tg123.daidai` and link the Android OAuth client for the upload and app-signing certificates.
+2. Create a leaderboard (integer score, larger is better) and one achievement per entry in `DaiDaiAchievements.DEFINITIONS` (mark `secret_meteor` hidden). Published achievements cannot be deleted, so test with Play Games testers first.
+3. Set the IDs in `project.godot`; none are secret. Each feature is enabled only when its IDs are set, and unmapped achievements are skipped:
+   ```ini
+   [daidai]
+   play_games/app_id="123456789012"
+   play_games/leaderboard_id="CgkI..."
+   play_games/achievements={
+   "first_bean": "CgkI...",
+   "score_500": "CgkI..."
+   }
+   ```
+4. Update `PRIVACY.md` and `public/privacy.html` (all locales): the policy currently states the game transmits nothing and uses no third-party SDKs.
+5. Release as usual. `addons/daidai_play_games` packages the plugin only for Gradle exports with a non-empty `app_id`, because the Play Games SDK needs its `APP_ID` manifest entry.
+
+The bundled AARs are from [godot-play-game-services](https://github.com/godot-sdk-integrations/godot-play-game-services) v3.4.0 (MIT, see `addons/daidai_play_games/LICENSE`). Players are signed in automatically if Play Games already knows them; otherwise, the first Play Games button tap prompts sign-in. Scores and unlocks earned while signed out are kept in memory (best score only) and sent after sign-in. Failed requests are retried on the next sign-in, new score or unlock, or Play Games button tap.
+
 ## Microsoft Store (Windows)
 
 When the `MSSTORE_PUBLISHER` repository variable (or secret) is set, publishing a release also packages the x64 and ARM64 executables into `DaiDai-windows.msixbundle` (identity `62505tgic.daidaiworm`) and attaches it to the release. Copy the value from Partner Center > Product identity > `Package/Identity/Publisher`; `scripts/package_msix.ps1` rejects any value that does not match the listing's package family name.

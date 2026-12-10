@@ -21,6 +21,7 @@ var wall: Control
 var wall_panel: PanelContainer
 var wall_title: Label
 var wall_close: Button
+var wall_play_games: Button
 var wall_scroll: ScrollContainer
 var wall_list: VBoxContainer
 var share_text := ""
@@ -30,11 +31,12 @@ var _state := {"paused": true, "game_over": false, "has_started": false, "daily_
 var _locale := ""
 var _gamepad := false
 var _touch := false
-var _trigger_held := false
+var _triggers_held: Dictionary = {}
 var _copy_generation := 0
 
 signal daily_pressed
 signal wall_toggled(open: bool)
+signal play_achievements_pressed
 
 
 func setup(owner_hud: DaiDaiHUD, tracker: DaiDaiAchievements) -> void:
@@ -67,6 +69,7 @@ func update_state(state: Dictionary) -> void:
 	copy_button.visible = sharing
 	share_label.visible = sharing and not is_wall_open()
 	daily_banner.visible = not daily_banner.text.is_empty()
+	wall_play_games.visible = bool(state.get("play_achievements", false))
 	_layout()
 
 
@@ -131,12 +134,15 @@ func copy_share_text() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_wall_open():
-		# Menu buttons skip focus (arrows/WASD steer), so Q/E/C and L3/R3/RT drive them.
+		# Menu buttons skip focus (arrows/WASD steer), so Q/E/C/L and L3/R3/RT/LT drive them.
 		if _handle_menu_shortcut(event):
 			get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed:
-		match (event as InputEventKey).keycode:
+		var keycode := (event as InputEventKey).keycode
+		if keycode == KEY_L and not event.echo:
+			_press(wall_play_games)
+		match keycode:
 			KEY_ESCAPE, KEY_ENTER, KEY_SPACE, KEY_BACKSPACE, KEY_E:
 				close_wall()
 			KEY_UP, KEY_W:
@@ -151,10 +157,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				wall_scroll.scroll_vertical -= 60
 			JOY_BUTTON_DPAD_DOWN:
 				wall_scroll.scroll_vertical += 60
+	elif event is InputEventJoypadMotion:
+		if _trigger_fired(event as InputEventJoypadMotion, JOY_AXIS_TRIGGER_LEFT):
+			_press(wall_play_games)
 	elif not (
 		event is InputEventScreenTouch
 		or event is InputEventScreenDrag
-		or event is InputEventJoypadMotion
 	):
 		return
 	get_viewport().set_input_as_handled()
@@ -247,6 +255,16 @@ func _build() -> void:
 	wall_title.add_theme_font_size_override("font_size", 22)
 	wall_title.add_theme_color_override("font_color", Color8(255, 221, 87))
 	header.add_child(wall_title)
+	wall_play_games = Button.new()
+	wall_play_games.name = "PlayGamesAchievements"
+	wall_play_games.icon = DaiDaiHUD.ICON_LEADERBOARD
+	wall_play_games.expand_icon = true
+	wall_play_games.flat = true
+	wall_play_games.focus_mode = Control.FOCUS_NONE
+	wall_play_games.custom_minimum_size = Vector2(40.0, 36.0)
+	wall_play_games.visible = false
+	wall_play_games.pressed.connect(func() -> void: play_achievements_pressed.emit())
+	header.add_child(wall_play_games)
 	wall_close = Button.new()
 	wall_close.name = "CloseWall"
 	wall_close.text = "✕"
@@ -273,6 +291,10 @@ func _refresh_text() -> void:
 		"menu.classic" if bool(_state.get("daily_active", false)) else "menu.daily"
 	)
 	achievements_button.text = _glyph("R3", "E") + hud.translate("menu.achievements")
+	wall_play_games.tooltip_text = "%s (%s)" % [
+		hud.translate("menu.playAchievements"), "LT" if _gamepad else "L",
+	]
+	wall_play_games.text = _glyph("LT", "L").strip_edges()
 	copy_button.text = _copy_text("menu.copy")
 	if is_wall_open():
 		_rebuild_wall()
@@ -293,14 +315,21 @@ func _copy_text(key: String) -> String:
 func _handle_menu_shortcut(event: InputEvent) -> bool:
 	if event is InputEventJoypadMotion:
 		var motion := event as InputEventJoypadMotion
-		if motion.axis != JOY_AXIS_TRIGGER_RIGHT:
-			return false
-		# Triggers are analog: fire once per press, re-arm after release.
-		var held := motion.axis_value > 0.6
-		var fired := held and not _trigger_held
-		if motion.axis_value < 0.3 or held:
-			_trigger_held = held
-		return fired and menu_row.visible and _press(copy_button)
+		# The HUD leaderboard button skips focus too; LT/L open it when it is shown.
+		if _trigger_fired(motion, JOY_AXIS_TRIGGER_LEFT):
+			return _press(hud.leaderboard_button)
+		return (
+			_trigger_fired(motion, JOY_AXIS_TRIGGER_RIGHT)
+			and menu_row.visible
+			and _press(copy_button)
+		)
+	if (
+		event is InputEventKey
+		and event.pressed
+		and not event.echo
+		and (event as InputEventKey).keycode == KEY_L
+	):
+		return _press(hud.leaderboard_button)
 	if not menu_row.visible:
 		return false
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -325,6 +354,17 @@ func _press(button: Button) -> bool:
 		return false
 	button.pressed.emit()
 	return true
+
+
+func _trigger_fired(motion: InputEventJoypadMotion, axis: JoyAxis) -> bool:
+	if motion.axis != axis:
+		return false
+	# Triggers are analog: fire once per press, re-arm after release.
+	var held := motion.axis_value > 0.6
+	var fired := held and not bool(_triggers_held.get(axis, false))
+	if motion.axis_value < 0.3 or held:
+		_triggers_held[axis] = held
+	return fired
 
 
 func _rebuild_wall() -> void:
