@@ -11,11 +11,15 @@ class_name DaiDaiCatfishBoss
 ##     straight out of its mouth, so eating the row toward it aims the laser.
 ##   - HP orange-laser hits drive it off and it drops a pile of gold beans.
 ##     Otherwise it swims off after its stay, with no penalty.
-##   - Bumping into it costs a life, like a turtle.
+##   - Bumping into it costs a life, like a turtle, and so does being inside a
+##     wave it raises after rearing up (the red ring telegraphs it).
+##   - Each hit enrages it: waves come faster and it swims faster.
 
 signal incoming(cell: Vector2)
 signal arrived(cell: Vector2)
 signal wave_raised(cell: Vector2, swallowed: int)
+## A telegraphed wave crashed; the game hurts a worm whose head is within radius.
+signal wave_crashed(cell: Vector2, radius: float)
 signal hit_taken(hits: int, hp: int)
 signal defeated(cell: Vector2, gold_cells: Array[Vector2])
 signal departed(cell: Vector2)
@@ -26,7 +30,12 @@ const GOLD_PILE := 10
 const SHADOW_TIME := 3.0
 const SURFACE_TIME := 1.0
 const SURFACE_FROM_Y := 6.5
-const REAR_TIME := 1.0
+const REAR_TIME := 1.2
+## Each hit multiplies the wave interval by this and speeds up its swimming.
+const ENRAGE_WAVE := 0.72
+const ENRAGE_SWIM := 0.35
+## A swim target is at least this far beyond the wave radius from the worm head.
+const SWIM_HEAD_MARGIN := 2.5
 const WAVE_SHOW_TIME := 0.6
 const DEFEAT_TIME := 1.4
 const LEAVE_TIME := 1.5
@@ -62,9 +71,9 @@ const SCHEDULE_JITTER := 12.0
 const LANES: Array[Vector2i] = [Vector2i.RIGHT, Vector2i.LEFT, Vector2i.DOWN, Vector2i.UP]
 ## Seconds of active play; "stay" is how long it waits to be driven off.
 const DIFFICULTY := {
-	"daidai": {"first": 120.0, "repeat": 180.0, "stay": 100.0, "wave_every": 11.0, "radius": 3.0},
-	"normal": {"first": 180.0, "repeat": 180.0, "stay": 75.0, "wave_every": 9.0, "radius": 3.5},
-	"hard": {"first": 150.0, "repeat": 150.0, "stay": 60.0, "wave_every": 7.0, "radius": 4.0},
+	"daidai": {"first": 120.0, "repeat": 180.0, "stay": 90.0, "wave_every": 11.0, "radius": 3.0},
+	"normal": {"first": 180.0, "repeat": 180.0, "stay": 60.0, "wave_every": 9.0, "radius": 3.5},
+	"hard": {"first": 150.0, "repeat": 150.0, "stay": 45.0, "wave_every": 7.0, "radius": 4.0},
 }
 
 var enabled := true
@@ -220,7 +229,7 @@ func advance(delta: float) -> void:
 		"up":
 			stay += delta
 			wave_timer += delta
-			var wave_every := float(params()["wave_every"])
+			var wave_every := wave_interval()
 			if stay >= float(params()["stay"]):
 				_leave()
 			elif not swim_tried and wave_timer >= wave_every * SWIM_AT:
@@ -241,7 +250,7 @@ func advance(delta: float) -> void:
 		"rear":
 			stay += delta
 			if t >= REAR_TIME:
-				_raise_wave()
+				_raise_wave(true)
 				_set_state("up")
 		"defeated":
 			if t >= DEFEAT_TIME:
@@ -310,7 +319,8 @@ func _swim(delta: float) -> bool:
 	var distance := to_target.length()
 	if distance <= 0.001:
 		return true
-	var step := to_target / distance * minf(distance, SWIM_SPEED * delta)
+	var speed := SWIM_SPEED * (1.0 + ENRAGE_SWIM * hits)
+	var step := to_target / distance * minf(distance, speed * delta)
 	swim_waiting = (
 		_worm_distance(pos + step) < SWIM_WAIT_RADIUS
 		or _in_head_path(pos + step, HIT_RADIUS + 0.3)
@@ -341,6 +351,9 @@ func _pick_swim_target() -> Vector2i:
 		if creatures != null and creatures._turtle_near(Vector2(at), 4.0):
 			continue
 		if _path_worm_distance(pos, Vector2(at)) < SWIM_PATH_CLEAR:
+			continue
+		# It may swim near the worm, but never surface with the head already in its wave.
+		if _head_distance(Vector2(at)) < float(params()["radius"]) + SWIM_HEAD_MARGIN:
 			continue
 		return at
 	return Vector2i(-1, -1)
@@ -406,7 +419,13 @@ func _landing_clear() -> bool:
 
 # ── Waves ────────────────────────────────────────────────────────────────────
 
-func _raise_wave() -> void:
+## Seconds between waves; every hit makes it angrier and faster.
+func wave_interval() -> float:
+	return float(params()["wave_every"]) * pow(ENRAGE_WAVE, hits)
+
+
+## harmful is false for the landing splash, which has no red-ring warning.
+func _raise_wave(harmful: bool = false) -> void:
 	var center := Vector2(cell)
 	var radius := float(params()["radius"])
 	# Uneaten orange beans from the last wave wash back so the pond never floods.
@@ -449,6 +468,8 @@ func _raise_wave() -> void:
 				effects.spawn_ripple(Vector3(ring.x, 0.0, ring.y), 1.8, 0.8, 0.8)
 		effects.spawn_particles(Vector3(center.x, 0.6, center.y), Color(0.75, 0.95, 1.0), 12)
 	wave_raised.emit(center, swallowed)
+	if harmful:
+		wave_crashed.emit(center, radius)
 
 
 func lane_directions(at: Vector2i) -> Array[Vector2i]:
@@ -648,12 +669,12 @@ func _animate() -> void:
 	ring.visible = state == "rear" or wave_flash >= 0.0
 	if state == "rear":
 		ring.scale = Vector3(radius, 1.0, radius)
-		ring_material.albedo_color.a = 0.35 + sin(t * 14.0) * 0.25
+		ring_material.albedo_color = Color(1.0, 0.3, 0.22, 0.45 + sin(t * 14.0) * 0.3)
 	elif wave_flash >= 0.0:
 		var sweep := clampf(wave_flash / WAVE_SHOW_TIME, 0.0, 1.0)
 		var size := lerpf(radius * 0.3, radius * 1.15, sweep)
 		ring.scale = Vector3(size, 1.0, size)
-		ring_material.albedo_color.a = 0.75 * (1.0 - sweep)
+		ring_material.albedo_color = Color(0.7, 0.95, 1.0, 0.75 * (1.0 - sweep))
 	var pips := visuals["pips"] as Node3D
 	pips.visible = settled
 	if settled and float(params()["stay"]) - stay <= WARN_BEFORE_LEAVE:

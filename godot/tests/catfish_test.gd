@@ -38,6 +38,8 @@ func _run() -> void:
 	_test_next_wave_recalls_row(game)
 	_test_swims_between_waves(game)
 	_test_swim_waits_for_worm(game)
+	_test_wave_hurts_worm_inside(game)
+	_test_hits_enrage(game)
 	_test_row_aims_the_laser(game)
 	_test_defeat_drops_gold(game)
 	_test_timeout_leaves_without_penalty(game)
@@ -309,6 +311,11 @@ func _test_swims_between_waves(game: DaiDaiGame) -> void:
 	)
 	_check(not catfish.lane_directions(catfish.swim_target).is_empty(), "the new spot has room for a row")
 	_check(
+		catfish._head_distance(target)
+		>= float(catfish.params()["radius"]) + DaiDaiCatfishBoss.SWIM_HEAD_MARGIN,
+		"the catfish never swims to where its next wave would already catch the head",
+	)
+	_check(
 		catfish._path_worm_distance(start, target) >= DaiDaiCatfishBoss.SWIM_PATH_CLEAR,
 		"the swim path keeps clear of the worm",
 	)
@@ -376,6 +383,71 @@ func _test_swim_waits_for_worm(game: DaiDaiGame) -> void:
 	_set_worm(game, _row(Vector2(1, 1), Vector2.RIGHT), Vector2.RIGHT)
 	_advance_until(catfish, "rear", 10.0)
 	_check(catfish.state == "rear", "the catfish carries on once the worm moves away")
+
+
+func _test_wave_hurts_worm_inside(game: DaiDaiGame) -> void:
+	var catfish := _fresh(game)
+	var center := Vector2(_spot(game))
+	var radius := float(catfish.params()["radius"])
+	# The landing splash has no red-ring warning, so it never hurts.
+	var lives_before := game.lives
+	catfish.spawn(_spot(game))
+	_advance(catfish, DaiDaiCatfishBoss.SHADOW_TIME + STEP)
+	_set_worm(game, _row(center + Vector2(radius - 0.5, 0), Vector2.UP), Vector2.UP)
+	catfish._land()
+	_check(game.lives == lives_before and not game.game_over, "the landing splash is harmless")
+	# A wave after the red-ring rear-up costs a life when the head is inside.
+	catfish.swim_tried = true
+	catfish._start_rear()
+	_advance(catfish, DaiDaiCatfishBoss.REAR_TIME + STEP)
+	_check(catfish.waves == 2, "the catfish raised its telegraphed wave")
+	_check(game.lives == lives_before - 1, "a telegraphed wave costs a life when the head is inside")
+	_check(game.is_invincible(), "a wave hit grants the usual invincibility")
+	# Invincibility, god mode and staying outside the ring are all safe.
+	catfish._start_rear()
+	_advance(catfish, DaiDaiCatfishBoss.REAR_TIME + STEP)
+	_check(game.lives == lives_before - 1, "a wave does not hit an invincible worm")
+	game.game_clock_ms = game.invincible_until_ms
+	game.god_mode = true
+	catfish._start_rear()
+	_advance(catfish, DaiDaiCatfishBoss.REAR_TIME + STEP)
+	_check(game.lives == lives_before - 1, "god mode rides out the wave")
+	game.god_mode = false
+	_set_worm(game, _row(center + Vector2(0, radius + 1.0), Vector2.DOWN), Vector2.DOWN)
+	catfish._start_rear()
+	_advance(catfish, DaiDaiCatfishBoss.REAR_TIME + STEP)
+	_check(game.lives == lives_before - 1, "a worm outside the ring is safe")
+	game.lives = 1
+	_set_worm(game, _row(center + Vector2(radius - 0.5, 0), Vector2.UP), Vector2.UP)
+	catfish._start_rear()
+	_advance(catfish, DaiDaiCatfishBoss.REAR_TIME + STEP)
+	_check(game.game_over, "a wave on the last life ends the game")
+
+
+func _test_hits_enrage(game: DaiDaiGame) -> void:
+	var catfish := _fresh(game)
+	_land(game, _spot(game))
+	var calm := catfish.wave_interval()
+	_check(is_equal_approx(calm, float(catfish.params()["wave_every"])), "an unhurt catfish keeps its pace")
+	catfish.take_laser_hit(catfish.pos)
+	var angry := catfish.wave_interval()
+	_check(angry < calm * 0.8, "a hit makes the catfish raise waves faster")
+	catfish.take_laser_hit(catfish.pos)
+	_check(catfish.wave_interval() < angry * 0.8, "every hit enrages it further")
+	_check(
+		catfish.wave_interval() >= DaiDaiCatfishBoss.REAR_TIME + 2.0,
+		"even enraged it leaves time to eat its row",
+	)
+	# Enraged swimming covers more ground in the same time.
+	var start := catfish.pos
+	catfish.swim_target = Vector2i(start.round()) + Vector2i(0, 6)
+	catfish._set_state("swim")
+	_set_worm(game, _row(Vector2(1, 1), Vector2.RIGHT), Vector2.RIGHT)
+	catfish.advance(0.5)
+	_check(
+		catfish.pos.distance_to(start) > DaiDaiCatfishBoss.SWIM_SPEED * 0.5 * 1.5,
+		"an enraged catfish swims faster",
+	)
 
 
 func _test_row_aims_the_laser(game: DaiDaiGame) -> void:

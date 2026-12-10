@@ -260,6 +260,7 @@ func _ready() -> void:
 	creatures.setup(snake, bean_spawner, effects, audio, hud, _is_occupied)
 	catfish.setup(snake, bean_spawner, effects, audio, hud, creatures, _is_occupied)
 	catfish.defeated.connect(_on_catfish_defeated)
+	catfish.wave_crashed.connect(_on_catfish_wave_crashed)
 	reset_game(false)
 	next_sky_drop_ms = Time.get_ticks_msec() + rng.randf_range(60000.0, 120000.0)
 	_prewarm_visuals()
@@ -1872,6 +1873,22 @@ func _configure_catfish() -> void:
 		catfish.configure(MODE_NORMAL, daily.seed_for("catfish"), daily.seed_for("catfish_schedule"))
 	else:
 		catfish.configure(mode)
+
+
+## A telegraphed catfish wave costs a life when the worm's head is inside it.
+func _on_catfish_wave_crashed(center: Vector2, radius: float) -> void:
+	if game_over or paused or versus or god_mode or is_invincible() or snake.cells.is_empty():
+		return
+	var head := snake.cells[0]
+	if DaiDaiRules.wrapped_delta(center, head, cols, rows).length() > radius:
+		return
+	if not has_unlimited_lives():
+		lives -= 1
+	if lives <= 0:
+		_kill_players([player_one])
+		return
+	_lose_life(head)
+	_refresh_ui()
 
 
 func _on_catfish_defeated(_cell: Vector2, gold_cells: Array[Vector2]) -> void:

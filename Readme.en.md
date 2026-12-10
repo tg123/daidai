@@ -75,13 +75,15 @@ About every 3 minutes of single-player play (game time — it freezes while paus
 - **It swims**: between waves it swims to a new spot 4-8 cells away (its path avoids the worm, and it stops while the worm is in the way), then rears up there and spits a fresh orange row. The laser hits it mid-swim too, and bumping it still costs a life.
 - **Drive it off with the laser**: eat the orange row toward the Catfish King and the five-of-a-kind 🟠 Holy Laser fires right at it (half-range duet / three-plus-two lasers count too). The 3 orange lights above its head are its HP; hit it 3 times and it flees, dropping 10 gold beans (+30 each). A laser that strikes it is used up.
 - **Bumping it costs a life**: once landed it is a lethal obstacle like the turtle (on your last life the game ends); the shadow and the departing catfish are harmless.
+- **Its waves hurt**: before each wave it rears up for about 1.2 s over a **red wave ring**; if the worm's head is still inside when the wave crashes, you lose a life (the landing splash is harmless). It never swims to a spot where the ring would already cover the head.
+- **It gets angrier**: each hit shortens the time between waves by about 28% and makes it swim faster, so each orange row gives you less time.
 - **No penalty for missing**: if its stay runs out it simply swims off (its HP lights blink for the last few seconds) — no points or lives lost.
 
 | Mode | First visit | Stay | Wave every | Wave radius |
 | ---- | ----------- | ---- | ---------- | ----------- |
-| 💤 Daidai | ~2 min | 100 s | 11 s | 3 cells |
-| ❤️ Normal | ~3 min | 75 s | 9 s | 3.5 cells |
-| 💀 Hard | ~2.5 min | 60 s | 7 s | 4 cells |
+| 💤 Daidai | ~2 min | 90 s | 11 s | 3 cells |
+| ❤️ Normal | ~3 min | 60 s | 9 s | 3.5 cells |
+| 💀 Hard | ~2.5 min | 45 s | 7 s | 4 cells |
 
 It returns about 3 minutes after each visit (about 2.5 minutes in Hard). The daily challenge always uses Normal difficulty with timing and spots from the day's own seeded stream so scores stay comparable; it skips Duo days, which have no orange beans. The Catfish King never appears in two-player versus.
 
