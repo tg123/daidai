@@ -95,8 +95,11 @@ static func movement_hits(
 	return closest.distance_squared_to(relative_target) <= radius * radius
 
 
-static func eat_score(is_raining: bool, boost_multiplier: int, god_mode: bool) -> int:
-	var points := 15 if is_raining else 5
+## extra_points is added to the bean's base value before multipliers (sweet tooth).
+static func eat_score(
+	is_raining: bool, boost_multiplier: int, god_mode: bool, extra_points: int = 0,
+) -> int:
+	var points := (15 if is_raining else 5) + extra_points
 	points *= maxi(1, boost_multiplier)
 	if god_mode:
 		points *= 10

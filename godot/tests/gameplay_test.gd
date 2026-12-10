@@ -487,6 +487,24 @@ func _run() -> void:
 
 	game.reset_game(false)
 	game.set_process(false)
+	game.set_paused(false)
+	skin_target = DaiDaiRules.wrap_position(snake.cells[0] + snake.direction, game.cols, game.rows)
+	game.shed_skin = [{"x": skin_target.x, "y": skin_target.y, "life": 100}]
+	game.lives = 1
+	game._spawn_projectile(game.player_one)
+	game.player_one.accumulator_ms = game.player_one.speed_ms
+	game.projectile_accumulator = DaiDaiGame.PROJECTILE_STEP_SECONDS
+	game._process(0.001)
+	_check(game.game_over, "a frame's movement tick can end the run")
+	_check(
+		int(game.golden_projectiles[0]["life"]) == 120
+		and game.shed_skin.size() == 1
+		and game.gold_beans.is_empty(),
+		"lasers stop on the frame a movement tick ends the run",
+	)
+
+	game.reset_game(false)
+	game.set_process(false)
 	var gold_target := DaiDaiRules.wrap_position(
 		snake.cells[0] + snake.direction,
 		game.cols,

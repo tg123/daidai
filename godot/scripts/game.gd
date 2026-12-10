@@ -123,11 +123,19 @@ var shed_length := SHED_LENGTH
 var endless_rain := false
 var next_endless_rain_ms := 0.0
 var sky_drop_cells: Array[Vector2] = []
-# Daily runs schedule delayed playable drops on game_clock_ms instead of real timers.
+## Daily and upgrade runs time rain and delayed bean drops on game_clock_ms
+## instead of real timers, so pauses and upgrade picks freeze them.
+var gameplay_timed := false
+# Gameplay-timed runs schedule delayed playable drops here.
 var gameplay_delayed_calls: Array[Dictionary] = []
 var deferring_shared_effects := false
 var deferred_shared_effects: Array[Callable] = []
 var deferred_bean_spawns := 0
+var upgrades := DaiDaiUpgrades.new()
+var upgrade_picker: DaiDaiUpgradePicker
+## Shed upgrades pause the run for a pick and change scores, so headless suites
+## that script exact sheds leave them off; upgrade tests switch them on.
+var upgrades_enabled := OS.get_environment("DAIDAI_TEST") != "1"
 
 # Player-one aliases keep the single-player API (and its tests) unchanged.
 var score: int:
@@ -259,6 +267,7 @@ func _ready() -> void:
 	effects.falling_bean_landed.connect(_on_falling_bean_landed)
 	hud.bind_game(self)
 	_setup_meta()
+	_setup_upgrades()
 	creatures.setup(snake, bean_spawner, effects, audio, hud, _is_occupied)
 	reset_game(false)
 	next_sky_drop_ms = Time.get_ticks_msec() + rng.randf_range(60000.0, 120000.0)
@@ -429,11 +438,13 @@ func reset_game(run_immediately: bool = false) -> void:
 	else:
 		snake.reset(cols, rows)
 	effects.reset(cols, rows)
-	effects.gameplay_driven_falls = seeded_run
+	gameplay_timed = seeded_run or upgrades_active()
+	effects.gameplay_driven_falls = gameplay_timed
 	bean_spawner.reset(cols, rows, _is_occupied)
-	bean_spawner.gameplay_driven_drops = seeded_run
+	bean_spawner.gameplay_driven_drops = gameplay_timed
 	growth_pending = start_length - DaiDaiRules.START_LENGTH
 	creatures.reset(cols, rows)
+	_reset_upgrades()
 	_fit_camera()
 	_show_message("" if run_immediately else _start_prompt())
 	if run_immediately:
@@ -443,7 +454,9 @@ func reset_game(run_immediately: bool = false) -> void:
 
 func _process(delta: float) -> void:
 	_poll_direction()
-	if not paused and not game_over:
+	# A shed-upgrade pick freezes play like a pause, without the pause menus.
+	var running := not paused and not game_over and not upgrades.is_choosing()
+	if running:
 		var delta_ms := delta * 1000.0
 		for player in players:
 			player.accumulator_ms += delta_ms
@@ -453,28 +466,34 @@ func _process(delta: float) -> void:
 			while player_one.accumulator_ms >= player_one.speed_ms:
 				player_one.accumulator_ms -= player_one.speed_ms
 				_step_player(player_one)
-				if game_over:
+				if game_over or upgrades.is_choosing():
 					break
-			# Pond creatures only track player one, so versus leaves the pond to the worms.
-			if not game_over:
-				creatures.advance(delta)
-			game_clock_ms += delta_ms
+			# An offer opened by this frame's shed freezes the rest of the frame too.
+			running = not upgrades.is_choosing()
+			if running:
+				# Pond creatures only track player one, so versus leaves the pond to the worms.
+				if not game_over:
+					creatures.advance(delta)
+				game_clock_ms += delta_ms
+	if running:
 		var seconds := int(floor(game_clock_ms / 1000.0))
 		if seconds != elapsed_seconds:
 			elapsed_seconds = seconds
 			_refresh_ui()
 		_update_sky_drop()
 		_run_due_gameplay_calls()
-	if seeded_run and (game_over or not paused):
+	# A tick that ended the run this frame stops worm motion and lasers too.
+	running = running and not game_over
+	if gameplay_timed and (game_over or running):
 		effects.advance_falling_beans(delta)
 		bean_spawner.advance_drops(delta)
 	for player in players:
-		if not paused and not game_over:
+		if running:
 			player.snake.interpolate_visuals(player.accumulator_ms / player.speed_ms)
 		else:
 			player.snake.hide_wrap_mirrors()
 	# Versus steps lasers on the worms' timeline in _run_versus_timeline.
-	if not paused and not game_over and not versus:
+	if running and not versus:
 		projectile_accumulator += delta
 		while projectile_accumulator >= PROJECTILE_STEP_SECONDS:
 			projectile_accumulator -= PROJECTILE_STEP_SECONDS
@@ -574,7 +593,7 @@ func _step_players(movers: Array[DaiDaiPlayer]) -> void:
 				DaiDaiSnake.HEAD_RADIUS + DaiDaiSnake.BODY_RADIUS,
 			) >= 0
 			or creatures.blocks_movement(previous_heads[i], heads[i])
-		):
+		) and not _shell_blocks_hit(previous_heads[i]):
 			# Single-player hits cost a life; in versus every hit ends the round.
 			if not versus and not has_unlimited_lives():
 				lives -= 1
@@ -637,7 +656,7 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 	worm.cells.push_front(head)
 	effects.spawn_ripple(worm.cell_to_world(head))
 
-	sweep_pending = bean_spawner.consume_along(previous_head, head)
+	sweep_pending = bean_spawner.consume_along(previous_head, head, upgrades.pickup_radius())
 	while not sweep_pending.is_empty():
 		var bean: Dictionary = sweep_pending.pop_front()
 		worm.eaten_colors.push_front(int(bean["color"]))
@@ -648,7 +667,7 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 		var gold := gold_beans[gold_index]
 		if not DaiDaiRules.movement_hits(
 			previous_head, head, Vector2(gold["x"], gold["y"]),
-			DaiDaiRules.PICKUP_RADIUS, cols, rows,
+			upgrades.pickup_radius(), cols, rows,
 		):
 			continue
 		gold_beans.remove_at(gold_index)
@@ -769,6 +788,7 @@ func _eat_bean(bean: Dictionary, bonus: int = 0, player: DaiDaiPlayer = null) ->
 		player.is_raining or endless_rain,
 		player.boost_multiplier if player.boost_active else 1,
 		god_mode,
+		upgrades.bean_bonus(),
 	) + bonus
 	player.score += points
 	achievements.record_bean(
@@ -794,7 +814,7 @@ func _eat_bean(bean: Dictionary, bonus: int = 0, player: DaiDaiPlayer = null) ->
 		player.combo_count = 1
 	# Each bean feeds at most one combo: any trigger consumes both the
 	# same-color counter and the sequence history.
-	if player.combo_count >= DaiDaiRules.COMBO_THRESHOLD:
+	if player.combo_count >= upgrades.combo_threshold():
 		_clear_combo_progress(player)
 		trigger_magic(color_index, 1.0, true, player)
 	else:
@@ -823,8 +843,11 @@ func _eat_bean(bean: Dictionary, bonus: int = 0, player: DaiDaiPlayer = null) ->
 		player.growth_pending = 1
 		achievements.record_shed()
 		_show_player_effect(player, _t("fx.shed"))
-		player.base_speed_ms = maxf(80.0, player.base_speed_ms - 5.0)
+		player.base_speed_ms = maxf(
+			80.0, player.base_speed_ms - (0.0 if upgrades.level("steady") > 0 else 5.0),
+		)
 		player.speed_ms = player.base_speed_ms
+		_offer_upgrades(player)
 
 
 func trigger_magic(
@@ -840,7 +863,9 @@ func trigger_magic(
 		0:
 			_play_audio("magic_red")
 			player.speed_ms = maxf(MIN_SPEED_MS, player.base_speed_ms - 50.0)
-			var deadline := game_clock_ms + BOOST_DURATION_MS * strength
+			var deadline := (
+				game_clock_ms + (BOOST_DURATION_MS + upgrades.boost_bonus_ms()) * strength
+			)
 			if player.boost_active:
 				deadline = maxf(deadline, player.boost_deadline_ms)
 			player.boost_active = true
@@ -852,7 +877,9 @@ func trigger_magic(
 				_show_player_effect(player, _t("fx.boost", {"mult": player.boost_multiplier}))
 		1:
 			_play_audio("magic_blue")
-			_start_heavy_rain(maxi(1, ceili(5 * strength)), player)
+			_start_heavy_rain(
+				maxi(1, ceili((5 + upgrades.rain_bonus_waves()) * strength)), player,
+			)
 			hud.play_rain_filter()
 			if announce:
 				_show_player_effect(player, _t("fx.rain"))
@@ -867,7 +894,7 @@ func trigger_magic(
 				_show_player_effect(player, _t("fx.green"))
 		3:
 			_play_audio("magic_orange")
-			_spawn_projectile(player, maxi(1, int(120 * strength)))
+			_spawn_projectile(player, maxi(1, int(120 * strength * upgrades.laser_scale())))
 			if announce:
 				_show_player_effect(player, _t("fx.gold"))
 		4:
@@ -903,7 +930,9 @@ func _regrow_shed_skin(opponent: DaiDaiPlayer, strength: float) -> int:
 		func(skin: Dictionary) -> bool:
 			return opponent == null or int(skin.get("owner", 0)) == opponent.index
 	)
-	var count := mini(maxi(1, ceili(5 * strength)), candidates.size())
+	var count := mini(
+		maxi(1, ceili((5 + upgrades.regrow_bonus()) * strength)), candidates.size(),
+	)
 	for _i in range(count):
 		var skin: Dictionary = candidates.pop_at(rng.randi_range(0, candidates.size() - 1))
 		shed_skin.erase(skin)
@@ -1317,7 +1346,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _try_debug_cheat(debug_key, key_event.shift_pressed):
 			get_viewport().set_input_as_handled()
 			return
-		if key_event.keycode == KEY_ENTER and (paused or game_over):
+		# Enter on a pause during an upgrade pick must not throw the run away.
+		if (
+			key_event.keycode == KEY_ENTER
+			and (paused or game_over)
+			and (game_over or not upgrades.is_choosing())
+		):
 			reset_game(true)
 			get_viewport().set_input_as_handled()
 			return
@@ -1365,7 +1399,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				else:
 					_toggle_pause_from_gamepad()
 			JOY_BUTTON_B:
-				if paused or game_over:
+				if game_over or (paused and not upgrades.is_choosing()):
 					reset_game(true)
 			# Select/View picks 1P or 2P from the menus, like classic consoles;
 			# LB, RB, L3 and R3 belong to difficulty, recipes, daily and achievements.
@@ -1493,7 +1527,7 @@ func _steer_toward_mouse(player: DaiDaiPlayer) -> void:
 
 
 func _steer(next: Vector2, player: DaiDaiPlayer = null) -> void:
-	if next.is_zero_approx() or meta_ui.is_wall_open():
+	if next.is_zero_approx() or meta_ui.is_wall_open() or upgrades.is_choosing():
 		return
 	if player == null:
 		player = player_one
@@ -1603,7 +1637,7 @@ func _start_heavy_rain(waves: int = 5, player: DaiDaiPlayer = null) -> void:
 
 
 func _rain_bean_waves(player_index: int, generation: int, waves: int = 5) -> void:
-	if seeded_run:
+	if gameplay_timed:
 		for wave in range(waves):
 			_schedule_gameplay_call(
 				0.5 * (wave + 1), _spawn_rain_wave.bind(player_index, generation),
@@ -2030,7 +2064,7 @@ func _spawn_falling_bean(cell: Vector2, color_index: int) -> void:
 
 
 func _spawn_delayed_falling_bean(delay: float) -> void:
-	if seeded_run:
+	if gameplay_timed:
 		_schedule_gameplay_call(delay, _spawn_random_falling_bean)
 		return
 	var generation := resize_generation
@@ -2097,7 +2131,7 @@ func _update_sky_drop() -> void:
 func _spawn_delayed_specific_bean(cell: Vector2i, color_index: int, delay: float) -> void:
 	var generation := resize_generation
 	sky_drop_cells.append(Vector2(cell))
-	if seeded_run:
+	if gameplay_timed:
 		_schedule_gameplay_call(delay, _spawn_falling_bean.bind(Vector2(cell), color_index))
 		return
 	await get_tree().create_timer(delay).timeout
@@ -2518,3 +2552,77 @@ func _leave_versus_if_unavailable() -> void:
 		return
 	_apply_versus(false)
 	reset_game(false)
+
+
+func _setup_upgrades() -> void:
+	upgrade_picker = DaiDaiUpgradePicker.new()
+	hud.ui_root.add_child(upgrade_picker)
+	upgrade_picker.setup(hud, upgrades, self)
+	upgrade_picker.picked.connect(choose_upgrade)
+
+
+## Every run starts without upgrades. Daily offers come from the day's seed so
+## the same picks always see the same cards; Daidai mode never dies, so its
+## pool leaves out the shell.
+func _reset_upgrades() -> void:
+	var excluded: Array[String] = []
+	if has_unlimited_lives():
+		excluded.append("shell")
+	upgrades.start(daily.seed_for("upgrades") if daily != null else 0, excluded)
+	_apply_upgrade_effects()
+
+
+## Shed upgrades are a single-player feature; versus sheds stay classic.
+func upgrades_active() -> bool:
+	return upgrades_enabled and not versus
+
+
+func _offer_upgrades(player: DaiDaiPlayer) -> void:
+	upgrades.on_shed()
+	if not upgrades_active() or player != player_one:
+		return
+	if not upgrades.request_offer():
+		return
+	_play_audio("combo")
+	upgrade_picker.sync()
+
+
+func choose_upgrade(index: int) -> void:
+	if game_over:
+		return
+	var id := upgrades.choose(index)
+	if id.is_empty():
+		return
+	_apply_upgrade_effects()
+	_play_audio("oneup")
+	if not snake.cells.is_empty():
+		_spawn_particles(snake.cells[0], DaiDaiUpgradePicker.RARE_COLOR, 12)
+	_show_effect(
+		"%s %s %s" % [
+			DaiDaiUpgrades.card(id)["icon"],
+			upgrade_picker.card_name(id),
+			"★".repeat(upgrades.level(id)),
+		],
+	)
+	upgrade_picker.sync()
+	# A shed earned while choosing opens its own offer after the closed one.
+	if upgrades.open_pending_offer():
+		_play_audio("combo")
+		upgrade_picker.sync()
+	_refresh_ui()
+
+
+func _apply_upgrade_effects() -> void:
+	creatures.frog_guard = upgrades.level("frog_guard") > 0
+	creatures.set_kind_scale(DaiDaiPondCreatures.Kind.DRAGONFLY, upgrades.dragonfly_scale())
+
+
+## The hard shell turns a crash into a short invincible blink without costing a life.
+func _shell_blocks_hit(at: Vector2) -> bool:
+	if versus or not upgrades.consume_shell():
+		return false
+	invincible_until_ms = game_clock_ms + HIT_INVINCIBLE_MS
+	_play_audio("hit")
+	_spawn_particles(at, Color(0.55, 0.85, 1.0), 15)
+	_show_effect(_t("fx.shell"))
+	return true
