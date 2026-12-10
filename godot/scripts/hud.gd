@@ -784,7 +784,7 @@ func _refresh_static_text() -> void:
 	if OS.is_debug_build() or OS.has_feature("preview"):
 		instructions.text += (
 			"\n🧪 1–5: FX   ·   6: +1   ·   7 🌈  8 🔴🔵  9 🔴🟣"
-			+ "   ·   ⇧1 🐟  ⇧2 🪰  ⇧3 🐸  ⇧4 🐢"
+			+ "   ·   ⇧1 🐟  ⇧2 🪰  ⇧3 🐸  ⇧4 🐢  ⇧5 👑"
 		)
 
 

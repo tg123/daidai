@@ -29,6 +29,7 @@ jobs:
           "$GODOT" --headless --path godot --script res://tests/gameplay_test.gd
           "$GODOT" --headless --path godot --script res://tests/integration_test.gd
           "$GODOT" --headless --path godot --script res://tests/creatures_test.gd
+          "$GODOT" --headless --path godot --script res://tests/catfish_test.gd
           "$GODOT" --headless --path godot --script res://tests/regression_test.gd
           "$GODOT" --headless --path godot --script res://tests/progression_test.gd
           if ! performance_output=$("$GODOT" --headless --path godot --script res://tests/performance_test.gd 2>&1); then

@@ -71,6 +71,7 @@ func _run() -> void:
 	await _measure_pair("creature dragonfly", game.creatures.spawn_dragonfly, _clear_creatures)
 	await _measure_pair("creature frog", game.creatures.spawn_frog, _clear_creatures)
 	await _measure_pair("creature turtle", game.creatures.spawn_turtle, _clear_creatures)
+	await _measure_pair("catfish king", game.catfish.spawn.bind(Vector2i(-1, -1)), _clear_creatures)
 	# Some creature parts first draw well after the spawn; force each transition inside its
 	# own timed event so a delayed shader compile is not credited to whatever runs next.
 	await _measure_pair(
@@ -154,6 +155,7 @@ func _clear_mushrooms() -> void:
 
 func _clear_creatures() -> void:
 	game.creatures.reset(game.creatures.cols, game.creatures.rows)
+	game.catfish.reset(game.catfish.cols, game.catfish.rows)
 	await _settle(2)
 
 
