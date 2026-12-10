@@ -71,12 +71,16 @@ A turtle stops and waits when the worm blocks its way, so it never walks into yo
 About every 3 minutes of single-player play (game time — it freezes while paused) a crowned Catfish King visits the pond, giving each run a climax:
 
 - **Telegraphed arrival**: a growing underwater shadow and an orange warning ring mark the landing spot for about 3 seconds. It only picks spots well away from the worm with room to spit a row of beans, and it hovers and waits while the worm is near the shadow or heading straight at it, so it never lands on you.
-- **Bean-swallowing waves**: when it lands, and every few seconds after (it rears up and shows the wave ring first as a warning), it raises a wave that swallows the beans around it (they are replaced elsewhere) and spits a row of 5 🟠 orange beans pointing straight at itself. Uneaten orange beans from the last row wash back with the next wave, so the pond never floods.
-- **It swims**: between waves it swims to a new spot 4-8 cells away (its path avoids the worm, and it stops while the worm is in the way), then rears up there and spits a fresh orange row. The laser hits it mid-swim too, and bumping it still costs a life.
-- **Drive it off with the laser**: eat the orange row toward the Catfish King and the five-of-a-kind 🟠 Holy Laser fires right at it (half-range duet / three-plus-two lasers count too). The 3 orange lights above its head are its HP; hit it 3 times and it flees, dropping 10 gold beans (+30 each). A laser that strikes it is used up.
+- **Bean-swallowing waves**: when it lands, and every few seconds after (it rears up and shows the wave ring first as a warning), it raises a wave that swallows the beans around it (they are replaced elsewhere) and spits a row of 5 same-color beans pointing straight at itself. Row colors cycle 🟠 → 🔵 → 🟠 → 🔴, and each color is a different attack. Uneaten beans from the last row wash back with the next wave, so the pond never floods.
+- **It swims**: between waves it swims to a new spot 4-8 cells away (its path avoids the worm, and it stops while the worm is in the way), then rears up there and spits a fresh row. The laser hits it mid-swim too, and bumping it still costs a life.
+- **Three ways to attack**: the 5 orange lights above its head are its HP; empty them and it flees, dropping 10 gold beans (+30 each).
+  - 🟠 **Laser**: eat the orange row toward it and the five-of-a-kind Holy Laser fires right at it for 1 damage (half-range duet / three-plus-two lasers count too; a laser that strikes it is used up).
+  - 💥 **Critical hit**: a laser that lands while it rears up (belly exposed) or while it is stunned deals 2 damage and cancels that wave. The HP lights pulse when a crit is possible.
+  - 🔵 **Lightning**: eat the blue row to make it rain; lightning strikes the Catfish King wherever it is for 1 damage and stuns it for 4 s (no swimming, no waves, stay timer paused). Follow up with a laser crit!
+  - 🔴 **Ram**: eat the red row to boost; while boosted, ramming it costs no life and deals 1 damage instead. It reels for 1 s and the worm passes through.
 - **Bumping it costs a life**: once landed it is a lethal obstacle like the turtle (on your last life the game ends); the shadow and the departing catfish are harmless.
 - **Its waves hurt**: before each wave it rears up for about 1.2 s over a **red wave ring**; if the worm's head is still inside when the wave crashes, you lose a life (the landing splash is harmless). It never swims to a spot where the ring would already cover the head.
-- **It gets angrier**: each hit shortens the time between waves by about 28% and makes it swim faster, so each orange row gives you less time.
+- **It gets angrier**: each point of damage shortens the time between waves by about 15% and makes it swim faster, so each row gives you less time.
 - **No penalty for missing**: if its stay runs out it simply swims off (its HP lights blink for the last few seconds) — no points or lives lost.
 
 | Mode | First visit | Stay | Wave every | Wave radius |
@@ -142,7 +146,7 @@ The remake keeps the core 1999 gameplay intact, with some extensions and modern 
 - **🌧️ Rain of beans** — Replaces the original "delete a random bean every 60s" rule. Starting 60–120s in, 0–3 beans drop from the sky at random times (at most once every 60s), complete with splash ripples.
 - **🐍 Molting** — Every 20 beans you molt; shed skin stays on the map permanently and kills you on contact (same as the original). The orange holy light/laser can convert shed into gold beans, and the green vitality magic can convert up to 5 random shed segments back into normal beans (both match the original).
 - **🐸 Pond creatures** — New fish, dragonflies, frogs, and turtles visit at random intervals of play time (they freeze while paused). Fish move beans, frogs steal them, and dragonfly beans pay a bonus; only turtles are lethal, and their entry is always telegraphed.
-- **👑 Catfish King boss** — A new boss visits about every 3 minutes: its waves swallow beans and spit out a row of orange beans, and 3 🟠 Holy Laser hits drive it off for a pile of gold beans — a new use for orange magic.
+- **👑 Catfish King boss** — A new boss visits about every 3 minutes: its waves swallow beans and spit out a row of beans; the rows cycle orange, blue and red for three attacks (laser with belly crits, stunning lightning, boosted ram), and 5 damage drives it off for a pile of gold beans.
 - **🎵 Audio / music** — Fully rebuilt with Godot's audio system and played through the Web Audio API in browsers.
 - **🎮 Multi-input** — Keyboard / mouse / touch swipe / Xbox & PlayStation gamepads all supported, with automatic detection and matching on-screen prompts.
 

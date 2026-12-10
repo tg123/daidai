@@ -575,6 +575,9 @@ func _step_players(movers: Array[DaiDaiPlayer]) -> void:
 	var victims: Array[DaiDaiPlayer] = []
 	for i in range(movers.size()):
 		var player := movers[i]
+		# A red-boosted head rams the catfish king for damage instead of a crash.
+		if player.boost_active and not versus:
+			catfish.try_ram(previous_heads[i], heads[i])
 		if not god_mode and not is_invincible() and (
 			player.snake.would_hit_body(heads[i])
 			or _find_on_path(
@@ -865,6 +868,9 @@ func trigger_magic(
 			hud.play_rain_filter()
 			if announce:
 				_show_player_effect(player, _t("fx.rain"))
+			# After the rain text, so the lightning's stun message stays on screen.
+			if not versus:
+				catfish.strike_lightning()
 		2:
 			_play_audio("magic_green")
 			# In versus, regrowth only reclaims the opponent's shed skin.

@@ -9,7 +9,11 @@ class_name DaiDaiCatfishBoss
 ##     worm is in its way, then rears up for the next wave.
 ##   - Each wave swallows the beans around it and spits a row of orange beans
 ##     straight out of its mouth, so eating the row toward it aims the laser.
-##   - HP orange-laser hits drive it off and it drops a pile of gold beans.
+##   - Its rows cycle 🟠 → 🔵 → 🟠 → 🔴, so each wave offers a different attack:
+##       🟠 laser: 1 damage, a 2-damage critical hit while it rears up or is stunned;
+##       🔵 rain: lightning strikes it for 1 damage and stuns it (no swimming or waves);
+##       🔴 boost: ramming it while boosted deals 1 damage instead of costing a life.
+##   - HP damage drives it off and it drops a pile of gold beans.
 ##     Otherwise it swims off after its stay, with no penalty.
 ##   - Bumping into it costs a life, like a turtle, and so does being inside a
 ##     wave it raises after rearing up (the red ring telegraphs it).
@@ -24,15 +28,23 @@ signal hit_taken(hits: int, hp: int)
 signal defeated(cell: Vector2, gold_cells: Array[Vector2])
 signal departed(cell: Vector2)
 
+const RED := 0
+const BLUE := 1
 const ORANGE := 3
-const HP := 3
+const HP := 5
+## Row colors by wave number; each color's five-of-a-kind magic is an attack.
+const ROW_CYCLE: Array[int] = [ORANGE, BLUE, ORANGE, RED]
+const CRIT_DAMAGE := 2
+const STUN_TIME := 4.0
+## After a ram the worm passes through it while it reels.
+const RAM_STAGGER := 1.0
 const GOLD_PILE := 10
 const SHADOW_TIME := 3.0
 const SURFACE_TIME := 1.0
 const SURFACE_FROM_Y := 6.5
 const REAR_TIME := 1.2
 ## Each hit multiplies the wave interval by this and speeds up its swimming.
-const ENRAGE_WAVE := 0.72
+const ENRAGE_WAVE := 0.85
 const ENRAGE_SWIM := 0.35
 ## A swim target is at least this far beyond the wave radius from the worm head.
 const SWIM_HEAD_MARGIN := 2.5
@@ -94,6 +106,9 @@ var swim_waiting := false
 var wake := 0.0
 var lane := Vector2i.RIGHT
 var hits := 0
+var stun := 0.0
+var stagger := 0.0
+var row_color := ORANGE
 var t := 0.0
 var stay := 0.0
 var wave_timer := 0.0
@@ -175,7 +190,7 @@ func is_solid() -> bool:
 
 ## True when a worm head moving from -> to runs into the catfish.
 func blocks_movement(from: Vector2, to: Vector2) -> bool:
-	if not is_solid():
+	if not is_solid() or stagger > 0.0:
 		return false
 	return DaiDaiRules.movement_hits(from, to, pos, HIT_RADIUS, cols, rows)
 
@@ -187,14 +202,54 @@ func reserves_cell(at: Vector2) -> bool:
 	return DaiDaiRules.wrapped_delta(pos, at, cols, rows).length() <= float(params()["radius"])
 
 
+## True while a laser would land a critical hit (belly exposed or dazed).
+func is_vulnerable() -> bool:
+	return state == "rear" or stun > 0.0
+
+
 ## Called for each laser step; returns true when the laser struck the catfish.
 func take_laser_hit(point: Vector2) -> bool:
 	if not is_solid() or point.distance_to(pos) > LASER_RADIUS:
 		return false
-	hits += 1
+	if is_vulnerable():
+		# A crit interrupts the rear-up, so that wave never crashes.
+		if state == "rear":
+			_cancel_rear()
+		_damage(CRIT_DAMAGE, "fx.catfishCrit", Color(1.0, 0.85, 0.2))
+	else:
+		_damage(1, "fx.catfishHit", Color(1.0, 0.6, 0.15))
+	return true
+
+
+## 🔵 rain magic: lightning strikes it wherever it is and stuns it.
+func strike_lightning() -> bool:
+	if not is_solid():
+		return false
+	if state == "swim":
+		cell = Vector2i(pos.round())
+		pos = Vector2(cell)
+		_set_state("up")
+	elif state == "rear":
+		_cancel_rear()
+	stun = STUN_TIME
+	_damage(1, "fx.catfishStun", Color(0.75, 0.9, 1.0))
+	return true
+
+
+## 🔴 boost: a boosted worm head moving from -> to rams it for damage.
+func try_ram(from: Vector2, to: Vector2) -> bool:
+	if not blocks_movement(from, to):
+		return false
+	stagger = RAM_STAGGER
+	_damage(1, "fx.catfishRam", Color(1.0, 0.3, 0.25))
+	return true
+
+
+func _damage(amount: int, message: String, color: Color) -> void:
+	hits = mini(HP, hits + amount)
 	hurt = HURT_TIME
 	if effects != null:
-		effects.spawn_particles(Vector3(pos.x, 0.8, pos.y), Color(1.0, 0.6, 0.15), 14)
+		effects.spawn_particles(Vector3(pos.x, 0.8, pos.y), color, 14)
 		effects.spawn_ripple(Vector3(pos.x, 0.0, pos.y), 3.0, 0.7, 1.0)
 	_refresh_pips()
 	hit_taken.emit(hits, HP)
@@ -202,8 +257,13 @@ func take_laser_hit(point: Vector2) -> bool:
 		_defeat()
 	else:
 		_play("catfish_hit")
-		_announce("fx.catfishHit", {"hits": hits, "hp": HP})
-	return true
+		_announce(message, {"hits": hits, "hp": HP})
+
+
+func _cancel_rear() -> void:
+	wave_timer = 0.0
+	swim_tried = false
+	_set_state("up")
 
 
 func advance(delta: float) -> void:
@@ -215,6 +275,12 @@ func advance(delta: float) -> void:
 		return
 	t += delta
 	hurt = maxf(0.0, hurt - delta)
+	stagger = maxf(0.0, stagger - delta)
+	if stun > 0.0 and state == "up":
+		# Dazed: no swimming, waves or leaving until it shakes it off.
+		stun = maxf(0.0, stun - delta)
+		_animate()
+		return
 	match state:
 		"shadow":
 			if t >= SHADOW_TIME and _landing_clear():
@@ -277,6 +343,8 @@ func spawn(at: Vector2i = Vector2i(-1, -1)) -> bool:
 		return false
 	cell = at
 	pos = Vector2(at)
+	stun = 0.0
+	stagger = 0.0
 	swim_tried = false
 	swim_waiting = false
 	hits = 0
@@ -434,6 +502,7 @@ func _raise_wave(harmful: bool = false) -> void:
 		if index >= 0:
 			spawner.remove_at(index)
 	spat.clear()
+	row_color = ROW_CYCLE[waves % ROW_CYCLE.size()]
 	var lane_from := center + Vector2(lane) * radius
 	var lane_to := center + Vector2(lane) * (LINE_START + LINE_LENGTH - 0.5)
 	var swallowed := 0
@@ -452,12 +521,16 @@ func _raise_wave(harmful: bool = false) -> void:
 		var target := Vector2(cell + lane * (LINE_START + step))
 		if is_blocked.is_valid() and bool(is_blocked.call(target)):
 			continue
-		spawner.add_bean(target, ORANGE, true)
+		spawner.add_bean(target, row_color, true)
 		spat.append(spawner.beans[spawner.beans.size() - 1])
 	for _i in range(swallowed):
 		spawner.spawn_bean()
 	waves += 1
 	wave_flash = 0.0
+	if row_color == BLUE:
+		_announce("fx.catfishRowBlue")
+	elif row_color == RED:
+		_announce("fx.catfishRowRed")
 	_play("catfish_wave")
 	if effects != null:
 		effects.spawn_ripple(Vector3(center.x, 0.0, center.y), radius * 2.4, 1.0, 1.3)
@@ -636,10 +709,15 @@ func _animate() -> void:
 			var progress := clampf(t / LEAVE_TIME, 0.0, 1.0)
 			lift = progress * progress * SURFACE_FROM_Y
 			fade = 1.0 - progress
+		"up":
+			if stun > 0.0:
+				body.rotation.z = sin(time * 14.0) * 0.18
+			elif stagger > 0.0:
+				body.rotation.z = sin(stagger * 30.0) * 0.25
 		"swim":
 			if not swim_waiting:
 				body.rotation.z = sin(time * 6.0) * 0.08
-	if state != "swim" and state != "defeated":
+	if state not in ["swim", "defeated"] and stun <= 0.0 and stagger <= 0.0:
 		body.rotation.z = lerpf(body.rotation.z, 0.0, 0.2)
 	var settled := is_solid()
 	shadow.visible = state == "shadow" or state == "surface"
@@ -680,6 +758,8 @@ func _animate() -> void:
 	if settled and float(params()["stay"]) - stay <= WARN_BEFORE_LEAVE:
 		pips.visible = sin(time * 12.0) > -0.3
 	pips.position.y = 2.5 + lift + sin(time * 3.0) * 0.06
+	# The HP lights pulse while a laser would crit.
+	pips.scale = Vector3.ONE * (1.0 + 0.3 * absf(sin(time * 10.0)) if is_vulnerable() else 1.0)
 	root.position = Vector3(pos.x, 0.0, pos.y)
 
 

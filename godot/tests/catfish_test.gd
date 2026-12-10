@@ -40,6 +40,10 @@ func _run() -> void:
 	_test_swim_waits_for_worm(game)
 	_test_wave_hurts_worm_inside(game)
 	_test_hits_enrage(game)
+	_test_rows_cycle_attacks(game)
+	_test_laser_crit(game)
+	_test_rain_lightning(game)
+	_test_boosted_ram(game)
 	_test_row_aims_the_laser(game)
 	_test_defeat_drops_gold(game)
 	_test_timeout_leaves_without_penalty(game)
@@ -348,8 +352,10 @@ func _test_swims_between_waves(game: DaiDaiGame) -> void:
 	game.gold_beans.clear()
 	# Leave the defeat achievements for _test_defeat_drops_gold.
 	game.achievements.suspended = true
-	catfish.take_laser_hit(at)
-	catfish.take_laser_hit(at)
+	var guard := 0
+	while catfish.state != "defeated" and guard < DaiDaiCatfishBoss.HP:
+		catfish.take_laser_hit(at)
+		guard += 1
 	game.achievements.suspended = false
 	_check(catfish.state == "defeated", "a swimming catfish can be driven off")
 	_check(
@@ -431,9 +437,9 @@ func _test_hits_enrage(game: DaiDaiGame) -> void:
 	_check(is_equal_approx(calm, float(catfish.params()["wave_every"])), "an unhurt catfish keeps its pace")
 	catfish.take_laser_hit(catfish.pos)
 	var angry := catfish.wave_interval()
-	_check(angry < calm * 0.8, "a hit makes the catfish raise waves faster")
+	_check(angry < calm * 0.9, "a hit makes the catfish raise waves faster")
 	catfish.take_laser_hit(catfish.pos)
-	_check(catfish.wave_interval() < angry * 0.8, "every hit enrages it further")
+	_check(catfish.wave_interval() < angry * 0.9, "every hit enrages it further")
 	_check(
 		catfish.wave_interval() >= DaiDaiCatfishBoss.REAR_TIME + 2.0,
 		"even enraged it leaves time to eat its row",
@@ -448,6 +454,89 @@ func _test_hits_enrage(game: DaiDaiGame) -> void:
 		catfish.pos.distance_to(start) > DaiDaiCatfishBoss.SWIM_SPEED * 0.5 * 1.5,
 		"an enraged catfish swims faster",
 	)
+
+
+func _test_rows_cycle_attacks(game: DaiDaiGame) -> void:
+	var catfish := _fresh(game)
+	_land(game, _spot(game))
+	var colors: Array[int] = [catfish.row_color]
+	for _i in range(DaiDaiCatfishBoss.ROW_CYCLE.size() - 1):
+		catfish.swim_tried = true
+		catfish._start_rear()
+		_advance(catfish, DaiDaiCatfishBoss.REAR_TIME + STEP)
+		colors.append(catfish.row_color)
+		for bean in catfish.spat:
+			_check(int(bean["color"]) == catfish.row_color, "a spat row is a single color")
+	_check(colors == DaiDaiCatfishBoss.ROW_CYCLE, "rows cycle orange, blue, orange, red")
+
+
+func _test_laser_crit(game: DaiDaiGame) -> void:
+	var catfish := _fresh(game)
+	_land(game, _spot(game))
+	_check(not catfish.is_vulnerable(), "a calm catfish takes normal laser damage")
+	catfish.take_laser_hit(catfish.pos)
+	_check(catfish.hits == 1, "a normal laser hit deals 1 damage")
+	catfish.swim_tried = true
+	catfish._start_rear()
+	_check(catfish.is_vulnerable(), "rearing up exposes its belly")
+	var waves := catfish.waves
+	var lives := game.lives
+	_set_worm(game, _row(Vector2(catfish.cell) + Vector2(1, 0), Vector2.UP), Vector2.UP)
+	catfish.take_laser_hit(catfish.pos)
+	_check(catfish.hits == 1 + DaiDaiCatfishBoss.CRIT_DAMAGE, "a laser to the belly is a critical hit")
+	_check(catfish.state == "up", "a critical hit knocks it out of its rear-up")
+	_advance(catfish, DaiDaiCatfishBoss.REAR_TIME + STEP)
+	_check(catfish.waves == waves and game.lives == lives, "the interrupted wave never crashes")
+
+
+func _test_rain_lightning(game: DaiDaiGame) -> void:
+	var catfish := _fresh(game)
+	_land(game, _spot(game))
+	game.trigger_magic(1)
+	_check(catfish.hits == 1 and catfish.stun > 0.0, "rain magic calls lightning that stuns the catfish")
+	_check(catfish.is_vulnerable(), "a stunned catfish takes critical laser hits")
+	var waves := catfish.waves
+	var stay := catfish.stay
+	_advance(catfish, DaiDaiCatfishBoss.STUN_TIME - 0.5)
+	_check(catfish.state == "up" and catfish.waves == waves, "a stunned catfish neither swims nor raises waves")
+	_check(is_equal_approx(catfish.stay, stay), "its stay clock pauses while stunned")
+	catfish.take_laser_hit(catfish.pos)
+	_check(catfish.hits == 1 + DaiDaiCatfishBoss.CRIT_DAMAGE, "lightning then laser is a combo")
+	_advance(catfish, 1.0)
+	_check(catfish.stun == 0.0, "the stun wears off")
+	_advance_until(catfish, "rear", 20.0)
+	_check(catfish.state == "rear", "it fights on after the stun")
+	# Lightning stops it mid-swim right where it is.
+	catfish = _fresh(game)
+	_land(game, _spot(game))
+	_advance_until(catfish, "swim", 20.0)
+	_advance(catfish, 0.3)
+	var at := catfish.pos
+	catfish.strike_lightning()
+	_check(catfish.state == "up" and catfish.pos.distance_to(at) <= 0.75, "lightning stops a swimming catfish")
+	_check(catfish.pos == Vector2(catfish.cell), "a stopped catfish settles on a cell")
+
+
+func _test_boosted_ram(game: DaiDaiGame) -> void:
+	var catfish := _fresh(game)
+	_land(game, _spot(game))
+	var center := Vector2(catfish.cell)
+	var lives := game.lives
+	_set_worm(game, _row(center + Vector2(-2, 0), Vector2.RIGHT), Vector2.RIGHT)
+	game.trigger_magic(0)
+	_check(game.boost_active, "red magic boosts the worm")
+	game._game_update()
+	_check(catfish.hits == 1, "a boosted worm rams the catfish for damage")
+	_check(game.lives == lives and not game.game_over, "ramming while boosted costs no life")
+	for _i in range(3):
+		game._game_update()
+	_check(catfish.hits == 1 and game.lives == lives, "the worm passes through while it reels")
+	_advance(catfish, DaiDaiCatfishBoss.RAM_STAGGER + STEP)
+	game._end_boost(game.player_one)
+	game.game_clock_ms = game.invincible_until_ms
+	_set_worm(game, _row(center + Vector2(-2, 0), Vector2.RIGHT), Vector2.RIGHT)
+	game._game_update()
+	_check(game.lives == lives - 1, "without the boost, bumping it still costs a life")
 
 
 func _test_row_aims_the_laser(game: DaiDaiGame) -> void:
@@ -608,6 +697,11 @@ func _test_translations() -> void:
 			"fx.catfishHit",
 			"fx.catfishDefeated",
 			"fx.catfishLeave",
+			"fx.catfishCrit",
+			"fx.catfishStun",
+			"fx.catfishRam",
+			"fx.catfishRowBlue",
+			"fx.catfishRowRed",
 			"ach.catfish_defeat.name",
 			"ach.catfish_defeat.desc",
 			"ach.catfish_3.name",
