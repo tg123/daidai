@@ -456,6 +456,7 @@ func _run() -> void:
 	game.set_process(false)
 	_check(game.lives == DaiDaiGame.START_LIVES, "normal mode starts with three lives")
 	_test_mode_records_are_isolated(game)
+	_test_leaderboard_best_excludes_god_mode(game)
 
 	game.reset_game(false)
 	game.set_process(false)
@@ -754,13 +755,76 @@ func _test_mode_records_are_isolated(game: DaiDaiGame) -> void:
 	_check(int(saved.get_value("game", "hi_score", 0)) == 100, "switching mode keeps the normal record")
 	_check(int(saved.get_value("game", "hi_score_hard", 0)) == 200, "switching mode keeps the hard record")
 	_check(str(saved.get_value("game", "mode", "")) == DaiDaiGame.MODE_NORMAL, "switching mode saves the mode")
+	_check(
+		not saved.has_section_key("game", DaiDaiGame.LEADERBOARD_BEST_KEY),
+		"switching from daidai to normal does not save the leaderboard best",
+	)
 	game.cycle_mode()
 	game.set_process(false)
 	_check(game.hi_score == 200, "hard mode loads its own record")
+	game.set_paused(false)
+	game.set_paused(true)
+	game.score = 650
+	game.set_mode(DaiDaiGame.MODE_NORMAL)
+	game.set_process(false)
+	saved.load(settings_path)
+	_check(
+		int(saved.get_value("game", "hi_score_hard", 0)) == 650
+		and int(saved.get_value("game", "hi_score", 0)) == 100
+		and not saved.has_section_key("game", DaiDaiGame.LEADERBOARD_BEST_KEY),
+		"switching from hard to normal saves only the hard record",
+	)
 
 	game.settings_path = previous_path
 	DirAccess.remove_absolute(absolute_path)
 	game.set_mode(DaiDaiGame.MODE_NORMAL)
+	game.set_process(false)
+
+
+func _test_leaderboard_best_excludes_god_mode(game: DaiDaiGame) -> void:
+	var settings_path := "user://test_leaderboard_best.cfg"
+	var absolute_path := ProjectSettings.globalize_path(settings_path)
+	var previous_path := game.settings_path
+	DirAccess.remove_absolute(absolute_path)
+	var records := ConfigFile.new()
+	records.set_value("game", "hi_score", 500)
+	records.save(settings_path)
+	game.settings_path = settings_path
+	game.set_mode(DaiDaiGame.MODE_NORMAL)
+	game.set_process(false)
+
+	game.god_mode = true
+	game.score = 900
+	game.set_paused(false)
+	game.set_paused(true)
+	var saved := ConfigFile.new()
+	saved.load(settings_path)
+	_check(
+		int(saved.get_value("game", "hi_score", 0)) == 900
+		and not saved.has_section_key("game", DaiDaiGame.LEADERBOARD_BEST_KEY),
+		"a god-mode run saves hi_score but not the leaderboard best",
+	)
+	_check(
+		game._load_saved_score(DaiDaiGame.LEADERBOARD_BEST_KEY) == 0,
+		"the leaderboard best is not backfilled from the legacy hi_score",
+	)
+
+	game.reset_game(false)
+	game.set_process(false)
+	_check(not game.god_mode, "reset clears god mode")
+	game.score = 300
+	game.set_paused(false)
+	game.set_paused(true)
+	saved.load(settings_path)
+	_check(
+		int(saved.get_value("game", DaiDaiGame.LEADERBOARD_BEST_KEY, 0)) == 300
+		and int(saved.get_value("game", "hi_score", 0)) == 900,
+		"an eligible run updates the leaderboard best independently of hi_score",
+	)
+
+	game.settings_path = previous_path
+	DirAccess.remove_absolute(absolute_path)
+	game.reset_game(false)
 	game.set_process(false)
 
 

@@ -9,23 +9,32 @@ class_name DaiDaiGhostReplay
 ## Recording format (DaiDaiProgressStore section "daily", key "ghost"):
 ## - "cells": the starting worm, flattened [x0, y0, x1, y1, ...] head first.
 ## - "path": one symbol per grid tick, run-length encoded ("R12D3u"). The letter
-##   is the move direction (R/L/U/D); lower case means the worm grew by one.
+##   is the move direction (R/L/U/D), or A for a step along the next entry of
+##   "headings" (analog, mouse and swipe steering); lower case means the worm
+##   grew by one.
+## - "headings": base64 of one little-endian int16 per A step, the step's angle
+##   in 1/HEADING_SCALE radians.
 ## - "cuts": [tick, length] pairs where the length changed any other way (shed,
 ##   purple halving). "scores": [tick, score] pairs where the score changed.
 ## - "speeds": [tick, interval_ms * 100] pairs where the tick interval changed;
 ##   tick k is due at the sum of the intervals of ticks 1..k, as in the game.
-## - "jumps": [tick, x, y] for heads that did not move one cell (none today).
+## - "jumps": [tick, x, y] in 1/1000 cells, placing the head absolutely where
+##   the replayed path drifted more than SYNC_TOLERANCE from the live head
+##   (heading rounding) or the head did not move one cell.
 ## - "end_ms": when the run ended (its fatal tick), "score": the final score.
 ## Only today's best run is kept; another day's recording is dropped.
 
 const SECTION := "daily"
 const RECORD_KEY := "ghost"
 const ENABLED_KEY := "ghost_enabled"
-const FORMAT_VERSION := 1
+const FORMAT_VERSION := 2
 ## About 20 minutes of play; longer runs keep (and replay) their first part.
 const MAX_TICKS := 12000
 ## Per sparse list, in entries; a run that needs more stops recording there.
 const MAX_EVENTS := 3000
+const HEADING_SCALE := 10000.0
+const SYNC_TOLERANCE := 0.01
+const JUMP_SCALE := 1000.0
 const FADE_MS := 1500.0
 const SINK_DEPTH := 0.6
 const WORM_Y := 0.4
@@ -57,7 +66,10 @@ var _rec_ticks := 0
 var _rec_path := ""
 var _rec_symbol := ""
 var _rec_run := 0
+## The head as playback will rebuild it, and the live head it follows.
 var _rec_head := Vector2.ZERO
+var _rec_live_head := Vector2.ZERO
+var _rec_headings := PackedByteArray()
 var _rec_length := 0
 var _rec_score := 0
 var _rec_interval := 0.0
@@ -131,10 +143,22 @@ func record_tick(cells: Array[Vector2], score: int) -> void:
 		return
 	var tick := _rec_ticks + 1
 	var head := cells[0]
-	var symbol := _direction_symbol(DaiDaiRules.wrapped_delta(_rec_head, head, _rec_cols, _rec_rows))
+	var delta := DaiDaiRules.wrapped_delta(_rec_live_head, head, _rec_cols, _rec_rows)
+	var symbol := _direction_symbol(delta)
+	var heading := 0
 	if symbol.is_empty():
-		_rec_jumps.append_array([tick, int(head.x), int(head.y)])
 		symbol = "R"
+		if absf(delta.length() - 1.0) < 0.001:
+			symbol = "A"
+			heading = roundi(delta.angle() * HEADING_SCALE)
+			_rec_headings.resize(_rec_headings.size() + 2)
+			_rec_headings.encode_s16(_rec_headings.size() - 2, heading)
+	_rec_head = _step_head(_rec_head, symbol, heading, _rec_cols, _rec_rows)
+	if DaiDaiRules.wrapped_delta(_rec_head, head, _rec_cols, _rec_rows).length() > SYNC_TOLERANCE:
+		var x := roundi(head.x * JUMP_SCALE)
+		var y := roundi(head.y * JUMP_SCALE)
+		_rec_jumps.append_array([tick, x, y])
+		_rec_head = _jump_head(x, y)
 	var length := cells.size()
 	if length == _rec_length + 1:
 		symbol = symbol.to_lower()
@@ -148,7 +172,7 @@ func record_tick(cells: Array[Vector2], score: int) -> void:
 		_rec_scores.append_array([tick, score])
 	_push_symbol(symbol)
 	_rec_ticks = tick
-	_rec_head = head
+	_rec_live_head = head
 	_rec_length = length
 	_rec_score = score
 	_rec_elapsed_ms += interval_code / 100.0
@@ -187,6 +211,7 @@ func recording_data(final_score: int) -> Dictionary:
 		"cells": _rec_cells,
 		"ticks": _rec_ticks,
 		"path": path,
+		"headings": "" if _rec_headings.is_empty() else Marshalls.raw_to_base64(_rec_headings),
 		"cuts": _rec_cuts,
 		"scores": _rec_scores,
 		"speeds": _rec_speeds,
@@ -247,7 +272,7 @@ func cells_at(t: float) -> Array[Vector2]:
 	var tick := _tick_at(t)
 	var lead := _lead_at(t, tick)
 	for i in range(_lengths[tick]):
-		cells.append(_wrap(_path_point(lead - i)))
+		cells.append(_wrap(_path_point(_segment_at(lead, tick, i))))
 	return cells
 
 
@@ -277,7 +302,7 @@ func update_playback(t: float) -> void:
 	eye_color.a *= fade
 	var head_basis := Basis.from_euler(Vector3(0.0, yaw, 0.0))
 	for i in range(_lengths[tick]):
-		var point := _wrap(_path_point(lead - i))
+		var point := _wrap(_path_point(_segment_at(lead, tick, i)))
 		var radius := HEAD_RADIUS if i == 0 else BODY_RADIUS
 		var center := Vector3(point.x * DaiDaiRules.CELL, y, point.y * DaiDaiRules.CELL)
 		for offset in wrap_offsets(point, radius, _cols, _rows):
@@ -333,6 +358,8 @@ func _start_recording(day_key: int, cells: Array[Vector2], cols: int, rows: int)
 	_rec_symbol = ""
 	_rec_run = 0
 	_rec_head = cells[0]
+	_rec_live_head = cells[0]
+	_rec_headings = PackedByteArray()
 	_rec_length = cells.size()
 	_rec_score = 0
 	_rec_interval = 0.0
@@ -367,9 +394,23 @@ static func _encode_run(symbol: String, count: int) -> String:
 
 static func _direction_symbol(delta: Vector2) -> String:
 	for symbol in DIRECTIONS:
-		if delta.is_equal_approx(DIRECTIONS[symbol]):
+		if delta.distance_to(DIRECTIONS[symbol]) < 0.0001:
 			return symbol
 	return ""
+
+
+## Where the head lands after one recorded step; recording and playback both
+## use this so the rebuilt path matches what the recorder checked.
+static func _step_head(from: Vector2, symbol: String, heading: int, cols: int, rows: int) -> Vector2:
+	var upper := symbol.to_upper()
+	var step: Vector2 = (
+		Vector2.from_angle(heading / HEADING_SCALE) if upper == "A" else DIRECTIONS[upper]
+	)
+	return DaiDaiRules.wrap_position(from + step, cols, rows)
+
+
+static func _jump_head(x: int, y: int) -> Vector2:
+	return Vector2(x / JUMP_SCALE, y / JUMP_SCALE)
 
 
 static func decode_path(path: String) -> PackedStringArray:
@@ -377,7 +418,7 @@ static func decode_path(path: String) -> PackedStringArray:
 	var i := 0
 	while i < path.length():
 		var symbol := path[i]
-		if not DIRECTIONS.has(symbol.to_upper()):
+		if not DIRECTIONS.has(symbol.to_upper()) and symbol.to_upper() != "A":
 			return PackedStringArray()
 		i += 1
 		var digits := ""
@@ -419,6 +460,14 @@ func _load(data: Dictionary) -> void:
 	var scores: PackedInt32Array = _int_array(data.get("scores"))
 	var speeds: PackedInt32Array = _int_array(data.get("speeds"))
 	var jumps: PackedInt32Array = _int_array(data.get("jumps"))
+	var encoded := str(data.get("headings", ""))
+	var headings := PackedByteArray() if encoded.is_empty() else Marshalls.base64_to_raw(encoded)
+	var angled := 0
+	for symbol in symbols:
+		if symbol.to_upper() == "A":
+			angled += 1
+	if headings.size() != angled * 2:
+		return
 	var start_length := cells.size() / 2
 	_base = start_length - 1
 	_heads.resize(_base + ticks + 1)
@@ -435,13 +484,16 @@ func _load(data: Dictionary) -> void:
 	var score_i := 0
 	var speed_i := 0
 	var jump_i := 0
+	var heading_i := 0
 	for tick in range(1, ticks + 1):
 		var symbol := symbols[tick - 1]
-		var head := DaiDaiRules.wrap_position(
-			_heads[_base + tick - 1] + DIRECTIONS[symbol.to_upper()], _cols, _rows,
-		)
+		var heading := 0
+		if symbol.to_upper() == "A":
+			heading = headings.decode_s16(heading_i)
+			heading_i += 2
+		var head := _step_head(_heads[_base + tick - 1], symbol, heading, _cols, _rows)
 		if jump_i + 2 < jumps.size() and jumps[jump_i] == tick:
-			head = Vector2(jumps[jump_i + 1], jumps[jump_i + 2])
+			head = _jump_head(jumps[jump_i + 1], jumps[jump_i + 2])
 			jump_i += 3
 		_heads[_base + tick] = head
 		var length := _lengths[tick - 1] + (1 if symbol != symbol.to_upper() else 0)
@@ -487,6 +539,14 @@ func _lead_at(t: float, tick: int) -> float:
 	var span := next_ms - _times[tick]
 	var alpha := 1.0 if span <= 0.0 else clampf((t - _times[tick]) / span, 0.0, 1.0)
 	return float(tick - 1) + alpha
+
+
+## Path parameter of segment i at time t. Like DaiDaiSnake, a segment the worm
+## grew this tick has no previous cell to glide from, so it holds its cell.
+func _segment_at(lead: float, tick: int, i: int) -> float:
+	if tick > 0 and i >= _lengths[tick - 1]:
+		return float(tick - i)
+	return lead - i
 
 
 ## Point on the recorded head path at parameter s (tick index, may be negative

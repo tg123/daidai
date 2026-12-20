@@ -275,25 +275,13 @@ func _test_translations() -> void:
 		_check("{points}" in str(strings.get("ghost.beaten", "")), "%s ghost.beaten shows the margin" % locale)
 
 
-## The ghost plays back on the game clock exactly where the live worm was drawn,
-## including speed changes from a red combo eaten mid-run.
+## The ghost plays back on the game clock where every live segment was drawn,
+## including speed changes from a red combo, the tail it grew and free
+## (analog / mouse) headings that change every tick.
 func _test_playback_matches_live_worm(game: DaiDaiGame) -> void:
 	game.set_daily_mode(true, 20300201)
 	game.reset_game(true)
-	game.god_mode = true
-	for i in range(DaiDaiRules.COMBO_THRESHOLD):
-		var cell := DaiDaiRules.wrap_position(
-			game.snake.cells[0] + Vector2.RIGHT * (i + 2), game.cols, game.rows,
-		)
-		game.bean_spawner.add_bean(cell, 0, false)
-	var samples: Array = []
-	for frame in range(240):
-		if frame == 150:
-			game.snake.next_direction = Vector2.DOWN
-		# An odd frame length so no frame lands exactly on a tick.
-		game._process(0.0173)
-		var head := game.snake.head_node.position
-		samples.append([game.game_clock_ms, Vector2(head.x, head.z), game.score])
+	var samples := _drive_scripted_run(game, Callable())
 	_check(game.boost_active, "the live run sped up with a red combo")
 	var final_score := game.score
 	game._finish_game()
@@ -301,18 +289,78 @@ func _test_playback_matches_live_worm(game: DaiDaiGame) -> void:
 	game.reset_game(true)
 	var ghost := game.ghost
 	_check(ghost.has_ghost() and ghost.path_visible(), "the replay run loads the ghost")
+	var data: Dictionary = game.progress.get_value("daily", "ghost", {})
+	_check("A" in str(data["path"]), "free headings are recorded as angled steps")
+	_check(
+		(data["jumps"] as PackedInt32Array).size() / 3 < int(data["ticks"]) / 10,
+		"heading rounding rarely needs a resync: %d" % (data["jumps"] as PackedInt32Array).size(),
+	)
 	var worst := 0.0
+	var lengths_match := true
 	var score_matches := true
 	for sample in samples:
-		var at: Vector2 = ghost.cells_at(sample[0])[0]
-		worst = maxf(worst, DaiDaiRules.wrapped_delta(sample[1], at, game.cols, game.rows).length())
+		var drawn: Array[Vector2] = sample[1]
+		var at := ghost.cells_at(sample[0])
+		if at.size() != drawn.size():
+			lengths_match = false
+			continue
+		for i in range(at.size()):
+			worst = maxf(
+				worst, DaiDaiRules.wrapped_delta(drawn[i], at[i], game.cols, game.rows).length(),
+			)
 		if int(ghost.pace_at(sample[0])["score"]) != int(sample[2]):
 			score_matches = false
-	_check(worst < 0.001, "ghost head follows the live worm's drawn path (off by %s)" % worst)
+	_check(lengths_match, "ghost length follows the live worm")
+	_check(
+		worst <= DaiDaiGhostReplay.SYNC_TOLERANCE + 0.0001,
+		"every ghost segment follows the live worm's drawn path (off by %s)" % worst,
+	)
 	_check(score_matches, "ghost score follows the live score")
 	_check(int(ghost.pace_at(1.0e9)["score"]) == final_score, "ghost keeps the run's final score")
+	# Replaying the same run exactly: the pace line must never show a lead,
+	# including on the frames where both worms score.
+	var leads: Array[int] = []
+	_drive_scripted_run(
+		game,
+		func() -> void:
+			if game.meta_ui._ghost_lead != 0 or not game.meta_ui.ghost_pace.visible:
+				leads.append(game.meta_ui._ghost_lead)
+	)
+	_check(game.score == final_score, "the scripted run replays identically")
+	_check(leads.is_empty(), "an identical replay never shows a false lead: %s" % [leads])
 	game.god_mode = false
 	game.set_paused(true)
+
+
+## Plays a fixed god-mode run: five red beans ahead (a speed-up and growth),
+## a turn, then mouse-style steering with a new free heading every frame.
+func _drive_scripted_run(game: DaiDaiGame, after_frame: Callable) -> Array:
+	game.god_mode = true
+	for i in range(DaiDaiRules.COMBO_THRESHOLD):
+		var cell := DaiDaiRules.wrap_position(
+			game.snake.cells[0] + Vector2.RIGHT * (i + 2), game.cols, game.rows,
+		)
+		game.bean_spawner.add_bean(cell, 0, false)
+	var samples: Array = []
+	for frame in range(600):
+		if frame == 150:
+			game.snake.next_direction = Vector2.DOWN
+		elif frame >= 240:
+			game.snake.next_direction = Vector2.from_angle(0.3 + frame * 0.013)
+		# An odd frame length so no frame lands exactly on a tick.
+		game._process(0.0173)
+		samples.append([game.game_clock_ms, _drawn_worm(game.snake), game.score])
+		if after_frame.is_valid():
+			after_frame.call()
+	return samples
+
+
+func _drawn_worm(worm: DaiDaiSnake) -> Array[Vector2]:
+	var drawn: Array[Vector2] = [Vector2(worm.head_node.position.x, worm.head_node.position.z)]
+	for segment in worm.body_node.get_children():
+		var at := (segment as Node3D).position
+		drawn.append(Vector2(at.x, at.z))
+	return drawn
 
 
 func _test_race_pace_toggle_and_achievement(game: DaiDaiGame) -> void:
