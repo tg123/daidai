@@ -51,6 +51,7 @@ func _run() -> void:
 	_test_mission_ui_resize_and_toast(game)
 	_test_score_mission_reconciles(game)
 	_test_fish_tag_survives_rainbow(game)
+	_test_fish_tag_survives_laser(game)
 
 	# Let the heartbeat loop's fade-out finish so its playback is released.
 	await create_timer(0.3).timeout
@@ -954,6 +955,33 @@ func _test_mission_ui_resize_and_toast(game: DaiDaiGame) -> void:
 		and toast.size.y > meta.toast_label.get_line_height() * 2.0,
 		"a long toast wraps inside a 360px screen: %s" % [toast],
 	)
+	# Queued toasts lay themselves out when shown; check whole lines fit in every locale.
+	var i18n := game.hud.i18n
+	var locale := i18n.get_locale()
+	var padding := meta.toast_panel.get_theme_stylebox("panel").get_minimum_size().y
+	for code in ["en-us", "de-de", "ru-ru"]:
+		i18n.set_locale(code)
+		meta.toast_queue.clear()
+		meta.toast_showing = false
+		meta.show_toast(
+			i18n.t(
+				"mission.done",
+				{"icon": "💜", "name": i18n.t("mission.purple_rescue"), "reward": 100},
+			),
+		)
+		toast = meta.toast_panel.get_rect()
+		var lines := meta.toast_label.get_line_count()
+		_check(
+			toast.position.x >= 0.0 and toast.end.x <= 360.0 and lines >= 2
+			and toast.size.y >= lines * meta.toast_label.get_line_height() + padding,
+			"a %s purple mission toast wraps fully inside a 360px screen: %s, %d lines" % [
+				code, toast, lines,
+			],
+		)
+	i18n.set_locale(locale)
+	meta.toast_queue.clear()
+	meta.toast_showing = false
+	meta.toast_panel.visible = false
 	meta.toast_label.text = "🏅 +80"
 	meta._layout()
 	toast = meta.toast_panel.get_rect()
@@ -1027,6 +1055,52 @@ func _test_fish_tag_survives_rainbow(game: DaiDaiGame) -> void:
 	game._game_update()
 	game.god_mode = false
 	_check(bool(missions.missions[0]["done"]), "eating a gilded fish-bumped bean counts for the fish mission")
+	game.missions_enabled = false
+	game.reset_game(false)
+
+
+func _test_fish_tag_survives_laser(game: DaiDaiGame) -> void:
+	var missions := game.missions
+	game.missions_enabled = true
+	game.mode = DaiDaiGame.MODE_NORMAL
+	game.reset_game(false)
+	game.set_paused(false)
+	_set_missions(game, ["fish"])
+	game.gold_beans.clear()
+	var head := game.snake.cells[0]
+	var target := DaiDaiRules.wrap_position(head + game.snake.next_direction, game.cols, game.rows)
+	if game.bean_spawner.index_at(target) >= 0:
+		game.bean_spawner.consume_at(target)
+	game.bean_spawner.add_bean(target, 0, false)
+	game.bean_spawner.beans.back()["fish_bumped"] = true
+	game.golden_projectiles.append(
+		{
+			"x": float(target.x),
+			"z": float(target.y),
+			"dx": 0.0,
+			"dz": 0.0,
+			"life": 1,
+			"node": null,
+			"owner": 0,
+		},
+	)
+	game._update_projectiles()
+	var gold_index := -1
+	for i in range(game.gold_beans.size()):
+		if int(game.gold_beans[i]["x"]) == target.x and int(game.gold_beans[i]["y"]) == target.y:
+			gold_index = i
+	_check(
+		gold_index >= 0 and game.gold_beans[gold_index].has("fish_bumped"),
+		"a fish-bumped bean keeps its tag when the laser turns it gold",
+	)
+	game.golden_projectiles.clear()
+	game.god_mode = true
+	game._game_update()
+	game.god_mode = false
+	_check(
+		int(missions.missions[0]["progress"]) == 1,
+		"eating a laser-gilded fish-bumped bean counts for the fish mission",
+	)
 	game.missions_enabled = false
 	game.reset_game(false)
 

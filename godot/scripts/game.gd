@@ -1699,7 +1699,10 @@ func _update_projectiles() -> void:
 			var bean := bean_spawner.beans[j]
 			if _projectile_hits(projectile, Vector2(bean["x"], bean["y"])):
 				var hit := bean_spawner.remove_at(j)
-				gold_beans.append({"x": hit["x"], "y": hit["y"], "life": GOLD_LIFE})
+				var gold := {"x": hit["x"], "y": hit["y"], "life": GOLD_LIFE}
+				if hit.has("fish_bumped"):
+					gold["fish_bumped"] = true
+				gold_beans.append(gold)
 				entities_changed = true
 				_count_laser_hit(projectile)
 				bean_spawner.spawn_bean()
