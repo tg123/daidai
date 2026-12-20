@@ -81,15 +81,31 @@ Press **📅 Daily Challenge** (keyboard Q / gamepad L3) on the start or game-ov
 
 Your best score per day and your consecutive-day streak are tracked locally (no online leaderboard). Game over produces a copyable share line such as `DaiDai Worm 12/04 daily: 380 pts 🔴🔴🟠🟢` (the emoji are the magics and mixed-color chains you triggered, in order: 🌈 rainbow / 🎶 duet / 🎲 three-plus-two); **📋 Copy result** (keyboard C / gamepad RT) puts it on the clipboard. Press **🐛 Classic** to return to the normal game.
 
+### 🎯 Per-Run Missions
+
+Every single-player run rolls 3 small missions from different categories. The start, pause and game-over screens show them in full with their rewards in the top-left corner; during play they shrink to a compact "icon + progress" list. Missions nudge you toward mechanics that are easy to overlook:
+
+| Category | Examples |
+| -------- | -------- |
+| Basics | ⭐ score 400, 🐍 shed your skin once, 💰 eat 4 gold beans |
+| Magic | 🌧️ eat 8 beans in the blue rain, 🔥 stack red to ×4, 💫 turn 6 things gold with the laser, 🌿 regrow 5 skins into beans, 💜 halve with purple while your heart races, ✨ cast 3 different magics |
+| Recipes | 🎶 Duet, 🎲 Three + Two, 🌈 Rainbow, 🎨 trigger 3 mixed-color chains |
+| Pond | 🪰 eat 2 dragonfly beans, 🐸 scare off a frog, 🐟 eat a bean a fish bumped |
+
+- Difficulty: Daidai Mode has smaller goals, Hard mode bigger goals with doubled rewards, and a run never repeats the previous run's missions.
+- Rewards: each mission pays bonus score (50–150, ×2 in Hard) with a toast; finishing all three pays a 🍄 1UP in Normal mode (+50 at full lives), or +150 score (+300 in Hard) in the modes whose lives are fixed or unlimited.
+- Daily challenge missions come from the date, so everyone gets the same three, and they skip goals the daily rule makes impossible (no rainbow on the two-color day); they pay score only, never lives, so daily scores stay comparable.
+- Versus has no missions, and the god-mode cheat pauses mission progress.
+
 ### 🏆 Achievements
 
-27 local achievements cover onboarding (first molt, first magic, first mixed-color chain), skill (stack red to ×8, convert 10+ objects with one laser, turn 5 skins back into beans with one green magic, halve with purple while your heart is racing, eat a sky-dropped bean within 1s of landing, score 200 without any magic or chain, 500 in Hard mode, …), the pond (eat a bean a dragonfly is perched on, scare off a frog, collect a 1UP mushroom) and collection (trigger all five magics, a rainbow chain, discover 10 recipes, eat 1000 beans in total, a 7-day daily streak), plus one secret. A toast pops up on unlock, and **🏆 Achievements** (keyboard E / gamepad R3) on the start/pause/game-over screen opens the achievements wall with progress. IDs are stable strings so they can later map onto Google Play Games / Xbox / Microsoft Store achievements. Achievements are suspended while the god-mode cheat is active, and score/length/survival goals do not count in Daidai Mode (unlimited lives).
+28 local achievements cover onboarding (first molt, first magic, first mixed-color chain), skill (stack red to ×8, convert 10+ objects with one laser, turn 5 skins back into beans with one green magic, halve with purple while your heart is racing, eat a sky-dropped bean within 1s of landing, score 200 without any magic or chain, 500 in Hard mode, …), the pond (eat a bean a dragonfly is perched on, scare off a frog, collect a 1UP mushroom) and collection (trigger all five magics, a rainbow chain, discover 10 recipes, eat 1000 beans in total, a 7-day daily streak, complete all three missions in one run), plus one secret. A toast pops up on unlock, and **🏆 Achievements** (keyboard E / gamepad R3) on the start/pause/game-over screen opens the achievements wall with progress. IDs are stable strings so they can later map onto Google Play Games / Xbox / Microsoft Store achievements. Achievements are suspended while the god-mode cheat is active, and score/length/survival goals do not count in Daidai Mode (unlimited lives).
 
 Daily records and achievement progress are stored next to the high score in `user://settings.cfg`.
 
 ### 🆚 Two-Player Versus
 
-Desktop and console (keyboard, gamepad or mouse) support same-screen two-player versus. Press Tab on the start, pause, or game-over screen (the Select / View button on a gamepad, or the 1P / 2P button on the right) to switch; phones and other small screens (720 px wide or less, or under 480 px tall) and touch devices are single-player only, and shrinking the window to that size returns to single-player. Lives, 1UP mushrooms, difficulty modes, pond creatures, the daily challenge and achievements are single-player only: in versus every crash loses the round, and the 2P screens hide the daily challenge and achievements buttons (Q / E and gamepad L3 / R3 do nothing in versus) so nothing there drops you back to single-player.
+Desktop and console (keyboard, gamepad or mouse) support same-screen two-player versus. Press Tab on the start, pause, or game-over screen (the Select / View button on a gamepad, or the 1P / 2P button on the right) to switch; phones and other small screens (720 px wide or less, or under 480 px tall) and touch devices are single-player only, and shrinking the window to that size returns to single-player. Lives, 1UP mushrooms, difficulty modes, pond creatures, the daily challenge, per-run missions and achievements are single-player only: in versus every crash loses the round, and the 2P screens hide the daily challenge and achievements buttons (Q / E and gamepad L3 / R3 do nothing in versus) so nothing there drops you back to single-player.
 
 - Controls: each player picks their own input device — keyboard WASD, keyboard arrow keys, gamepad 1, gamepad 2 or the mouse (hold the left button to steer toward the cursor). P1 starts on WASD and P2 on the arrow keys. On the start / pause / game-over screen, click the P1 / P2 button (or press F1 / F2) to cycle to the next device; both players can never hold the same one, and the choice is saved locally. Each player steers only with their own device, and a chosen gamepad that is not connected shows ⚠ on its button. Controllers alone work too: on those screens, press LB (L1 on PlayStation) to claim that gamepad — an unclaimed pad goes to P1 (or to P2 when P1 already uses a gamepad), and pressing it again hands it to the other player, swapping their devices; two players pressing LB once each get P1 = gamepad 1 and P2 = gamepad 2. Menu buttons such as A / B / Select work from any gamepad. P2 is the pink worm.
 - Best of 3 rounds: hitting the opponent's body or the opponent's shed skin loses the round. In a head-on collision the longer worm wins; equal lengths knock each other out (a draw).

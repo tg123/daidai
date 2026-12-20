@@ -450,6 +450,8 @@ func _update_fish(creature: Dictionary, delta: float) -> bool:
 			bumped[id] = true
 			if _push_bean(bean, facing, rng.randf_range(2.0, 3.2)):
 				creature["bumps"] = int(creature["bumps"]) + 1
+				# Lets the "eat a fish-bumped bean" mission recognise it later.
+				bean["fish_bumped"] = true
 				fish_bumped_bean.emit(_bean_cell(bean))
 				if audio != null:
 					audio.play("plop")

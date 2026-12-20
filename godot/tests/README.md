@@ -15,7 +15,7 @@ The retired browser suite defined 40 test bodies (52 runs after expanding the 13
 
 The old game-specific DOM selectors and mutable `window.__test` bridge are not retained. `Web Preview + ?e2e=1` exposes a read-only state snapshot for exported-browser assertions; production exports expose nothing.
 
-`progression_test.gd` covers features added after the migration: date-seeded daily challenge rules, reproducible layouts, daily best/streak records, share text, achievements (unlocking, persistence, god-mode suspension), the achievements wall, and translations for every locale.
+`progression_test.gd` covers features added after the migration: date-seeded daily challenge rules, reproducible layouts, daily best/streak records, share text, achievements (unlocking, persistence, god-mode suspension), the achievements wall, per-run missions (rolls, daily seeding, mode scaling, rewards, versus/god-mode handling, panel layout), and translations for every locale. Missions pay bonus score, so they stay off under `DAIDAI_TEST=1` unless a test sets `missions_enabled`.
 
 `performance_test.gd` runs effect regressions before the render benchmark, including in CI: 60 storm samples of 40 simultaneous burst/rain triggers plus particle/ripple updates must have p95 CPU time below 16 ms, with no new nodes, timers, meshes, materials, or shaders. It also checks bounded cosmetic budgets, slot reuse, reset cancellation, sustained-low-FPS quality reduction, and uncapped playable falling beans. The headless CPU budget is not a GPU FPS guarantee.
 
