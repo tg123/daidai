@@ -38,6 +38,8 @@ func _run() -> void:
 	_test_next_wave_recalls_row(game)
 	_test_swims_between_waves(game)
 	_test_swim_waits_for_worm(game)
+	_test_swim_keeps_wave_schedule(game)
+	_test_swim_holds_rear_off_head(game)
 	_test_wave_hurts_worm_inside(game)
 	_test_hits_enrage(game)
 	_test_rows_cycle_attacks(game)
@@ -49,6 +51,11 @@ func _run() -> void:
 	_test_timeout_leaves_without_penalty(game)
 	_test_paused_catfish_freezes(game)
 	_test_reset_clears_catfish(game)
+	_test_row_picks_clear_lane(game)
+	_test_eaten_rows_add_no_beans(game)
+	_test_gilded_rows_stay_temporary(game)
+	_test_leaving_takes_row_back(game)
+	_test_daily_restart_ignores_catfish(game)
 	_test_daily(game)
 	_test_versus_has_no_catfish(game)
 	_test_debug_key(game)
@@ -391,6 +398,55 @@ func _test_swim_waits_for_worm(game: DaiDaiGame) -> void:
 	_check(catfish.state == "rear", "the catfish carries on once the worm moves away")
 
 
+func _test_swim_keeps_wave_schedule(game: DaiDaiGame) -> void:
+	var catfish := _fresh(game)
+	_land(game, _spot(game))
+	var wave_every := catfish.wave_interval()
+	_advance_until(catfish, "swim", wave_every)
+	_check(catfish.state == "swim", "the catfish swims before its next wave")
+	_advance_until(catfish, "up", 10.0)
+	_check(catfish.state == "up" and catfish.cell == catfish.swim_target, "the catfish arrives at its new spot")
+	_check(catfish.wave_timer < wave_every, "a short swim arrives before the next wave is due")
+	var last_timer := catfish.wave_timer
+	var guard := 0.0
+	while catfish.state == "up" and guard < wave_every:
+		last_timer = catfish.wave_timer
+		catfish.advance(STEP)
+		guard += STEP
+	_check(catfish.state == "rear", "the catfish rears up after its swim")
+	_check(
+		last_timer + STEP >= wave_every - 0.001,
+		"swimming does not bring the next wave forward",
+	)
+
+
+func _test_swim_holds_rear_off_head(game: DaiDaiGame) -> void:
+	var catfish := _fresh(game)
+	_land(game, _spot(game))
+	var wave_every := catfish.wave_interval()
+	_advance_until(catfish, "swim", wave_every)
+	_advance_until(catfish, "up", 10.0)
+	_check(catfish.state == "up" and catfish.swam, "the catfish has just arrived from a swim")
+	# The worm slips inside the new spot's wave zone during the swim.
+	var head := Vector2(catfish.cell) + Vector2(3, 0)
+	_set_worm(game, _row(head, Vector2.UP), Vector2.UP)
+	catfish.wave_timer = wave_every
+	_advance(catfish, 1.0)
+	_check(catfish.state == "up", "the catfish does not rear up with the head already in its wave")
+	_set_worm(game, _row(Vector2(1, 1), Vector2.RIGHT), Vector2.RIGHT)
+	catfish.advance(STEP)
+	_check(catfish.state == "rear", "the catfish rears up once the head is clear")
+	# The hold is brief, so a worm lingering beside it cannot stall its waves.
+	catfish = _fresh(game)
+	_land(game, _spot(game))
+	_advance_until(catfish, "swim", wave_every)
+	_advance_until(catfish, "up", 10.0)
+	_set_worm(game, _row(Vector2(catfish.cell) + Vector2(3, 0), Vector2.UP), Vector2.UP)
+	catfish.wave_timer = wave_every
+	_advance_until(catfish, "rear", DaiDaiCatfishBoss.SWIM_REAR_HOLD + STEP * 2.0)
+	_check(catfish.state == "rear", "the catfish rears up anyway after a short hold")
+
+
 func _test_wave_hurts_worm_inside(game: DaiDaiGame) -> void:
 	var catfish := _fresh(game)
 	var center := Vector2(_spot(game))
@@ -711,3 +767,128 @@ func _test_translations() -> void:
 		_check(String(strings.get("fx.catfishArrive", "")).contains("{hp}"), "%s shows catfish HP" % locale)
 		var hit := String(strings.get("fx.catfishHit", ""))
 		_check(hit.contains("{hits}") and hit.contains("{hp}"), "%s shows the hit counter" % locale)
+
+
+func _test_row_picks_clear_lane(game: DaiDaiGame) -> void:
+	for blocker in ["mushroom", "shed_skin"]:
+		var catfish := _fresh(game)
+		var spot := _spot(game)
+		var lanes := catfish.lane_directions(spot)
+		_check(lanes.size() >= 2, "the test spot has a choice of lanes")
+		var open_lane := lanes[lanes.size() - 1]
+		for direction in lanes:
+			if direction == open_lane:
+				continue
+			if blocker == "mushroom":
+				var at := Vector2(spot + direction * (DaiDaiCatfishBoss.LINE_START + 2))
+				game.mushrooms.append({"x": at.x, "y": at.y, "life": 999999})
+			else:
+				var at := Vector2(spot + direction * (DaiDaiCatfishBoss.LINE_START - 1))
+				game.shed_skin.append({"x": at.x, "y": at.y, "life": 999999, "owner": 0})
+		_land(game, spot)
+		_check(catfish.lane == open_lane, "the landing row avoids a lane with %s" % blocker)
+		_check(catfish.spat.size() == DaiDaiCatfishBoss.LINE_LENGTH, "the landing row is complete")
+		for _wave in range(4):
+			# Telegraphed down a lane that has since been blocked, the row still comes out whole.
+			catfish.lane = lanes[0]
+			catfish._raise_wave(true)
+			_check(catfish.lane == open_lane, "a wave re-aims its row away from %s" % blocker)
+			_check(catfish.spat.size() == DaiDaiCatfishBoss.LINE_LENGTH, "every wave spits a full row")
+
+
+func _test_eaten_rows_add_no_beans(game: DaiDaiGame) -> void:
+	var catfish := _fresh(game)
+	_land(game, _spot(game))
+	var before := game.bean_spawner.beans.size()
+	var lane := Vector2(catfish.lane)
+	var far_end := Vector2(catfish.cell) + lane * (DaiDaiCatfishBoss.LINE_START + DaiDaiCatfishBoss.LINE_LENGTH)
+	for bean in catfish.spat:
+		bean["drop_phase"] = 0.0
+	_set_worm(game, _row(far_end, -lane), -lane)
+	game.combo_color = -1
+	game.combo_count = 0
+	for _i in range(DaiDaiCatfishBoss.LINE_LENGTH):
+		game._game_update()
+	game.golden_projectiles.clear()
+	_check(
+		game.bean_spawner.beans.size() == before - DaiDaiCatfishBoss.LINE_LENGTH,
+		"eating a catfish row spawns no permanent replacements",
+	)
+	_set_worm(game, _row(Vector2(6, 1), Vector2.RIGHT), Vector2.RIGHT)
+	catfish._raise_wave(true)
+	_check(game.bean_spawner.beans.size() == before, "eating rows never grows the bean pool")
+	# A laser gilds the next row, and neither the hit nor the gold adds beans.
+	lane = Vector2(catfish.lane)
+	far_end = Vector2(catfish.cell) + lane * (DaiDaiCatfishBoss.LINE_START + DaiDaiCatfishBoss.LINE_LENGTH)
+	_set_worm(game, _row(far_end, -lane), -lane)
+	game._spawn_projectile(game.player_one)
+	for _i in range(40):
+		game._update_projectiles()
+	var row_gold: Array[Dictionary] = []
+	for gold in game.gold_beans:
+		if gold.has("catfish_row"):
+			row_gold.append(gold)
+	_check(not row_gold.is_empty(), "the laser gilds row beans")
+	_check(
+		game.bean_spawner.beans.size() + row_gold.size() == before,
+		"gilding row beans with the laser spawns no replacements",
+	)
+	var beans_now := game.bean_spawner.beans.size()
+	var at := Vector2(row_gold[0]["x"], row_gold[0]["y"]) if not row_gold.is_empty() else Vector2.ZERO
+	game._advance_player(game.player_one, at - lane, at)
+	_check(game.bean_spawner.beans.size() == beans_now, "eating row gold adds no bean")
+
+
+func _test_gilded_rows_stay_temporary(game: DaiDaiGame) -> void:
+	var catfish := _fresh(game)
+	_land(game, _spot(game))
+	var before := game.bean_spawner.beans.size()
+	game._gild_board_beans(game.game_clock_ms)
+	game._revert_expired_rainbow_gold()
+	_check(game.bean_spawner.beans.size() == before, "rainbow-gilded row beans turn back")
+	var rejoined := game.bean_spawner.beans.all(func(bean: Dictionary) -> bool: return catfish.spat.has(bean))
+	_check(rejoined, "turned-back row beans rejoin the row")
+	catfish._raise_wave(true)
+	_check(game.bean_spawner.beans.size() == before, "the next wave recalls turned-back row beans")
+	game._gild_board_beans(game.game_clock_ms)
+	catfish._leave()
+	_advance(catfish, DaiDaiCatfishBoss.LEAVE_TIME + STEP)
+	game._revert_expired_rainbow_gold()
+	_check(game.bean_spawner.beans.is_empty(), "row gold that turns back after the catfish left vanishes")
+
+
+func _test_leaving_takes_row_back(game: DaiDaiGame) -> void:
+	var catfish := _fresh(game)
+	_land(game, _spot(game))
+	var row := catfish.spat.duplicate()
+	_check(row.size() == DaiDaiCatfishBoss.LINE_LENGTH, "the catfish has a row out before leaving")
+	catfish._leave()
+	_advance(catfish, DaiDaiCatfishBoss.LEAVE_TIME + STEP)
+	_check(not catfish.is_active(), "the catfish is gone")
+	for bean in row:
+		_check(catfish._bean_index(bean) < 0, "a departing catfish takes its last row with it")
+	_check(game.bean_spawner.beans.is_empty(), "rows never pile up across visits")
+
+
+func _bean_layout(game: DaiDaiGame) -> Array:
+	var layout := []
+	for bean in game.bean_spawner.beans:
+		layout.append([float(bean["x"]), float(bean["y"]), int(bean["color"])])
+	return layout
+
+
+func _test_daily_restart_ignores_catfish(game: DaiDaiGame) -> void:
+	game.set_daily_mode(true, 20261204)
+	game.reset_game(true)
+	var clean := _bean_layout(game)
+	var spot := Vector2i(-1, -1)
+	for bean in game.bean_spawner.beans:
+		var at := Vector2i(int(bean["x"]), int(bean["y"]))
+		if not game.catfish.lane_directions(at).is_empty():
+			spot = at
+			break
+	_check(spot.x >= 0, "a daily bean sits where the catfish can surface")
+	game.catfish.spawn(spot)
+	game.reset_game(true)
+	_check(_bean_layout(game) == clean, "restarting a daily mid-visit keeps the seeded bean layout")
+	game.set_daily_mode(false)

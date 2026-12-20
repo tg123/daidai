@@ -79,6 +79,10 @@ const SWIM_ATTEMPTS := 16
 ## Its swim path keeps this far from the worm; it stops when the worm comes close.
 const SWIM_PATH_CLEAR := 3.0
 const SWIM_WAIT_RADIUS := 2.2
+## After a swim it holds its rear-up this long while the head is within the wave
+## radius plus SWIM_REAR_MARGIN of its new spot.
+const SWIM_REAR_HOLD := 2.0
+const SWIM_REAR_MARGIN := 1.0
 const SCHEDULE_JITTER := 12.0
 const LANES: Array[Vector2i] = [Vector2i.RIGHT, Vector2i.LEFT, Vector2i.DOWN, Vector2i.UP]
 ## Seconds of active play; "stay" is how long it waits to be driven off.
@@ -103,6 +107,8 @@ var pos := Vector2.ZERO
 var swim_target := Vector2i.ZERO
 var swim_tried := false
 var swim_waiting := false
+## True from arriving at a swim target until the next rear-up starts.
+var swam := false
 var wake := 0.0
 var lane := Vector2i.RIGHT
 var hits := 0
@@ -116,6 +122,8 @@ var hurt := 0.0
 var wave_flash := -1.0
 var waves := 0
 ## Orange beans spat by the latest wave; the next wave takes back uneaten ones.
+## Row beans carry "catfish_row", so eating or gilding them never adds a
+## permanent replacement bean.
 var spat: Array[Dictionary] = []
 var rng := RandomNumberGenerator.new()
 var schedule_rng := RandomNumberGenerator.new()
@@ -127,6 +135,8 @@ var audio: DaiDaiAudio
 var hud: DaiDaiHUD
 var creatures: DaiDaiPondCreatures
 var is_blocked: Callable
+## True for cells that kill the worm (shed skin); rows avoid lanes crossing them.
+var is_hazard: Callable
 var visuals := {}
 var materials := {}
 var sphere_mesh: SphereMesh
@@ -303,16 +313,20 @@ func advance(delta: float) -> void:
 				swim_target = _pick_swim_target()
 				if swim_target.x >= 0:
 					_set_state("swim")
-			elif wave_timer >= wave_every:
+			elif wave_timer >= wave_every and not _holding_rear():
+				swam = false
 				_start_rear()
 		"swim":
 			stay += delta
+			# The wave clock keeps running while it swims, so it rears on schedule.
+			wave_timer += delta
 			if stay >= float(params()["stay"]):
 				_leave()
 			elif _swim(delta):
 				cell = swim_target
 				pos = Vector2(cell)
-				_start_rear()
+				swam = true
+				_set_state("up")
 		"rear":
 			stay += delta
 			if t >= REAR_TIME:
@@ -347,6 +361,7 @@ func spawn(at: Vector2i = Vector2i(-1, -1)) -> bool:
 	stagger = 0.0
 	swim_tried = false
 	swim_waiting = false
+	swam = false
 	hits = 0
 	stay = 0.0
 	wave_timer = 0.0
@@ -402,6 +417,15 @@ func _swim(delta: float) -> bool:
 			wake = 0.35
 			effects.spawn_ripple(Vector3(pos.x, 0.0, pos.y), 2.2, 0.7, 0.7)
 	return pos.distance_to(Vector2(swim_target)) <= 0.001
+
+
+## Just after a swim it holds its rear-up (up to SWIM_REAR_HOLD seconds) while
+## the head is already inside the wave zone, so it never surfaces onto the worm.
+func _holding_rear() -> bool:
+	return (
+		swam and t < SWIM_REAR_HOLD
+		and _head_distance(Vector2(cell)) < float(params()["radius"]) + SWIM_REAR_MARGIN
+	)
 
 
 func _pick_swim_target() -> Vector2i:
@@ -465,6 +489,12 @@ func _clear() -> void:
 	state = ""
 	t = 0.0
 	hits = 0
+	# Its last row leaves with it, so rows never pile up across visits.
+	if spawner != null:
+		for bean in spat:
+			var index := _bean_index(bean)
+			if index >= 0:
+				spawner.remove_at(index)
 	spat.clear()
 	wave_flash = -1.0
 	_clear_visuals()
@@ -503,6 +533,8 @@ func _raise_wave(harmful: bool = false) -> void:
 			spawner.remove_at(index)
 	spat.clear()
 	row_color = ROW_CYCLE[waves % ROW_CYCLE.size()]
+	# Things may have moved into the telegraphed lane since it reared up.
+	_choose_lane(true)
 	var lane_from := center + Vector2(lane) * radius
 	var lane_to := center + Vector2(lane) * (LINE_START + LINE_LENGTH - 0.5)
 	var swallowed := 0
@@ -515,14 +547,17 @@ func _raise_wave(harmful: bool = false) -> void:
 			<= LANE_RADIUS
 		)
 		if in_wave or in_lane:
+			if not bean.has("catfish_row"):
+				swallowed += 1
 			spawner.remove_at(i)
-			swallowed += 1
 	for step in range(LINE_LENGTH):
 		var target := Vector2(cell + lane * (LINE_START + step))
 		if is_blocked.is_valid() and bool(is_blocked.call(target)):
 			continue
 		spawner.add_bean(target, row_color, true)
-		spat.append(spawner.beans[spawner.beans.size() - 1])
+		var row_bean := spawner.beans[spawner.beans.size() - 1]
+		row_bean["catfish_row"] = true
+		spat.append(row_bean)
 	for _i in range(swallowed):
 		spawner.spawn_bean()
 	waves += 1
@@ -554,10 +589,51 @@ func lane_directions(at: Vector2i) -> Array[Vector2i]:
 	return result
 
 
-func _choose_lane() -> void:
-	var options := lane_directions(cell)
-	if not options.is_empty():
-		lane = options[rng.randi_range(0, options.size() - 1)]
+## Picks a lane whose whole row can be spat with no shed skin between the row
+## and the catfish; failing that, the clearest one, so a wave is never held up.
+## keep_current holds the telegraphed lane while it is still among the best.
+func _choose_lane(keep_current: bool = false) -> void:
+	var best: Array[Vector2i] = []
+	var best_score := -1
+	for direction in lane_directions(cell):
+		var score := _lane_score(direction)
+		if score > best_score:
+			best_score = score
+			best.clear()
+		if score == best_score:
+			best.append(direction)
+	if best.is_empty() or (keep_current and lane in best):
+		return
+	lane = best[rng.randi_range(0, best.size() - 1)]
+
+
+## Row cells the wave can fill (beans it swallows don't count against it),
+## with a large bonus when the path back to the catfish has no shed skin.
+func _lane_score(direction: Vector2i) -> int:
+	var score := 0
+	for step in range(LINE_LENGTH):
+		var target := Vector2(cell + direction * (LINE_START + step))
+		if (
+			not is_blocked.is_valid()
+			or not bool(is_blocked.call(target))
+			or (spawner != null and spawner.has_cell(target))
+		):
+			score += 1
+	if is_hazard.is_valid():
+		for step in range(1, LINE_START + LINE_LENGTH):
+			if bool(is_hazard.call(Vector2(cell + direction * step))):
+				return score
+	return score + LINE_LENGTH + 1
+
+
+## A gilded row bean that turns back joins the current row (so the next wave
+## recalls it); returns false once the catfish is gone and the bean should vanish.
+func adopt_row_bean(bean: Dictionary) -> bool:
+	if not is_active():
+		return false
+	bean["catfish_row"] = true
+	spat.append(bean)
+	return true
 
 
 func _pick_spot() -> Vector2i:

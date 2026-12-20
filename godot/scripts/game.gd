@@ -267,6 +267,7 @@ func _ready() -> void:
 	_setup_meta()
 	creatures.setup(snake, bean_spawner, effects, audio, hud, _is_occupied)
 	catfish.setup(snake, bean_spawner, effects, audio, hud, creatures, _is_occupied)
+	catfish.is_hazard = func(cell: Vector2) -> bool: return _array_has_cell(shed_skin, cell)
 	catfish.defeated.connect(_on_catfish_defeated)
 	catfish.wave_crashed.connect(_on_catfish_wave_crashed)
 	reset_game(false)
@@ -443,12 +444,14 @@ func reset_game(run_immediately: bool = false) -> void:
 		snake.reset(cols, rows)
 	effects.reset(cols, rows)
 	effects.gameplay_driven_falls = seeded_run
+	# The old catfish must be gone before beans spawn, or its wave zone would
+	# reshape the (seeded) starting layout.
+	_configure_catfish()
+	catfish.reset(cols, rows)
 	bean_spawner.reset(cols, rows, _is_occupied)
 	bean_spawner.gameplay_driven_drops = seeded_run
 	growth_pending = start_length - DaiDaiRules.START_LENGTH
 	creatures.reset(cols, rows)
-	_configure_catfish()
-	catfish.reset(cols, rows)
 	_fit_camera()
 	_show_message("" if run_immediately else _start_prompt())
 	if run_immediately:
@@ -662,7 +665,9 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 		var bean: Dictionary = sweep_pending.pop_front()
 		worm.eaten_colors.push_front(int(bean["color"]))
 		_eat_bean(bean, creatures.claim_bean_bonus(bean), player)
-		_spawn_replacement_bean()
+		# Catfish row beans are extras, so eating them adds no permanent bean.
+		if not bean.has("catfish_row"):
+			_spawn_replacement_bean()
 
 	for gold_index in range(gold_beans.size() - 1, -1, -1):
 		var gold := gold_beans[gold_index]
@@ -676,7 +681,8 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 		achievements.record_gold()
 		_play_audio("gold")
 		_spawn_particles(head, Color.GOLD, 12)
-		_spawn_replacement_bean()
+		if not gold.has("catfish_row"):
+			_spawn_replacement_bean()
 
 	for mushroom_index in range(mushrooms.size() - 1, -1, -1):
 		var mushroom := mushrooms[mushroom_index]
@@ -1033,15 +1039,16 @@ func _gild_board_beans(expires_ms: float) -> void:
 
 func _gild_beans(converted: Array[Dictionary], expires_ms: float) -> void:
 	for bean in converted:
-		gold_beans.append(
-			{
-				"x": bean["x"],
-				"y": bean["y"],
-				"life": GOLD_LIFE,
-				"expires_ms": expires_ms,
-				"revert_color": int(bean["color"]),
-			},
-		)
+		var gold := {
+			"x": bean["x"],
+			"y": bean["y"],
+			"life": GOLD_LIFE,
+			"expires_ms": expires_ms,
+			"revert_color": int(bean["color"]),
+		}
+		if bean.has("catfish_row"):
+			gold["catfish_row"] = true
+		gold_beans.append(gold)
 		_spawn_particles(Vector2(bean["x"], bean["y"]), Color.GOLD, 4)
 
 
@@ -1056,6 +1063,7 @@ func _revert_expired_rainbow_gold() -> void:
 
 func _revert_gold_bean(gold: Dictionary) -> void:
 	var cell := Vector2(gold["x"], gold["y"])
+	var row_bean := gold.has("catfish_row")
 	# The bean already sat here before the rainbow, so the snake's wider spawn
 	# exclusion zone must not move it; only overlapping entities force a respawn.
 	if (
@@ -1064,9 +1072,12 @@ func _revert_gold_bean(gold: Dictionary) -> void:
 		or _array_has_cell(gold_beans, cell)
 		or _array_has_cell(mushrooms, cell)
 	):
-		bean_spawner.spawn_bean()
-	else:
+		if not row_bean:
+			bean_spawner.spawn_bean()
+	elif not row_bean or catfish.is_active():
 		bean_spawner.add_bean(cell, int(gold["revert_color"]), false)
+		if row_bean:
+			catfish.adopt_row_bean(bean_spawner.beans.back())
 
 
 func _discover_recipe(recipe_id: String) -> bool:
@@ -1700,10 +1711,14 @@ func _update_projectiles() -> void:
 			var bean := bean_spawner.beans[j]
 			if _projectile_hits(projectile, Vector2(bean["x"], bean["y"])):
 				var hit := bean_spawner.remove_at(j)
-				gold_beans.append({"x": hit["x"], "y": hit["y"], "life": GOLD_LIFE})
+				var gold := {"x": hit["x"], "y": hit["y"], "life": GOLD_LIFE}
+				gold_beans.append(gold)
 				entities_changed = true
 				_count_laser_hit(projectile)
-				bean_spawner.spawn_bean()
+				if hit.has("catfish_row"):
+					gold["catfish_row"] = true
+				else:
+					bean_spawner.spawn_bean()
 				_spawn_particles(Vector2(hit["x"], hit["y"]), Color.GOLD, 8)
 				_play_audio("gold")
 		for j in range(shed_skin.size() - 1, -1, -1):

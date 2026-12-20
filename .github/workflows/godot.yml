@@ -86,11 +86,19 @@ jobs:
       - name: Run catfish boss tests
         shell: pwsh
         run: |
+          $stdout = Join-Path $env:RUNNER_TEMP "catfish_test.stdout.log"
+          $stderr = Join-Path $env:RUNNER_TEMP "catfish_test.stderr.log"
           $process = Start-Process -FilePath $env:GODOT `
             -ArgumentList @("--headless", "--path", "godot", "--script", "res://tests/catfish_test.gd") `
-            -NoNewWindow -Wait -PassThru
+            -NoNewWindow -Wait -PassThru `
+            -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          $output = @(Get-Content $stdout) + @(Get-Content $stderr)
+          $output | Write-Host
           if ($process.ExitCode -ne 0) {
             throw "Godot catfish boss tests failed with exit code $($process.ExitCode)."
+          }
+          if ($output -cnotcontains "Godot catfish boss test passed") {
+            throw "Godot catfish boss tests did not report success."
           }
 
       - name: Run migrated E2E regressions
