@@ -267,7 +267,11 @@ func _ready() -> void:
 	_setup_meta()
 	creatures.setup(snake, bean_spawner, effects, audio, hud, _is_occupied)
 	catfish.setup(snake, bean_spawner, effects, audio, hud, creatures, _is_occupied)
-	catfish.is_hazard = func(cell: Vector2) -> bool: return _array_has_cell(shed_skin, cell)
+	catfish.is_hazard = func(from: Vector2, to: Vector2) -> bool:
+		return _find_on_path(
+			shed_skin, from, to, DaiDaiSnake.HEAD_RADIUS + DaiDaiSnake.BODY_RADIUS,
+		) >= 0
+	catfish.is_blocked_ignoring_beans = _is_occupied_except_beans
 	catfish.defeated.connect(_on_catfish_defeated)
 	catfish.wave_crashed.connect(_on_catfish_wave_crashed)
 	reset_game(false)
@@ -2077,12 +2081,15 @@ func versus_available() -> bool:
 
 
 func _is_occupied(cell: Vector2) -> bool:
+	return bean_spawner.has_cell(cell) or _is_occupied_except_beans(cell)
+
+
+func _is_occupied_except_beans(cell: Vector2) -> bool:
 	for player in players:
 		if player.snake.has_cell(cell):
 			return true
 	return (
-		bean_spawner.has_cell(cell)
-		or _array_has_cell(shed_skin, cell)
+		_array_has_cell(shed_skin, cell)
 		or _array_has_cell(gold_beans, cell)
 		or _array_has_cell(mushrooms, cell)
 		or creatures.reserves_cell(cell)

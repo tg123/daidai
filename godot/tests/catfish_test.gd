@@ -52,6 +52,7 @@ func _run() -> void:
 	_test_paused_catfish_freezes(game)
 	_test_reset_clears_catfish(game)
 	_test_row_picks_clear_lane(game)
+	_test_lane_scoring_edge_cases(game)
 	_test_eaten_rows_add_no_beans(game)
 	_test_gilded_rows_stay_temporary(game)
 	_test_leaving_takes_row_back(game)
@@ -794,6 +795,36 @@ func _test_row_picks_clear_lane(game: DaiDaiGame) -> void:
 			catfish._raise_wave(true)
 			_check(catfish.lane == open_lane, "a wave re-aims its row away from %s" % blocker)
 			_check(catfish.spat.size() == DaiDaiCatfishBoss.LINE_LENGTH, "every wave spits a full row")
+
+
+## Blockers just off the grid points still disqualify a lane.
+func _test_lane_scoring_edge_cases(game: DaiDaiGame) -> void:
+	# Shed skin 0.82 cells beside the approach kills a worm eating the row.
+	var catfish := _fresh(game)
+	var spot := _spot(game)
+	catfish.cell = spot
+	var lanes := catfish.lane_directions(spot)
+	var lane := lanes[0]
+	var side := Vector2(-lane.y, lane.x)
+	var at := Vector2(spot + lane * (DaiDaiCatfishBoss.LINE_START - 1)) + side * 0.82
+	game.shed_skin.append({"x": at.x, "y": at.y, "life": 999999, "owner": 0})
+	var clear_score := catfish._lane_score(lanes[lanes.size() - 1])
+	_check(
+		catfish._lane_score(lane) < clear_score,
+		"shed skin within collision range of the approach marks the lane unsafe",
+	)
+	game.shed_skin.clear()
+	# A bean the worm keeps out of reach still blocks its row cell after the wave.
+	catfish = _fresh(game)
+	catfish.cell = spot
+	var row_cell := Vector2(spot + lane * DaiDaiCatfishBoss.LINE_START)
+	var worm_head := row_cell + side * 0.8
+	_set_worm(game, _row(worm_head, side), side)
+	game.bean_spawner.add_bean(row_cell, 0, false)
+	_check(
+		catfish._lane_score(lane) < DaiDaiCatfishBoss.LINE_LENGTH * 2 + 1,
+		"a row cell beside the worm counts as blocked even with a bean on it",
+	)
 
 
 func _test_eaten_rows_add_no_beans(game: DaiDaiGame) -> void:

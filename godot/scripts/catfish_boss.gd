@@ -135,8 +135,11 @@ var audio: DaiDaiAudio
 var hud: DaiDaiHUD
 var creatures: DaiDaiPondCreatures
 var is_blocked: Callable
-## True for cells that kill the worm (shed skin); rows avoid lanes crossing them.
+## is_hazard(from, to): true when a worm moving from -> to hits something lethal
+## (shed skin); rows avoid lanes whose approach crosses it.
 var is_hazard: Callable
+## Like is_blocked but ignoring beans, which the wave swallows before spitting.
+var is_blocked_ignoring_beans: Callable
 var visuals := {}
 var materials := {}
 var sphere_mesh: SphereMesh
@@ -613,16 +616,16 @@ func _lane_score(direction: Vector2i) -> int:
 	var score := 0
 	for step in range(LINE_LENGTH):
 		var target := Vector2(cell + direction * (LINE_START + step))
-		if (
-			not is_blocked.is_valid()
-			or not bool(is_blocked.call(target))
-			or (spawner != null and spawner.has_cell(target))
-		):
+		var check := is_blocked_ignoring_beans if is_blocked_ignoring_beans.is_valid() else is_blocked
+		if not check.is_valid() or not bool(check.call(target)):
 			score += 1
-	if is_hazard.is_valid():
-		for step in range(1, LINE_START + LINE_LENGTH):
-			if bool(is_hazard.call(Vector2(cell + direction * step))):
-				return score
+	# The worm eats the row toward the catfish, so sweep that whole approach.
+	if is_hazard.is_valid() and bool(
+		is_hazard.call(
+			Vector2(cell + direction), Vector2(cell + direction * (LINE_START + LINE_LENGTH - 1)),
+		)
+	):
+		return score
 	return score + LINE_LENGTH + 1
 
 
