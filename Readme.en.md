@@ -83,7 +83,7 @@ Your best score per day and your consecutive-day streak are tracked locally (no 
 
 ### ⏱️ Time Attack
 
-Press **⏱️ Time Attack** (keyboard T / gamepad LT) on the start or game-over screen: score as much as you can in 2 minutes — a good fit for a quick session on your phone.
+Press **⏱️ Time Attack** (keyboard T / gamepad LT; on Android builds with the Google Play Games leaderboard, LT stays with the leaderboard) on the start or game-over screen: score as much as you can in 2 minutes — a good fit for a quick session on your phone.
 
 - The countdown (⏳) sits in the top bar and stops while paused or when the window loses focus; in the last 10 seconds it turns red and pulses with a tick every second.
 - ⏰ **Clock beans** appear about 8 seconds in and then every 12–18 seconds (at most one at a time; each lasts 10 seconds and blinks for its last 3). Eating one adds +5 seconds but scores nothing and does not grow the worm, so you decide whether the detour is worth it.

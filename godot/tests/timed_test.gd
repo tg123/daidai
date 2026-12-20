@@ -397,8 +397,9 @@ func _press_key(game: DaiDaiGame, keycode: Key) -> void:
 	game.get_viewport().push_input(key)
 
 
-func _pull_trigger(game: DaiDaiGame, value: float) -> void:
+func _pull_trigger(game: DaiDaiGame, value: float, device: int = 0) -> void:
 	var motion := InputEventJoypadMotion.new()
+	motion.device = device
 	motion.axis = JOY_AXIS_TRIGGER_LEFT
 	motion.axis_value = value
 	game.get_viewport().push_input(motion)
@@ -418,10 +419,19 @@ func _test_menu_shortcuts(game: DaiDaiGame) -> void:
 	_check(game.is_timed(), "LT switches to Time Attack")
 	_pull_trigger(game, 0.9)
 	_check(game.is_timed(), "holding LT fires once")
+	_pull_trigger(game, 0.0, 1)
+	_pull_trigger(game, 0.9)
+	_check(game.is_timed(), "another pad releasing LT does not re-arm a held trigger")
 	_pull_trigger(game, 0.0)
 	_pull_trigger(game, 1.0)
 	_check(not game.is_timed(), "LT again switches back to classic")
 	_pull_trigger(game, 0.0)
+	# Where the Play Games leaderboard is shown, LT stays with it.
+	game.hud.leaderboard_button.visible = true
+	_pull_trigger(game, 1.0)
+	_check(not game.is_timed(), "LT opens the leaderboard instead of Time Attack when it is shown")
+	_pull_trigger(game, 0.0)
+	game.hud.leaderboard_button.visible = false
 	game.set_paused(false)
 	_check(not meta.timed_button.visible, "the menu is hidden while playing")
 	_press_key(game, KEY_T)

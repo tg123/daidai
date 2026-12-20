@@ -73,6 +73,12 @@ All headings use the same movement speed. Releasing direction input keeps the cu
 
 Debug builds also expose direct effect testing: `1`–`5` trigger the five color powers, `6` adds one growth unit, `7`/`8`/`9` fire a rainbow, red-blue duet, or red-purple three-plus-two sequence combo without recording a recipe discovery, and `Shift`+`1`/`2`/`3`/`4` summon a fish, dragonfly, frog, or turtle. Release exports disable these shortcuts.
 
+Burst particles and rain reuse prebuilt instanced renderers instead of creating meshes, materials, and GPU particle systems during play. Transparent idle instances submit their shaders during startup, before the first effect. Cosmetic bursts and ripples have fixed budgets; playable falling beans are never capped.
+
+GL Compatibility (web and mobile) compiles each new material, light, and canvas shader combination synchronously on first draw, which froze the first gold magic for up to ~0.8 s and the first mushroom, turtle, or rain for 40-550 ms. During startup the game draws one of each lazily compiled visual (gold projectile with its light and glow, mushroom, shed skin, every pond creature, turtle warning marker, rain filter) under the opaque pond floor for a few frames, then frees the nodes but keeps their materials so the compiled shaders stay cached. The achievement wall builds its rows once and only updates them on reopen.
+
+Native builds start at full quality and automatically simplify pond shaders, decoration, rain, shadows, and glow after sustained rendering below 45 FPS. Startup and suspension stalls are ignored, and quality stays reduced for the session rather than oscillating. To override effect quality, launch with `-- --quality=low` or `-- --quality=high`; forced high quality disables automatic reduction.
+
 ## Browser export
 
 The `Web` preset produces a single-threaded WebAssembly build that works on GitHub Pages and itch.io without cross-origin-isolation headers:
@@ -110,6 +116,37 @@ To also publish the AAB to the Google Play internal testing track, add a `PLAY_S
 The Android version code is derived from the release tag as `major * 1000000 + minor * 1000 + patch` (for example `v2.0.1` → `2000001`), continuing the scheme of the earlier Tauri build (`0.1.0` → `1000`).
 
 To re-upload an existing release's AAB or push it to another track, run the **Google Play Upload** workflow manually.
+
+## Leaderboard and achievements
+
+`scripts/online_services.gd` (`DaiDaiOnlineServices`) is a platform-agnostic facade for online leaderboards and achievements.
+
+- **Leaderboard:** the game submits each normal-mode solo run's score (not Daidai/Hard mode, versus, daily, or god-mode runs) and, at startup, the saved best of those eligible runs (kept separately from the local hi-score, which can include god-mode runs). The HUD shows a trophy button while paused or after game over; `L` or LT also opens it.
+- **Achievements:** every local unlock from `DaiDaiAchievements` (which already applies the mode and god-mode rules) is mirrored, and achievements unlocked earlier are sent again once per launch so existing players are backfilled. The achievements wall shows a Play Games trophy button in its header; `L` or LT also opens it while the wall is open.
+
+| Platform | Backend |
+| --- | --- |
+| Android AAB (Gradle build) | Google Play Games Services |
+| Android APK (non-Gradle), Windows, macOS, Web, Xbox | None yet: local hi-score and local achievements only, Play Games buttons hidden |
+
+To enable Google Play Games:
+
+1. In Play Console, set up Play Games Services for `io.github.tg123.daidai` and link the Android OAuth client for the upload and app-signing certificates.
+2. Create a leaderboard (integer score, larger is better) and one achievement per entry in `DaiDaiAchievements.DEFINITIONS` (mark `secret_meteor` hidden). Published achievements cannot be deleted, so test with Play Games testers first.
+3. Set the IDs in `project.godot`; none are secret. Each feature is enabled only when its IDs are set, and unmapped achievements are skipped:
+   ```ini
+   [daidai]
+   play_games/app_id="123456789012"
+   play_games/leaderboard_id="CgkI..."
+   play_games/achievements={
+   "first_bean": "CgkI...",
+   "score_500": "CgkI..."
+   }
+   ```
+4. Update `PRIVACY.md` and `public/privacy.html` (all locales): the policy currently states the game transmits nothing and uses no third-party SDKs.
+5. Release as usual. `addons/daidai_play_games` packages the plugin only for Gradle exports with a non-empty `app_id`, because the Play Games SDK needs its `APP_ID` manifest entry.
+
+The bundled AARs are from [godot-play-game-services](https://github.com/godot-sdk-integrations/godot-play-game-services) v3.4.0 (MIT, see `addons/daidai_play_games/LICENSE`). Players are signed in automatically if Play Games already knows them; otherwise, the first Play Games button tap prompts sign-in. Scores and unlocks earned while signed out are kept in memory (best score only) and sent after sign-in. Failed requests are retried on the next sign-in, new score or unlock, or Play Games button tap.
 
 ## Microsoft Store (Windows)
 
