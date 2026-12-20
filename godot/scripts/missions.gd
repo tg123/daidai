@@ -66,6 +66,8 @@ var tier := TIER_NORMAL
 var reward_scale := 1
 var _last_ids: Array[String] = []
 var _magic_colors := {}
+## Reward handlers may complete further missions re-entrantly; pay the sweep once.
+var _swept := false
 
 
 static func definition(id: String) -> Dictionary:
@@ -155,6 +157,7 @@ func start(
 func set_missions(definitions: Array[Dictionary]) -> void:
 	active = true
 	suspended = false
+	_swept = false
 	_magic_colors.clear()
 	missions.clear()
 	_last_ids.clear()
@@ -260,5 +263,6 @@ func _set_progress(index: int, value: int) -> void:
 		return
 	mission["done"] = true
 	completed.emit(index)
-	if all_done():
+	if all_done() and not _swept:
+		_swept = true
 		swept.emit()

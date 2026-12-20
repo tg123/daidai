@@ -48,6 +48,9 @@ func _run() -> void:
 	_test_missions_in_game(game)
 	_test_mission_modes(game)
 	_test_mission_panel(game)
+	_test_mission_ui_resize_and_toast(game)
+	_test_score_mission_reconciles(game)
+	_test_fish_tag_survives_rainbow(game)
 
 	# Let the heartbeat loop's fade-out finish so its playback is released.
 	await create_timer(0.3).timeout
@@ -921,6 +924,109 @@ func _test_mission_panel(game: DaiDaiGame) -> void:
 			"the mission panel stays on a %s screen clear of the utility buttons: %s" % [screen, rect],
 		)
 	_resize_ui(game, full_size)
+	game.missions_enabled = false
+	game.reset_game(false)
+
+
+func _test_mission_ui_resize_and_toast(game: DaiDaiGame) -> void:
+	var panel := game.mission_panel
+	var meta := game.meta_ui
+	var full_size: Vector2 = game.hud.ui_root.size
+	game.missions_enabled = true
+	game.reset_game(false)
+	_resize_ui(game, Vector2(440.0, 640.0))
+	# Only the UI root resizes here: the game's own UI refresh does not run.
+	game.hud.ui_root.size = Vector2(370.0, 640.0)
+	game.hud._apply_responsive_layout()
+	var rect := panel.get_rect()
+	_check(
+		rect.end.x <= 370.0 and not rect.intersects(game.hud.utility_container.get_rect()),
+		"the mission panel re-lays out when the UI root resizes on its own: %s" % [rect],
+	)
+
+	_resize_ui(game, Vector2(360.0, 640.0))
+	meta.toast_label.text = "⚡ Mission complete: Turn 10 things gold with the Holy Laser +200"
+	meta._layout()
+	var toast := meta.toast_panel.get_rect()
+	_check(
+		toast.position.x >= 0.0 and toast.end.x <= 360.0
+		and meta.toast_label.autowrap_mode != TextServer.AUTOWRAP_OFF
+		and toast.size.y > meta.toast_label.get_line_height() * 2.0,
+		"a long toast wraps inside a 360px screen: %s" % [toast],
+	)
+	meta.toast_label.text = "🏅 +80"
+	meta._layout()
+	toast = meta.toast_panel.get_rect()
+	_check(
+		meta.toast_label.autowrap_mode == TextServer.AUTOWRAP_OFF and toast.size.x < 200.0
+		and is_equal_approx(toast.get_center().x, 180.0),
+		"a short toast keeps its natural centered width: %s" % [toast],
+	)
+	meta.toast_label.text = ""
+	_resize_ui(game, full_size)
+	game.missions_enabled = false
+	game.reset_game(false)
+
+
+func _test_score_mission_reconciles(game: DaiDaiGame) -> void:
+	var missions := game.missions
+	game.missions_enabled = true
+	game.mode = DaiDaiGame.MODE_NORMAL
+	game.reset_game(false)
+	game.set_paused(false)
+	_set_missions(game, ["score", "frog"])
+	var sweeps: Array[int] = [0]
+	var count_sweep := func() -> void: sweeps[0] += 1
+	missions.swept.connect(count_sweep)
+	game.lives = 2
+	game.score = 350
+	game.creatures.frog_scared.emit(Vector2.ZERO)
+	missions.swept.disconnect(count_sweep)
+	_check(
+		bool(missions.missions[0]["done"]) and missions.all_done(),
+		"a frog reward that reaches the score goal completes the score mission at once",
+	)
+	_check(
+		sweeps[0] == 1 and game.lives == 3,
+		"a nested score completion pays the sweep once: %d sweeps, %d lives" % [sweeps[0], game.lives],
+	)
+	game.missions_enabled = false
+	game.reset_game(false)
+
+
+func _test_fish_tag_survives_rainbow(game: DaiDaiGame) -> void:
+	var missions := game.missions
+	game.missions_enabled = true
+	game.mode = DaiDaiGame.MODE_NORMAL
+	game.reset_game(false)
+	game.set_paused(false)
+	_set_missions(game, ["fish"])
+	game.gold_beans.clear()
+	var cell := game._find_free_cell(100)
+	game.bean_spawner.add_bean(cell, 0, false)
+	game.bean_spawner.beans.back()["fish_bumped"] = true
+	var converted: Array[Dictionary] = [game.bean_spawner.consume_at(cell)]
+	game._gild_beans(converted, game.game_clock_ms - 1.0)
+	game._revert_expired_rainbow_gold()
+	var index := game.bean_spawner.index_at(cell)
+	_check(
+		index >= 0 and game.bean_spawner.beans[index].has("fish_bumped"),
+		"a fish-bumped bean keeps its tag through a rainbow and back",
+	)
+	game._eat_bean(game.bean_spawner.consume_at(cell))
+	_check(
+		int(missions.missions[0]["progress"]) == 1,
+		"eating a reverted fish-bumped bean counts for the fish mission",
+	)
+	var head := game.snake.cells[0]
+	var target := DaiDaiRules.wrap_position(head + game.snake.next_direction, game.cols, game.rows)
+	game.gold_beans.append(
+		{"x": target.x, "y": target.y, "life": DaiDaiGame.GOLD_LIFE, "fish_bumped": true},
+	)
+	game.god_mode = true
+	game._game_update()
+	game.god_mode = false
+	_check(bool(missions.missions[0]["done"]), "eating a gilded fish-bumped bean counts for the fish mission")
 	game.missions_enabled = false
 	game.reset_game(false)
 

@@ -22,6 +22,7 @@ var expanded := false
 var sweep_reward := ""
 var reduced_quality := false
 var _shown := false
+var _requested_shown := false
 var _signature := ""
 
 
@@ -54,6 +55,15 @@ func setup(owner_hud: DaiDaiHUD, missions: DaiDaiMissions) -> void:
 	footer_label = _label(Color(1.0, 1.0, 1.0, 0.75))
 	body.add_child(footer_label)
 	visible = false
+	# Resizes while gameplay is stopped skip the game's UI refresh, so re-lay out here.
+	var parent := get_parent() as Control
+	if parent != null and not parent.resized.is_connected(_on_parent_resized):
+		parent.resized.connect(_on_parent_resized)
+
+
+func _on_parent_resized() -> void:
+	if tracker != null:
+		refresh(_requested_shown, expanded, sweep_reward)
 
 
 ## The recipe book and language menu open over the same corner on narrow
@@ -71,6 +81,7 @@ func _menu_open() -> bool:
 ## shown hides the panel entirely; is_expanded switches to full descriptions.
 ## reward is the localized sweep reward ("🍄 1UP" or "+150").
 func refresh(shown: bool, is_expanded: bool, reward: String) -> void:
+	_requested_shown = shown
 	shown = shown and tracker.active and not tracker.missions.is_empty()
 	expanded = is_expanded
 	sweep_reward = reward

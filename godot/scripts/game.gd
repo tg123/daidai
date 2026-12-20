@@ -667,6 +667,8 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 		player.score += 30
 		achievements.record_gold()
 		missions.record("gold")
+		if gold.has("fish_bumped"):
+			missions.record("fish")
 		_play_audio("gold")
 		_spawn_particles(head, Color.GOLD, 12)
 		_spawn_replacement_bean()
@@ -1031,15 +1033,16 @@ func _gild_board_beans(expires_ms: float) -> void:
 
 func _gild_beans(converted: Array[Dictionary], expires_ms: float) -> void:
 	for bean in converted:
-		gold_beans.append(
-			{
-				"x": bean["x"],
-				"y": bean["y"],
-				"life": GOLD_LIFE,
-				"expires_ms": expires_ms,
-				"revert_color": int(bean["color"]),
-			},
-		)
+		var gold := {
+			"x": bean["x"],
+			"y": bean["y"],
+			"life": GOLD_LIFE,
+			"expires_ms": expires_ms,
+			"revert_color": int(bean["color"]),
+		}
+		if bean.has("fish_bumped"):
+			gold["fish_bumped"] = true
+		gold_beans.append(gold)
 		_spawn_particles(Vector2(bean["x"], bean["y"]), Color.GOLD, 4)
 
 
@@ -1065,6 +1068,8 @@ func _revert_gold_bean(gold: Dictionary) -> void:
 		bean_spawner.spawn_bean()
 	else:
 		bean_spawner.add_bean(cell, int(gold["revert_color"]), false)
+		if gold.has("fish_bumped"):
+			bean_spawner.beans.back()["fish_bumped"] = true
 
 
 func _discover_recipe(recipe_id: String) -> bool:
@@ -2557,6 +2562,9 @@ func _on_mission_completed(index: int) -> void:
 	)
 	_refresh_ui()
 	mission_panel.flash(index)
+	# The reward can reach the score goal between movement ticks; count it now
+	# so a fatal next tick cannot lose it.
+	missions.record_max("score", score)
 
 
 func _on_missions_swept() -> void:
