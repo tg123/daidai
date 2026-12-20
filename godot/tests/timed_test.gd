@@ -132,6 +132,16 @@ func _test_mode_rules(game: DaiDaiGame) -> void:
 	_check(not game.spawn_mushroom(), "Time Attack never spawns 1UP mushrooms")
 	game.set_timed_mode(false)
 	_check(game.meta_ui.daily_banner.text.is_empty(), "classic clears the Time Attack banner")
+	game.missions_enabled = true
+	game.reset_game(false)
+	_check(game.missions.active, "classic runs roll missions when enabled")
+	game.set_timed_mode(true)
+	_check(not game.missions.active, "Time Attack runs have no missions")
+	game._refresh_ui()
+	_check(not game.mission_panel.visible, "Time Attack hides the mission panel")
+	game.set_timed_mode(false)
+	_check(game.missions.active, "leaving Time Attack rolls missions again")
+	game.missions_enabled = false
 	game.set_timed_mode(true)
 
 

@@ -112,6 +112,15 @@ var online_services: DaiDaiOnlineServices
 var progress: DaiDaiProgressStore
 var achievements: DaiDaiAchievements
 var meta_ui: DaiDaiMetaUI
+var missions: DaiDaiMissions
+var mission_panel: DaiDaiMissionPanel
+# Classic missions roll from their own stream so they never shift gameplay randomness.
+var mission_rng := RandomNumberGenerator.new()
+## Missions pay bonus score, so headless suites that assert exact scores leave
+## them off; mission tests switch them on.
+var missions_enabled := OS.get_environment("DAIDAI_TEST") != "1"
+# Mode and daily day the current missions were rolled for.
+var mission_key := ""
 var daily: DaiDaiDailyChallenge = null
 var daily_follows_today := true
 var daily_best := 0
@@ -380,6 +389,8 @@ func _on_web_visibility_changed(_args: Array) -> void:
 
 func reset_game(run_immediately: bool = false) -> void:
 	_record_hi_score()
+	# Starting from the start screen keeps the missions it was showing.
+	var keep_missions := not has_started and not game_over
 	var next_round := versus and run_immediately and game_over and not match_over
 	resize_generation += 1
 	_compute_grid()
@@ -421,6 +432,7 @@ func reset_game(run_immediately: bool = false) -> void:
 	mouse_steering = false
 	_play_audio("heartbeat_stop")
 	_apply_run_rules()
+	_roll_missions(keep_missions)
 	if versus:
 		# Achievements are single-player progression; versus runs never feed them.
 		achievements.suspended = true
@@ -669,6 +681,9 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 		gold_beans.remove_at(gold_index)
 		player.score += 30
 		achievements.record_gold()
+		missions.record("gold")
+		if gold.has("fish_bumped"):
+			missions.record("fish")
 		_play_audio("gold")
 		_spawn_particles(head, Color.GOLD, 12)
 		_spawn_replacement_bean()
@@ -713,6 +728,7 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 		next_endless_rain_ms = game_clock_ms + 8000.0
 		effects.start_heavy_rain()
 	achievements.record_state(score, snake.cells.size(), elapsed_seconds)
+	missions.record_max("score", score)
 	_refresh_ui()
 
 
@@ -794,6 +810,10 @@ func _eat_bean(bean: Dictionary, bonus: int = 0, player: DaiDaiPlayer = null) ->
 		player.is_raining,
 		game_clock_ms - float(bean["sky_landed_ms"]) if bean.has("sky_landed_ms") else -1.0,
 	)
+	if player.is_raining:
+		missions.record("rain_beans")
+	if bean.has("fish_bumped"):
+		missions.record("fish")
 	player.growth_pending += 1
 	_play_audio("eat")
 	worm.play_eat(color_index)
@@ -841,6 +861,7 @@ func _eat_bean(bean: Dictionary, bonus: int = 0, player: DaiDaiPlayer = null) ->
 		worm.trim_colors(start_length - 1)
 		player.growth_pending = 1
 		achievements.record_shed()
+		missions.record("shed")
 		_show_player_effect(player, _t("fx.shed"))
 		player.base_speed_ms = maxf(80.0, player.base_speed_ms - 5.0)
 		player.speed_ms = player.base_speed_ms
@@ -911,6 +932,7 @@ func trigger_magic(
 				else:
 					_show_effect(_t("fx.halve"))
 	achievements.record_magic(color_index, detail, announce)
+	missions.record_magic(color_index, detail)
 	_sync_effect_entities()
 	_refresh_ui()
 
@@ -991,6 +1013,7 @@ func trigger_sequence_combo(
 	if discover and _discover_recipe(DaiDaiRules.recipe_id(combo)):
 		text = "📖✨ " + text
 	achievements.record_chain(kind, discovered_recipes.size())
+	missions.record_chain(kind)
 	_show_player_effect(player, text)
 	_sync_effect_entities()
 	_refresh_ui()
@@ -1029,15 +1052,16 @@ func _gild_board_beans(expires_ms: float) -> void:
 
 func _gild_beans(converted: Array[Dictionary], expires_ms: float) -> void:
 	for bean in converted:
-		gold_beans.append(
-			{
-				"x": bean["x"],
-				"y": bean["y"],
-				"life": GOLD_LIFE,
-				"expires_ms": expires_ms,
-				"revert_color": int(bean["color"]),
-			},
-		)
+		var gold := {
+			"x": bean["x"],
+			"y": bean["y"],
+			"life": GOLD_LIFE,
+			"expires_ms": expires_ms,
+			"revert_color": int(bean["color"]),
+		}
+		if bean.has("fish_bumped"):
+			gold["fish_bumped"] = true
+		gold_beans.append(gold)
 		_spawn_particles(Vector2(bean["x"], bean["y"]), Color.GOLD, 4)
 
 
@@ -1063,6 +1087,8 @@ func _revert_gold_bean(gold: Dictionary) -> void:
 		bean_spawner.spawn_bean()
 	else:
 		bean_spawner.add_bean(cell, int(gold["revert_color"]), false)
+		if gold.has("fish_bumped"):
+			bean_spawner.beans.back()["fish_bumped"] = true
 
 
 func _discover_recipe(recipe_id: String) -> bool:
@@ -1078,6 +1104,7 @@ func activate_god_mode() -> void:
 		return
 	god_mode = true
 	achievements.suspended = true
+	missions.suspended = true
 	_play_audio("magic_orange")
 	_show_effect(_t("fx.godmode"))
 	for i in range(5):
@@ -1695,7 +1722,10 @@ func _update_projectiles() -> void:
 			var bean := bean_spawner.beans[j]
 			if _projectile_hits(projectile, Vector2(bean["x"], bean["y"])):
 				var hit := bean_spawner.remove_at(j)
-				gold_beans.append({"x": hit["x"], "y": hit["y"], "life": GOLD_LIFE})
+				var gold := {"x": hit["x"], "y": hit["y"], "life": GOLD_LIFE}
+				if hit.has("fish_bumped"):
+					gold["fish_bumped"] = true
+				gold_beans.append(gold)
 				entities_changed = true
 				_count_laser_hit(projectile)
 				bean_spawner.spawn_bean()
@@ -1772,6 +1802,7 @@ func _projectile_cuts_opponent(projectile: Dictionary) -> bool:
 func _count_laser_hit(projectile: Dictionary) -> void:
 	projectile["hits"] = int(projectile.get("hits", 0)) + 1
 	achievements.record_laser_hits(int(projectile["hits"]))
+	missions.record("laser")
 
 
 func _sync_effect_entities() -> void:
@@ -2304,6 +2335,11 @@ func _refresh_ui() -> void:
 			"leaderboard": online_services != null and online_services.has_leaderboard(),
 		},
 	)
+	mission_panel.refresh(
+		not versus and not meta_ui.is_wall_open(),
+		paused or game_over,
+		_mission_sweep_reward_text(),
+	)
 	_sync_web_e2e_state()
 
 
@@ -2414,6 +2450,13 @@ func _setup_meta() -> void:
 	for definition in DaiDaiAchievements.DEFINITIONS:
 		if achievements.is_unlocked(definition["id"]):
 			online_services.unlock_achievement(definition["id"])
+	missions = DaiDaiMissions.new()
+	missions.completed.connect(_on_mission_completed)
+	missions.swept.connect(_on_missions_swept)
+	# Added before the meta UI so the achievements wall covers it.
+	mission_panel = DaiDaiMissionPanel.new()
+	hud.ui_root.add_child(mission_panel)
+	mission_panel.setup(hud, missions)
 	meta_ui = DaiDaiMetaUI.new()
 	hud.ui_root.add_child(meta_ui)
 	meta_ui.setup(hud, achievements)
@@ -2422,10 +2465,14 @@ func _setup_meta() -> void:
 	meta_ui.wall_toggled.connect(func(_open: bool) -> void: _refresh_ui())
 	meta_ui.play_achievements_pressed.connect(show_play_achievements)
 	creatures.dragonfly_bonus.connect(
-		func(_cell: Vector2, _bonus: int) -> void: achievements.record_event("dragonfly_snack")
+		func(_cell: Vector2, _bonus: int) -> void:
+			achievements.record_event("dragonfly_snack")
+			missions.record("dragonfly")
 	)
 	creatures.frog_scared.connect(
-		func(_pos: Vector2) -> void: achievements.record_event("frog_scare")
+		func(_pos: Vector2) -> void:
+			achievements.record_event("frog_scare")
+			missions.record("frog")
 	)
 
 
@@ -2570,6 +2617,100 @@ func _finish_daily_run() -> void:
 		if bool(result["is_new_best"])
 		else _t("over.daily", {"score": score, "best": int(result["best"])})
 	)
+
+
+## Rolls this run's missions: none in versus or Time Attack (which keeps its own
+## scoring and ranks), the date-seeded set in the daily
+## challenge (same for everyone that day), otherwise a fresh set per run.
+## keep_unstarted keeps an untouched set the start screen is already showing
+## for the same mode/daily, so starting (Enter, B, a resize) does not swap it.
+func _roll_missions(keep_unstarted: bool = false) -> void:
+	if versus or is_timed() or not missions_enabled:
+		missions.clear()
+		mission_key = ""
+		return
+	var key := "%s|%d" % [mode, daily.day_key if daily != null else 0]
+	if keep_unstarted and key == mission_key and missions.active and not missions.has_progress():
+		missions.suspended = false
+		return
+	mission_key = key
+	if daily != null:
+		mission_rng.seed = daily.seed_for("missions")
+		missions.start(
+			mission_rng, DaiDaiMissions.TIER_NORMAL, daily.allowed_colors(), daily.modifier, false,
+		)
+		return
+	mission_rng.randomize()
+	missions.start(mission_rng, _mission_tier())
+
+
+func _mission_tier() -> int:
+	match mode:
+		MODE_DAIDAI:
+			return DaiDaiMissions.TIER_EASY
+		MODE_HARD:
+			return DaiDaiMissions.TIER_HARD
+	return DaiDaiMissions.TIER_NORMAL
+
+
+## Only classic Normal mode trades lives; Hard and daily runs keep their fixed
+## lives and Daidai mode has unlimited ones, so they get bonus score instead.
+func _mission_sweep_gives_life() -> bool:
+	return mode == MODE_NORMAL and daily == null and not versus
+
+
+func _mission_sweep_reward_text() -> String:
+	if _mission_sweep_gives_life():
+		return _t("mission.reward.oneup")
+	return "+%d" % missions.sweep_bonus()
+
+
+func _on_mission_completed(index: int) -> void:
+	var mission := missions.missions[index]
+	var reward := int(mission["reward"])
+	score += reward
+	_play_audio("gold")
+	if not snake.cells.is_empty():
+		_spawn_particles(snake.cells[0], DaiDaiMissionPanel.DONE_COLOR, 12)
+	meta_ui.show_toast(
+		_t(
+			"mission.done",
+			{
+				"icon": mission["icon"],
+				"name": mission_panel.mission_text(mission),
+				"reward": reward,
+			},
+		),
+	)
+	_refresh_ui()
+	mission_panel.flash(index)
+	# The reward can reach the score goal between movement ticks; count it now
+	# so a fatal next tick cannot lose it.
+	missions.record_max("score", score)
+
+
+func _on_missions_swept() -> void:
+	# Daidai mode's easy missions do not count toward the achievement.
+	if not has_unlimited_lives():
+		achievements.record_event("mission_sweep")
+	var reward_text := ""
+	if _mission_sweep_gives_life():
+		_play_audio("oneup")
+		if lives < MAX_LIVES:
+			lives += 1
+			reward_text = _t("mission.reward.oneup")
+		else:
+			score += MUSHROOM_FULL_LIVES_SCORE
+			reward_text = "+%d" % MUSHROOM_FULL_LIVES_SCORE
+	else:
+		_play_audio("combo")
+		score += missions.sweep_bonus()
+		reward_text = "+%d" % missions.sweep_bonus()
+	if not snake.cells.is_empty():
+		for i in range(DaiDaiRules.COLORS.size()):
+			_spawn_particles(snake.cells[0], DaiDaiRules.COLORS[i], 5)
+	meta_ui.show_toast(_t("mission.sweep", {"reward": reward_text}))
+	_refresh_ui()
 
 
 func _on_achievement_unlocked(id: String) -> void:
