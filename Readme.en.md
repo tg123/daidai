@@ -29,7 +29,7 @@ The Xbox edition on Microsoft Store is now a native Godot build, not a PWA or We
 - Tab — Switch between single-player and two-player versus on the start / pause / game-over screen
 - F1 / F2 — Change P1's / P2's input device on the versus start / pause / game-over screen
 - Mobile: swipe to steer freely through 360°; pause is always available, with mute and language controls shown while paused
-- Gamepad: left stick steers freely through 360°, D-pad supports eight directions; A pause/start; B restart; Select / View switch 1P / 2P; LB claims the gamepad on versus menus
+- Gamepad: left stick steers freely through 360°, D-pad supports eight directions; A pause/start; B restart; Select / View switch 1P / 2P; LB claims the gamepad on versus menus and toggles the ghost on daily menus
 
 Movement speed is the same in every direction. Releasing the stick or ending a swipe keeps the current heading; direct reversals are blocked.
 
@@ -81,7 +81,7 @@ Press **📅 Daily Challenge** (keyboard Q / gamepad L3) on the start or game-ov
 
 Your best score per day and your consecutive-day streak are tracked locally (no online leaderboard). Game over produces a copyable share line such as `DaiDai Worm 12/04 daily: 380 pts 🔴🔴🟠🟢` (the emoji are the magics and mixed-color chains you triggered, in order: 🌈 rainbow / 🎶 duet / 🎲 three-plus-two); **📋 Copy result** (keyboard C / gamepad RT) puts it on the clipboard. Press **🐛 Classic** to return to the normal game.
 
-**👻 Ghost replay**: every daily run is recorded. When you play the same day's challenge again, a translucent pale-cyan ghost worm replays your best run of the day on the same game clock, so you race against yourself. The ghost is playback only: it never eats beans, collides, scores or disturbs the pond creatures, so it cannot change your run. The top-left pace line shows the ghost's live score and length and how far ahead or behind you are (green ahead, red behind); when the ghost's run ends it sinks and fades out where it died, and the pace line then compares against its final score. Beating it adds the margin to the game-over message and unlocks the "Ghostbuster" achievement. **👻 Ghost: On / Off** (keyboard G / gamepad LT) on the daily menus hides the ghost (it is still recorded). Only today's best run is kept (a run-length-encoded path, usually a few KB) and it is discarded once the date changes; if the pond grid differs (a different window size), only the pace line is shown. Classic and versus have no ghost.
+**👻 Ghost replay**: every daily run is recorded. When you play the same day's challenge again, a translucent pale-cyan ghost worm replays your best run of the day on the same game clock, so you race against yourself. The ghost is playback only: it never eats beans, collides, scores or disturbs the pond creatures, so it cannot change your run. The top-left pace line shows the ghost's live score and length and how far ahead or behind you are (green ahead, red behind); when the ghost's run ends it sinks and fades out where it died, and the pace line then compares against its final score. Beating it adds the margin to the game-over message and unlocks the "Ghostbuster" achievement. **👻 Ghost: On / Off** (keyboard G / gamepad LB) on the daily menus hides the ghost (it is still recorded). Only today's best run is kept (a run-length-encoded path, usually a few KB) and it is discarded once the date changes; if the pond grid differs (a different window size), only the pace line is shown. Classic and versus have no ghost.
 
 ### 🎯 Per-Run Missions
 

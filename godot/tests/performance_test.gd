@@ -396,6 +396,21 @@ func _test_first_trigger_hitches(game: DaiDaiGame) -> void:
 	await _measure_first_draw(
 		report, "achievement unlock", func() -> void: game.achievements.record_event("frog_scare"),
 	)
+	# Record a short daily run, then race its ghost from the start line.
+	game.set_daily_mode(true, 20300301)
+	game.reset_game(true)
+	for _i in range(5):
+		game._game_update()
+	game.score = 10
+	game._finish_game()
+	game.reset_game(false)
+	await _measure_first_draw(report, "daily ghost", game.ghost.update_playback.bind(0.0))
+	_check(
+		game.ghost.is_racing() and game.ghost.visible
+		and (game.ghost.get_node("GhostBody") as MultiMeshInstance3D).multimesh.visible_instance_count > 0,
+		"the daily ghost is drawn at the start line",
+	)
+	game.set_daily_mode(false)
 	print("Godot first-trigger frames (ms/pipelines): %s" % ", ".join(report))
 	creatures.auto_spawn = auto_spawn
 	game.god_mode = false

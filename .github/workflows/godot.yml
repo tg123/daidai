@@ -106,11 +106,15 @@ jobs:
       - name: Run daily ghost replay tests
         shell: pwsh
         run: |
-          $process = Start-Process -FilePath $env:GODOT `
-            -ArgumentList @("--headless", "--path", "godot", "--script", "res://tests/ghost_test.gd") `
-            -NoNewWindow -Wait -PassThru
-          if ($process.ExitCode -ne 0) {
-            throw "Godot ghost replay tests failed with exit code $($process.ExitCode)."
+          $output = & $env:GODOT --headless --path godot --script res://tests/ghost_test.gd 2>&1 |
+            ForEach-Object { "$_" }
+          $exitCode = $LASTEXITCODE
+          $output | Write-Output
+          if ($exitCode -ne 0) {
+            throw "Godot ghost replay tests failed with exit code $exitCode."
+          }
+          if (-not ($output | Where-Object { $_.TrimEnd() -ceq "Godot ghost replay test passed" })) {
+            throw "Godot ghost replay tests did not report success."
           }
 
       - name: Run performance tests

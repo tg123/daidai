@@ -61,6 +61,9 @@ var settings_path := DEFAULT_SETTINGS_PATH
 var lives := START_LIVES
 var invincible_until_ms := 0.0
 var game_clock_ms := 0.0
+## Where game_clock_ms ends the frame being processed. Creatures act before the
+## clock advances, so a reward they pay first shows at this frame's end.
+var frame_end_clock_ms := 0.0
 var elapsed_seconds := 0
 var players: Array[DaiDaiPlayer] = []
 var player_one: DaiDaiPlayer
@@ -113,6 +116,9 @@ var progress: DaiDaiProgressStore
 var achievements: DaiDaiAchievements
 var meta_ui: DaiDaiMetaUI
 var ghost: DaiDaiGhostReplay
+## Real time the game-over screen has shown a dead ghost, so its fade finishes
+## although game_clock_ms has stopped.
+var ghost_fade_ms := 0.0
 var missions: DaiDaiMissions
 var mission_panel: DaiDaiMissionPanel
 # Classic missions roll from their own stream so they never shift gameplay randomness.
@@ -277,8 +283,9 @@ func _ready() -> void:
 
 ## GL Compatibility (web/mobile) compiles each new material/light/canvas shader
 ## combination synchronously on first draw, which froze the game for up to ~0.8 s
-## the first time gold magic, mushrooms, creatures or rain appeared. Draw one of
-## each under the opaque pond floor during startup, then free them.
+## the first time gold magic, mushrooms, creatures, rain or the daily ghost
+## appeared. Draw one of each under the opaque pond floor during startup, then
+## free them.
 func _prewarm_visuals() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
@@ -292,6 +299,7 @@ func _prewarm_visuals() -> void:
 		creatures._build_fish(Color(1.0, 0.55, 0.2))["node"],
 		creatures._build_turtle()["node"],
 		creatures._build_warning_marker()["marker"],
+		ghost.make_warmup_copy(),
 	]
 	var dragonfly := creatures._build_dragonfly()
 	if dragonfly.has("halo"):
@@ -402,6 +410,8 @@ func reset_game(run_immediately: bool = false) -> void:
 	invincible_until_ms = 0.0
 	snake.visible = true
 	game_clock_ms = 0.0
+	frame_end_clock_ms = 0.0
+	ghost_fade_ms = 0.0
 	elapsed_seconds = 0
 	if next_round:
 		round_number += 1
@@ -459,6 +469,7 @@ func _process(delta: float) -> void:
 	_poll_direction()
 	if not paused and not game_over:
 		var delta_ms := delta * 1000.0
+		frame_end_clock_ms = game_clock_ms + delta_ms
 		for player in players:
 			player.accumulator_ms += delta_ms
 		if versus:
@@ -487,7 +498,10 @@ func _process(delta: float) -> void:
 			player.snake.interpolate_visuals(player.accumulator_ms / player.speed_ms)
 		else:
 			player.snake.hide_wrap_mirrors()
-	ghost.update_playback(game_clock_ms)
+	if game_over and ghost.has_ghost() and game_clock_ms >= ghost.end_ms():
+		# The replay stays where the run ended; only a fade already begun goes on.
+		ghost_fade_ms += delta * 1000.0
+	ghost.update_playback(game_clock_ms, ghost_fade_ms)
 	if not paused and not game_over and daily != null:
 		_update_ghost_pace()
 	# Versus steps lasers on the worms' timeline in _run_versus_timeline.
@@ -711,14 +725,15 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 				mushrooms.remove_at(i)
 
 	worm.sync_visuals()
-	if player == player_one:
-		ghost.record_tick(worm.cells, player.score)
 	_sync_effect_entities()
 	if endless_rain and game_clock_ms >= next_endless_rain_ms:
 		next_endless_rain_ms = game_clock_ms + 8000.0
 		effects.start_heavy_rain()
 	achievements.record_state(score, snake.cells.size(), elapsed_seconds)
 	missions.record_max("score", score)
+	# After every reward this tick paid, so the ghost scores it on the same tick.
+	if player == player_one:
+		ghost.record_tick(worm.cells, player.score)
 	_refresh_ui()
 
 
@@ -1412,7 +1427,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				toggle_mute()
 			JOY_BUTTON_Y:
 				cycle_language()
-			# Versus has no difficulty, so LB claims the pressing gamepad instead.
+			# Versus has no difficulty, so LB claims the pressing gamepad instead
+			# (in the daily challenge, MetaUI uses LB for the ghost toggle).
 			JOY_BUTTON_LEFT_SHOULDER:
 				if versus:
 					claim_gamepad(button.device)
@@ -2265,10 +2281,13 @@ func _refresh_ui() -> void:
 		},
 	)
 	_update_ghost_pace()
+	# The mission panel shares the top-left corner, so it stacks below the pace line.
+	var pace_bottom := meta_ui.ghost_pace_bottom()
 	mission_panel.refresh(
 		not versus and not meta_ui.is_wall_open(),
 		paused or game_over,
 		_mission_sweep_reward_text(),
+		pace_bottom + 4.0 if pace_bottom > 0.0 else 0.0,
 	)
 	_sync_web_e2e_state()
 
@@ -2528,7 +2547,7 @@ func toggle_ghost() -> void:
 	if daily == null:
 		return
 	ghost.set_enabled(not ghost.enabled)
-	ghost.update_playback(game_clock_ms)
+	ghost.update_playback(game_clock_ms, ghost_fade_ms)
 	_refresh_ui()
 
 
@@ -2621,6 +2640,7 @@ func _on_mission_completed(index: int) -> void:
 	# The reward can reach the score goal between movement ticks; count it now
 	# so a fatal next tick cannot lose it.
 	missions.record_max("score", score)
+	ghost.record_score(score, maxf(game_clock_ms, frame_end_clock_ms))
 
 
 func _on_missions_swept() -> void:
@@ -2644,6 +2664,7 @@ func _on_missions_swept() -> void:
 		for i in range(DaiDaiRules.COLORS.size()):
 			_spawn_particles(snake.cells[0], DaiDaiRules.COLORS[i], 5)
 	meta_ui.show_toast(_t("mission.sweep", {"reward": reward_text}))
+	ghost.record_score(score, maxf(game_clock_ms, frame_end_clock_ms))
 	_refresh_ui()
 
 

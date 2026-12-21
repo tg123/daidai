@@ -103,6 +103,14 @@ func set_ghost_pace(text: String, lead: int) -> void:
 	)
 
 
+## Bottom edge of the pace line, or 0 when it is hidden, so the mission panel
+## in the same corner can stack below it.
+func ghost_pace_bottom() -> float:
+	if not ghost_pace.visible:
+		return 0.0
+	return ghost_pace.position.y + ghost_pace.get_combined_minimum_size().y
+
+
 func set_share_text(text: String) -> void:
 	share_text = text
 	share_label.text = text
@@ -159,7 +167,7 @@ func copy_share_text() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_wall_open():
-		# Menu buttons skip focus (arrows/WASD steer), so Q/E/C/L and L3/R3/RT/LT drive them.
+		# Menu buttons skip focus (arrows/WASD steer), so Q/G/E/C/L and L3/LB/R3/RT/LT drive them.
 		if _handle_menu_shortcut(event):
 			get_viewport().set_input_as_handled()
 		return
@@ -328,9 +336,8 @@ func _refresh_text() -> void:
 	daily_button.text = _glyph("L3", "Q") + hud.translate(
 		"menu.classic" if bool(_state.get("daily_active", false)) else "menu.daily"
 	)
-	# LT belongs to the leaderboard when it is shown (see _handle_menu_shortcut).
-	var ghost_glyph := "" if _gamepad and hud.leaderboard_button.visible else _glyph("LT", "G")
-	ghost_button.text = ghost_glyph + hud.translate(
+	# Difficulty is fixed in the daily challenge, so LB is free for the ghost there.
+	ghost_button.text = _glyph("LB", "G") + hud.translate(
 		"menu.ghostOn" if bool(_state.get("ghost_enabled", true)) else "menu.ghostOff"
 	)
 	achievements_button.text = _glyph("R3", "E") + hud.translate("menu.achievements")
@@ -359,12 +366,8 @@ func _handle_menu_shortcut(event: InputEvent) -> bool:
 	if event is InputEventJoypadMotion:
 		var motion := event as InputEventJoypadMotion
 		# The HUD leaderboard button skips focus too; LT/L open it when it is shown.
-		# Without a leaderboard, LT toggles the daily ghost instead.
 		if _trigger_fired(motion, JOY_AXIS_TRIGGER_LEFT):
-			return (
-				_press(hud.leaderboard_button)
-				or (menu_row.visible and _press(ghost_button))
-			)
+			return _press(hud.leaderboard_button)
 		return (
 			_trigger_fired(motion, JOY_AXIS_TRIGGER_RIGHT)
 			and menu_row.visible
@@ -391,6 +394,8 @@ func _handle_menu_shortcut(event: InputEvent) -> bool:
 				return _press(copy_button)
 	elif event is InputEventJoypadButton and event.pressed:
 		match (event as InputEventJoypadButton).button_index:
+			JOY_BUTTON_LEFT_SHOULDER:
+				return _press(ghost_button)
 			JOY_BUTTON_RIGHT_STICK:
 				return _press(achievements_button)
 			JOY_BUTTON_MISC1:

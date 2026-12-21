@@ -19,6 +19,7 @@ func _run() -> void:
 	OS.set_environment("DAIDAI_TEST", "1")
 	_test_round_trip()
 	_test_storage_rules()
+	_test_malformed_saves()
 	_test_size_limits()
 	_test_wrapped_rendering()
 	_test_translations()
@@ -31,7 +32,10 @@ func _run() -> void:
 	game.set_process(false)
 	(game.audio as DaiDaiAudio).set_muted(true)
 	_test_playback_matches_live_worm(game)
+	_test_fade_finishes_after_game_over(game)
 	_test_race_pace_toggle_and_achievement(game)
+	_test_pace_stacks_above_missions(game)
+	_test_gamepad_ghost_shortcut(game)
 	_test_classic_has_no_ghost(game)
 
 	await create_timer(0.3).timeout
@@ -201,6 +205,45 @@ func _test_storage_rules() -> void:
 	ghost.free()
 
 
+## Current-format saves whose event lists would scramble the timeline are
+## ignored rather than replayed out of order.
+func _test_malformed_saves() -> void:
+	var store := DaiDaiProgressStore.new("")
+	var ghost := _new_ghost(store)
+	var cells := _start_cells(Vector2(5, 5), 4)
+	ghost.begin_run(20300107, cells, 12, 10)
+	for interval in [150.0, 150.0, 100.0]:
+		cells = _step(cells, Vector2.RIGHT, 12, 10, 1)
+		_record(ghost, cells, cells.size() * 10, interval)
+	ghost.begin_tick(100.0)
+	ghost.finish_run(70, true)
+	var valid: Dictionary = store.get_value("daily", "ghost", {})
+	_check(
+		valid["speeds"] == PackedInt32Array([1, 15000, 3, 10000]),
+		"speeds are recorded from tick 1: %s" % [valid["speeds"]],
+	)
+	ghost.begin_run(20300107, _start_cells(Vector2(5, 5), 4), 12, 10)
+	_check(ghost.has_ghost(), "the untouched save loads")
+	var broken := {
+		"speeds starting after tick 1": {"speeds": [2, 15000]},
+		"missing speeds": {"speeds": []},
+		"a zero interval": {"speeds": [1, 0, 3, 10000]},
+		"a negative interval": {"speeds": [1, 15000, 3, -10000]},
+		"speeds out of order": {"speeds": [3, 10000, 1, 15000]},
+		"speeds past the last tick": {"speeds": [1, 15000, 4, 10000]},
+		"an odd speed list": {"speeds": [1, 15000, 3]},
+		"scores out of order": {"scores": [30000, 60, 15000, 50]},
+		"cuts out of order": {"cuts": [2, 3, 1, 3]},
+	}
+	for label in broken:
+		var data := valid.duplicate()
+		data.merge(broken[label], true)
+		store.set_value("daily", "ghost", data)
+		ghost.begin_run(20300107, _start_cells(Vector2(5, 5), 4), 12, 10)
+		_check(not ghost.has_ghost(), "a save with %s is ignored" % label)
+	ghost.free()
+
+
 func _test_size_limits() -> void:
 	var store := DaiDaiProgressStore.new("")
 	var ghost := _new_ghost(store)
@@ -279,10 +322,16 @@ func _test_translations() -> void:
 ## including speed changes from a red combo, the tail it grew and free
 ## (analog / mouse) headings that change every tick.
 func _test_playback_matches_live_worm(game: DaiDaiGame) -> void:
+	var missions_before := game.missions_enabled
+	game.missions_enabled = true
 	game.set_daily_mode(true, 20300201)
 	game.reset_game(true)
 	var samples := _drive_scripted_run(game, Callable())
 	_check(game.boost_active, "the live run sped up with a red combo")
+	_check(
+		game.missions.completed_count() == 2,
+		"the scripted run completes its missions: %s" % [game.missions.missions],
+	)
 	var final_score := game.score
 	game._finish_game()
 	_check(not game.ghost.has_ghost(), "the first run had no ghost to race")
@@ -330,12 +379,21 @@ func _test_playback_matches_live_worm(game: DaiDaiGame) -> void:
 	_check(leads.is_empty(), "an identical replay never shows a false lead: %s" % [leads])
 	game.god_mode = false
 	game.set_paused(true)
+	game.missions_enabled = missions_before
+	game.reset_game(false)
 
 
 ## Plays a fixed god-mode run: five red beans ahead (a speed-up and growth),
 ## a turn, then mouse-style steering with a new free heading every frame.
+## A score mission pays its reward during a tick, and a frog mission (then the
+## sweep bonus) pays between ticks.
 func _drive_scripted_run(game: DaiDaiGame, after_frame: Callable) -> Array:
 	game.god_mode = true
+	var missions: Array[Dictionary] = [
+		{"id": "score", "icon": "⭐", "category": "basic", "goals": [20, 20, 20], "reward": 50},
+		{"id": "frog", "icon": "🐸", "category": "creature", "goals": [1, 1, 1], "reward": 80},
+	]
+	game.missions.set_missions(missions)
 	for i in range(DaiDaiRules.COMBO_THRESHOLD):
 		var cell := DaiDaiRules.wrap_position(
 			game.snake.cells[0] + Vector2.RIGHT * (i + 2), game.cols, game.rows,
@@ -347,6 +405,11 @@ func _drive_scripted_run(game: DaiDaiGame, after_frame: Callable) -> Array:
 			game.snake.next_direction = Vector2.DOWN
 		elif frame >= 240:
 			game.snake.next_direction = Vector2.from_angle(0.3 + frame * 0.013)
+		if frame == 302:
+			# As if scared during this frame's creatures.advance(), which runs
+			# before the game clock moves on to the frame's end.
+			game.frame_end_clock_ms = game.game_clock_ms + 17.3
+			game.creatures.frog_scared.emit(Vector2.ZERO)
 		# An odd frame length so no frame lands exactly on a tick.
 		game._process(0.0173)
 		samples.append([game.game_clock_ms, _drawn_worm(game.snake), game.score])
@@ -361,6 +424,41 @@ func _drawn_worm(worm: DaiDaiSnake) -> Array[Vector2]:
 		var at := (segment as Node3D).position
 		drawn.append(Vector2(at.x, at.z))
 	return drawn
+
+
+## A ghost already fading when the run ends keeps fading on real time, while
+## one still racing stays frozen where the game clock stopped.
+func _test_fade_finishes_after_game_over(game: DaiDaiGame) -> void:
+	game.set_daily_mode(true, 20300203)
+	game.reset_game(true)
+	for _i in range(5):
+		game._game_update()
+	game.score = 10
+	game._finish_game()
+	for still_racing in [false, true]:
+		game.reset_game(true)
+		var ghost := game.ghost
+		game.game_clock_ms = ghost.end_ms() * 0.5 if still_racing else (
+			ghost.end_ms() + DaiDaiGhostReplay.FADE_MS * 0.5
+		)
+		game._finish_game()
+		game._process(0.0)
+		_check(ghost.visible, "the ghost shows at game over (racing %s)" % still_racing)
+		var pace_score := int(ghost.pace_at(game.game_clock_ms)["score"])
+		for _i in range(10):
+			game._process(0.1)
+		_check(
+			ghost.visible == still_racing,
+			"after game over a racing ghost stays and a fading one fades out (racing %s)"
+			% still_racing,
+		)
+		_check(
+			int(ghost.pace_at(game.game_clock_ms)["score"]) == pace_score,
+			"the replay itself stays frozen at game over",
+		)
+	game.reset_game(true)
+	_check(game.ghost_fade_ms == 0.0, "a restart resets the game-over fade")
+	game.set_paused(true)
 
 
 func _test_race_pace_toggle_and_achievement(game: DaiDaiGame) -> void:
@@ -410,6 +508,80 @@ func _test_race_pace_toggle_and_achievement(game: DaiDaiGame) -> void:
 	_check(game.ghost.final_score() == 40, "the beaten ghost keeps fading out until restart")
 	game.reset_game(false)
 	_check(game.ghost.final_score() == 55, "the new best becomes the next ghost")
+
+
+func _test_pace_stacks_above_missions(game: DaiDaiGame) -> void:
+	var meta := game.meta_ui
+	var panel := game.mission_panel
+	var missions_before := game.missions_enabled
+	game.missions_enabled = true
+	game.hud.ui_root.size = Vector2(1280.0, 720.0)
+	meta.size = Vector2(1280.0, 720.0)
+	game.hud._apply_responsive_layout()
+	game.set_daily_mode(true, 20300202)
+	game.reset_game(false)
+	_check(
+		game.ghost.has_ghost() and game.missions.active and panel.visible,
+		"a daily rerun races a ghost with missions shown",
+	)
+	var default_y := DaiDaiMissionPanel.TOP_BAR_HEIGHT + DaiDaiMissionPanel.MARGIN
+	_check(
+		not meta.ghost_pace.visible and is_equal_approx(panel.position.y, default_y),
+		"without a pace line the mission panel keeps its place: %s" % panel.position,
+	)
+	game.set_paused(false)
+	game._game_update()
+	for paused in [false, true]:
+		game.set_paused(paused)
+		game._refresh_ui()
+		var pace_rect := Rect2(meta.ghost_pace.position, meta.ghost_pace.get_combined_minimum_size())
+		_check(
+			meta.ghost_pace.visible and panel.visible and not pace_rect.intersects(panel.get_rect()),
+			"the pace line (%s) and missions (%s) do not overlap (paused %s)"
+			% [pace_rect, panel.get_rect(), paused],
+		)
+	game.toggle_ghost()
+	_check(
+		not meta.ghost_pace.visible and is_equal_approx(panel.position.y, default_y),
+		"hiding the pace line moves the missions back up: %s" % panel.position,
+	)
+	game.toggle_ghost()
+	game.missions_enabled = missions_before
+	game.reset_game(false)
+
+
+func _test_gamepad_ghost_shortcut(game: DaiDaiGame) -> void:
+	var meta := game.meta_ui
+	game.set_daily_mode(true, 20300202)
+	game.reset_game(false)
+	meta._gamepad = true
+	meta._refresh_text()
+	_check(meta.ghost_button.text.begins_with("LB"), "the ghost toggle shows LB: %s" % meta.ghost_button.text)
+	var mode_before := game.mode
+	var lb := InputEventJoypadButton.new()
+	lb.button_index = JOY_BUTTON_LEFT_SHOULDER
+	lb.pressed = true
+	game._unhandled_input(lb)
+	meta._unhandled_input(lb)
+	_check(
+		not game.ghost.enabled and game.mode == mode_before,
+		"LB toggles the ghost from the daily menu without changing the difficulty",
+	)
+	var lt := InputEventJoypadMotion.new()
+	lt.axis = JOY_AXIS_TRIGGER_LEFT
+	lt.axis_value = 1.0
+	meta._unhandled_input(lt)
+	lt.axis_value = 0.0
+	meta._unhandled_input(lt)
+	_check(not game.ghost.enabled, "LT stays with the leaderboard and never toggles the ghost")
+	meta._unhandled_input(lb)
+	_check(game.ghost.enabled, "LB turns the ghost back on")
+	game.set_paused(false)
+	meta._unhandled_input(lb)
+	_check(game.ghost.enabled, "LB does not toggle the ghost during play")
+	meta._gamepad = false
+	meta._refresh_text()
+	game.reset_game(false)
 
 
 func _test_classic_has_no_ghost(game: DaiDaiGame) -> void:

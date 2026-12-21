@@ -15,9 +15,11 @@ class_name DaiDaiGhostReplay
 ## - "headings": base64 of one little-endian int16 per A step, the step's angle
 ##   in 1/HEADING_SCALE radians.
 ## - "cuts": [tick, length] pairs where the length changed any other way (shed,
-##   purple halving). "scores": [tick, score] pairs where the score changed.
+##   purple halving).
 ## - "speeds": [tick, interval_ms * 100] pairs where the tick interval changed;
 ##   tick k is due at the sum of the intervals of ticks 1..k, as in the game.
+## - "scores": [ms * 100, score] pairs where the score changed: at a tick's due
+##   time, or when a reward (missions) landed between ticks.
 ## - "jumps": [tick, x, y] in 1/1000 cells, placing the head absolutely where
 ##   the replayed path drifted more than SYNC_TOLERANCE from the live head
 ##   (heading rounding) or the head did not move one cell.
@@ -74,7 +76,10 @@ var _rec_length := 0
 var _rec_score := 0
 var _rec_interval := 0.0
 var _rec_interval_code := -1
-var _rec_elapsed_ms := 0.0
+## Due time of the last recorded tick, in 1/100 ms like the "speeds" codes.
+var _rec_elapsed_code := 0
+## Between begin_tick() and record_tick(): score changes wait for the tick.
+var _rec_in_tick := false
 var _rec_full := false
 var _rec_cuts := PackedInt32Array()
 var _rec_scores := PackedInt32Array()
@@ -91,6 +96,7 @@ var _base := 0
 var _heads := PackedVector2Array()
 var _lengths := PackedInt32Array()
 var _times := PackedFloat64Array()
+var _score_times := PackedFloat64Array()
 var _scores := PackedInt32Array()
 var _end_ms := 0.0
 var _final_score := 0
@@ -132,10 +138,13 @@ func begin_run(day_key: int, cells: Array[Vector2], cols: int, rows: int) -> voi
 ## was due after (its speed before anything in the tick changes it).
 func begin_tick(interval_ms: float) -> void:
 	_rec_interval = interval_ms
+	_rec_in_tick = true
 
 
-## Records the grid tick begun by begin_tick().
+## Records the grid tick begun by begin_tick(), with the score once everything
+## the tick triggered (mission rewards included) has been paid.
 func record_tick(cells: Array[Vector2], score: int) -> void:
+	_rec_in_tick = false
 	if not recording or cells.is_empty():
 		return
 	if _rec_ticks >= MAX_TICKS:
@@ -168,19 +177,28 @@ func record_tick(cells: Array[Vector2], score: int) -> void:
 	if interval_code != _rec_interval_code:
 		_rec_speeds.append_array([tick, interval_code])
 		_rec_interval_code = interval_code
-	if score != _rec_score:
-		_rec_scores.append_array([tick, score])
 	_push_symbol(symbol)
 	_rec_ticks = tick
 	_rec_live_head = head
 	_rec_length = length
-	_rec_score = score
-	_rec_elapsed_ms += interval_code / 100.0
+	_rec_elapsed_code += interval_code
+	_push_score(_rec_elapsed_code, score)
 	for events in [_rec_cuts, _rec_scores, _rec_speeds]:
 		if (events as PackedInt32Array).size() >= MAX_EVENTS * 2:
 			_stop_full()
 			return
 	if _rec_jumps.size() >= MAX_EVENTS * 3:
+		_stop_full()
+
+
+## Records a score change between grid ticks (a mission reward) that the live
+## pace line shows from game-clock time t_ms on. Changes made during a tick
+## are left to that tick's record_tick().
+func record_score(score: int, t_ms: float) -> void:
+	if not recording or _rec_in_tick:
+		return
+	_push_score(maxi(_rec_elapsed_code, floori(t_ms * 100.0)), score)
+	if _rec_scores.size() >= MAX_EVENTS * 2:
 		_stop_full()
 
 
@@ -192,7 +210,7 @@ func finish_run(final_score: int, save: bool) -> void:
 		return
 	if recording:
 		recording = false
-		_rec_elapsed_ms += roundi(_rec_interval * 100.0) / 100.0
+		_rec_elapsed_code += roundi(_rec_interval * 100.0)
 	if save:
 		store.set_value(SECTION, RECORD_KEY, recording_data(final_score))
 		store.save_section(SECTION)
@@ -216,7 +234,7 @@ func recording_data(final_score: int) -> Dictionary:
 		"scores": _rec_scores,
 		"speeds": _rec_speeds,
 		"jumps": _rec_jumps,
-		"end_ms": roundi(_rec_elapsed_ms),
+		"end_ms": roundi(_rec_elapsed_code / 100.0),
 		"score": final_score,
 	}
 
@@ -256,8 +274,9 @@ func pace_at(t: float) -> Dictionary:
 		return {}
 	var tick := _tick_at(t)
 	var ended := t >= _end_ms
+	var score_i := _score_times.bsearch(t, false) - 1
 	return {
-		"score": _final_score if ended else _scores[tick],
+		"score": _final_score if ended else (0 if score_i < 0 else _scores[score_i]),
 		"length": _lengths[tick],
 		"ended": ended,
 	}
@@ -276,13 +295,15 @@ func cells_at(t: float) -> Array[Vector2]:
 	return cells
 
 
-func update_playback(t: float) -> void:
+## Draws the ghost at game-clock time t. fade_ms only advances its fade-out
+## (once it has died), so a fade can finish while the game clock is stopped.
+func update_playback(t: float, fade_ms: float = 0.0) -> void:
 	if not is_racing() or not _path_visible:
 		visible = false
 		return
 	var fade := 1.0
 	if t >= _end_ms:
-		fade = 1.0 - (t - _end_ms) / FADE_MS
+		fade = 1.0 - (t + fade_ms - _end_ms) / FADE_MS
 		if fade <= 0.0:
 			visible = false
 			return
@@ -364,7 +385,8 @@ func _start_recording(day_key: int, cells: Array[Vector2], cols: int, rows: int)
 	_rec_score = 0
 	_rec_interval = 0.0
 	_rec_interval_code = -1
-	_rec_elapsed_ms = 0.0
+	_rec_elapsed_code = 0
+	_rec_in_tick = false
 	_rec_full = false
 	_rec_cuts = PackedInt32Array()
 	_rec_scores = PackedInt32Array()
@@ -386,6 +408,19 @@ func _push_symbol(symbol: String) -> void:
 		_rec_path += _encode_run(_rec_symbol, _rec_run)
 	_rec_symbol = symbol
 	_rec_run = 1
+
+
+## Keeps "scores" strictly increasing in time: a change at the same instant as
+## the last one replaces it.
+func _push_score(code: int, score: int) -> void:
+	if score == _rec_score:
+		return
+	_rec_score = score
+	var size := _rec_scores.size()
+	if size >= 2 and code <= _rec_scores[size - 2]:
+		_rec_scores[size - 1] = score
+		return
+	_rec_scores.append_array([code, score])
 
 
 static func _encode_run(symbol: String, count: int) -> String:
@@ -440,6 +475,7 @@ func _clear_playback() -> void:
 	_heads = PackedVector2Array()
 	_lengths = PackedInt32Array()
 	_times = PackedFloat64Array()
+	_score_times = PackedFloat64Array()
 	_scores = PackedInt32Array()
 	_end_ms = 0.0
 	_final_score = 0
@@ -468,6 +504,18 @@ func _load(data: Dictionary) -> void:
 			angled += 1
 	if headings.size() != angled * 2:
 		return
+	# Malformed event lists would put the timeline out of order; reject them.
+	if (
+		not _valid_events(cuts, 2, 1, ticks)
+		or not _valid_events(jumps, 3, 1, ticks)
+		or not _valid_events(speeds, 2, 1, ticks)
+		or not _valid_events(scores, 2, 0, 0x7fffffff)
+		or (ticks > 0 and (speeds.is_empty() or speeds[0] != 1))
+	):
+		return
+	for i in range(1, speeds.size(), 2):
+		if speeds[i] <= 0:
+			return
 	var start_length := cells.size() / 2
 	_base = start_length - 1
 	_heads.resize(_base + ticks + 1)
@@ -475,13 +523,11 @@ func _load(data: Dictionary) -> void:
 		_heads[_base - i] = Vector2(cells[i * 2], cells[i * 2 + 1])
 	_lengths.resize(ticks + 1)
 	_times.resize(ticks + 1)
-	_scores.resize(ticks + 1)
 	_lengths[0] = start_length
 	_times[0] = 0.0
-	_scores[0] = 0
-	var interval := 0.0
+	var interval_code := 0
+	var elapsed_code := 0
 	var cut_i := 0
-	var score_i := 0
 	var speed_i := 0
 	var jump_i := 0
 	var heading_i := 0
@@ -502,18 +548,32 @@ func _load(data: Dictionary) -> void:
 			cut_i += 2
 		_lengths[tick] = clampi(length, 1, _base + tick + 1)
 		if speed_i + 1 < speeds.size() and speeds[speed_i] == tick:
-			interval = speeds[speed_i + 1] / 100.0
+			interval_code = speeds[speed_i + 1]
 			speed_i += 2
-		_times[tick] = _times[tick - 1] + interval
-		var score := _scores[tick - 1]
-		if score_i + 1 < scores.size() and scores[score_i] == tick:
-			score = scores[score_i + 1]
-			score_i += 2
-		_scores[tick] = score
+		elapsed_code += interval_code
+		_times[tick] = elapsed_code / 100.0
+	_score_times.resize(scores.size() / 2)
+	_scores.resize(scores.size() / 2)
+	for i in range(_scores.size()):
+		_score_times[i] = scores[i * 2] / 100.0
+		_scores[i] = scores[i * 2 + 1]
 	_ticks = ticks
 	_end_ms = maxf(float(data.get("end_ms", 0)), _times[ticks])
-	_final_score = int(data.get("score", _scores[ticks]))
+	_final_score = int(data.get("score", 0 if _scores.is_empty() else _scores[-1]))
 	_loaded = true
+
+
+## Whether `events` holds whole entries of `stride` values whose keys (first
+## values) increase strictly within [first, last].
+static func _valid_events(events: PackedInt32Array, stride: int, first: int, last: int) -> bool:
+	if events.size() % stride != 0:
+		return false
+	var previous := first - 1
+	for i in range(0, events.size(), stride):
+		if events[i] <= previous or events[i] > last:
+			return false
+		previous = events[i]
+	return true
 
 
 static func _int_array(value) -> PackedInt32Array:
@@ -618,4 +678,33 @@ func _multimesh_instance(node_name: String, segments: int) -> MultiMeshInstance3
 	instance.multimesh = multimesh
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(instance)
+	return instance
+
+
+## A populated head, body and eyes sharing the ghost's meshes and materials, for
+## the startup shader warmup to draw out of sight. The ghost itself is untouched.
+func make_warmup_copy() -> Node3D:
+	var root := Node3D.new()
+	root.name = "GhostWarmup"
+	var spheres: Array[Transform3D] = []
+	for i in range(3):
+		var radius := HEAD_RADIUS if i == 0 else BODY_RADIUS
+		spheres.append(Transform3D(Basis.from_scale(Vector3.ONE * radius), Vector3(0.0, 0.0, -i * DaiDaiRules.CELL)))
+	root.add_child(_warmup_instance(_body, spheres, [HEAD_COLOR, BODY_COLOR, BODY_COLOR]))
+	if _eyes != null:
+		var eyes: Array[Transform3D] = []
+		for eye in EYE_OFFSETS:
+			eyes.append(Transform3D(Basis.from_scale(Vector3.ONE * EYE_RADIUS), eye))
+		root.add_child(_warmup_instance(_eyes, eyes, [EYE_COLOR, EYE_COLOR]))
+	return root
+
+
+func _warmup_instance(
+	source: MultiMeshInstance3D, transforms: Array[Transform3D], colors: Array[Color]
+) -> MultiMeshInstance3D:
+	var instance := MultiMeshInstance3D.new()
+	instance.name = source.name
+	instance.multimesh = source.multimesh.duplicate() as MultiMesh
+	instance.cast_shadow = source.cast_shadow
+	_fill(instance, transforms, colors)
 	return instance

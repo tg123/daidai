@@ -31,7 +31,12 @@ jobs:
           "$GODOT" --headless --path godot --script res://tests/creatures_test.gd
           "$GODOT" --headless --path godot --script res://tests/regression_test.gd
           "$GODOT" --headless --path godot --script res://tests/progression_test.gd
-          "$GODOT" --headless --path godot --script res://tests/ghost_test.gd
+          if ! ghost_output=$("$GODOT" --headless --path godot --script res://tests/ghost_test.gd 2>&1); then
+            printf '%s\n' "$ghost_output"
+            exit 1
+          fi
+          printf '%s\n' "$ghost_output"
+          grep -Fxq 'Godot ghost replay test passed' <<< "$ghost_output"
           if ! performance_output=$("$GODOT" --headless --path godot --script res://tests/performance_test.gd 2>&1); then
             printf '%s\n' "$performance_output"
             exit 1
