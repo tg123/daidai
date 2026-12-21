@@ -53,6 +53,7 @@ func _run() -> void:
 	_test_reset_clears_catfish(game)
 	_test_row_picks_clear_lane(game)
 	_test_lane_scoring_edge_cases(game)
+	_test_lane_approach_does_not_wrap(game)
 	_test_eaten_rows_add_no_beans(game)
 	_test_gilded_rows_stay_temporary(game)
 	_test_leaving_takes_row_back(game)
@@ -825,6 +826,24 @@ func _test_lane_scoring_edge_cases(game: DaiDaiGame) -> void:
 		catfish._lane_score(lane) < DaiDaiCatfishBoss.LINE_LENGTH * 2 + 1,
 		"a row cell beside the worm counts as blocked even with a bean on it",
 	)
+
+
+## On a 16-column pond the nine-cell approach is longer than half the width,
+## so one long sweep would wrap the short way round and miss the skin.
+func _test_lane_approach_does_not_wrap(game: DaiDaiGame) -> void:
+	var catfish := _fresh(game)
+	_check(catfish.cols == 16, "headless tests run on a 16-column pond")
+	var spot := Vector2i(3, _spot(game).y)
+	catfish.cell = spot
+	_check(Vector2i.RIGHT in catfish.lane_directions(spot), "a rightward lane fits from x=3")
+	var clear_score := catfish._lane_score(Vector2i.RIGHT)
+	var at := Vector2(spot + Vector2i.RIGHT * 7) + Vector2.DOWN * 0.82
+	game.shed_skin.append({"x": at.x, "y": at.y, "life": 999999, "owner": 0})
+	_check(
+		catfish._lane_score(Vector2i.RIGHT) < clear_score,
+		"shed skin mid-approach marks a lane unsafe even when the approach is over half the pond",
+	)
+	game.shed_skin.clear()
 
 
 func _test_eaten_rows_add_no_beans(game: DaiDaiGame) -> void:

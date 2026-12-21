@@ -619,13 +619,12 @@ func _lane_score(direction: Vector2i) -> int:
 		var check := is_blocked_ignoring_beans if is_blocked_ignoring_beans.is_valid() else is_blocked
 		if not check.is_valid() or not bool(check.call(target)):
 			score += 1
-	# The worm eats the row toward the catfish, so sweep that whole approach.
-	if is_hazard.is_valid() and bool(
-		is_hazard.call(
-			Vector2(cell + direction), Vector2(cell + direction * (LINE_START + LINE_LENGTH - 1)),
-		)
-	):
-		return score
+	# The worm eats the row toward the catfish, so sweep that whole approach in
+	# one-cell steps: a long segment would wrap the short way round the pond.
+	if is_hazard.is_valid():
+		for step in range(1, LINE_START + LINE_LENGTH - 1):
+			if bool(is_hazard.call(Vector2(cell + direction * step), Vector2(cell + direction * (step + 1)))):
+				return score
 	return score + LINE_LENGTH + 1
 
 
