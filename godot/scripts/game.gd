@@ -144,6 +144,9 @@ var gameplay_delayed_calls: Array[Dictionary] = []
 var deferring_shared_effects := false
 var deferred_shared_effects: Array[Callable] = []
 var deferred_bean_spawns := 0
+var catfish: DaiDaiCatfishBoss
+## The catfish boss pays out gold, so headless tests opt in explicitly.
+var catfish_enabled := OS.get_environment("DAIDAI_TEST") != "1"
 
 # Player-one aliases keep the single-player API (and its tests) unchanged.
 var score: int:
@@ -242,6 +245,9 @@ func _ready() -> void:
 	rng.randomize()
 	player_one = DaiDaiPlayer.new(0, snake)
 	players = [player_one]
+	catfish = DaiDaiCatfishBoss.new()
+	catfish.name = "CatfishBoss"
+	add_child(catfish)
 	_install_web_focus_handlers()
 	if OS.has_feature("web"):
 		web_e2e_enabled = (
@@ -276,6 +282,14 @@ func _ready() -> void:
 	hud.bind_game(self)
 	_setup_meta()
 	creatures.setup(snake, bean_spawner, effects, audio, hud, _is_occupied)
+	catfish.setup(snake, bean_spawner, effects, audio, hud, creatures, _is_occupied)
+	catfish.is_hazard = func(from: Vector2, to: Vector2) -> bool:
+		return _find_on_path(
+			shed_skin, from, to, DaiDaiSnake.HEAD_RADIUS + DaiDaiSnake.BODY_RADIUS,
+		) >= 0
+	catfish.is_blocked_ignoring_beans = _is_occupied_except_beans
+	catfish.defeated.connect(_on_catfish_defeated)
+	catfish.wave_crashed.connect(_on_catfish_wave_crashed)
 	reset_game(false)
 	next_sky_drop_ms = Time.get_ticks_msec() + rng.randf_range(60000.0, 120000.0)
 	_prewarm_visuals()
@@ -313,6 +327,10 @@ func _prewarm_visuals() -> void:
 	held.material_override = creatures.bean_materials[0]
 	held.visible = true
 	parts.append(frog["node"])
+	# The catfish king: body, shadow overlay, warning/wave rings and HP pips.
+	var catfish_model := catfish.build_model()
+	(catfish_model["ring"] as Node3D).visible = true
+	parts.append(catfish_model["root"])
 	var gold := MeshInstance3D.new()
 	gold.mesh = effects.gold_effect_mesh
 	gold.material_override = effects.gold_effect_material
@@ -453,6 +471,10 @@ func reset_game(run_immediately: bool = false) -> void:
 		snake.reset(cols, rows)
 	effects.reset(cols, rows)
 	effects.gameplay_driven_falls = seeded_run
+	# The old catfish must be gone before beans spawn, or its wave zone would
+	# reshape the (seeded) starting layout.
+	_configure_catfish()
+	catfish.reset(cols, rows)
 	bean_spawner.reset(cols, rows, _is_occupied)
 	bean_spawner.gameplay_driven_drops = seeded_run
 	growth_pending = start_length - DaiDaiRules.START_LENGTH
@@ -483,6 +505,7 @@ func _process(delta: float) -> void:
 			# Pond creatures only track player one, so versus leaves the pond to the worms.
 			if not game_over:
 				creatures.advance(delta)
+				catfish.advance(delta)
 			game_clock_ms += delta_ms
 		var seconds := int(floor(game_clock_ms / 1000.0))
 		if seconds != elapsed_seconds:
@@ -600,6 +623,9 @@ func _step_players(movers: Array[DaiDaiPlayer]) -> void:
 	var victims: Array[DaiDaiPlayer] = []
 	for i in range(movers.size()):
 		var player := movers[i]
+		# A red-boosted head rams the catfish king for damage instead of a crash.
+		if player.boost_active and not versus:
+			catfish.try_ram(previous_heads[i], heads[i])
 		if not god_mode and not is_invincible() and (
 			player.snake.would_hit_body(heads[i])
 			or _find_on_path(
@@ -607,6 +633,7 @@ func _step_players(movers: Array[DaiDaiPlayer]) -> void:
 				DaiDaiSnake.HEAD_RADIUS + DaiDaiSnake.BODY_RADIUS,
 			) >= 0
 			or creatures.blocks_movement(previous_heads[i], heads[i])
+			or catfish.blocks_movement(previous_heads[i], heads[i])
 		):
 			# Single-player hits cost a life; in versus every hit ends the round.
 			if not versus and not has_unlimited_lives():
@@ -675,7 +702,9 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 		var bean: Dictionary = sweep_pending.pop_front()
 		worm.eaten_colors.push_front(int(bean["color"]))
 		_eat_bean(bean, creatures.claim_bean_bonus(bean), player)
-		_spawn_replacement_bean()
+		# Catfish row beans are extras, so eating them adds no permanent bean.
+		if not bean.has("catfish_row"):
+			_spawn_replacement_bean()
 
 	for gold_index in range(gold_beans.size() - 1, -1, -1):
 		var gold := gold_beans[gold_index]
@@ -692,7 +721,8 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 			missions.record("fish")
 		_play_audio("gold")
 		_spawn_particles(head, Color.GOLD, 12)
-		_spawn_replacement_bean()
+		if not gold.has("catfish_row"):
+			_spawn_replacement_bean()
 
 	for mushroom_index in range(mushrooms.size() - 1, -1, -1):
 		var mushroom := mushrooms[mushroom_index]
@@ -901,6 +931,9 @@ func trigger_magic(
 			hud.play_rain_filter()
 			if announce:
 				_show_player_effect(player, _t("fx.rain"))
+			# After the rain text, so the lightning's stun message stays on screen.
+			if not versus:
+				catfish.strike_lightning()
 		2:
 			_play_audio("magic_green")
 			# In versus, regrowth only reclaims the opponent's shed skin.
@@ -1064,6 +1097,8 @@ func _gild_beans(converted: Array[Dictionary], expires_ms: float) -> void:
 			"expires_ms": expires_ms,
 			"revert_color": int(bean["color"]),
 		}
+		if bean.has("catfish_row"):
+			gold["catfish_row"] = true
 		if bean.has("fish_bumped"):
 			gold["fish_bumped"] = true
 		gold_beans.append(gold)
@@ -1081,6 +1116,7 @@ func _revert_expired_rainbow_gold() -> void:
 
 func _revert_gold_bean(gold: Dictionary) -> void:
 	var cell := Vector2(gold["x"], gold["y"])
+	var row_bean := gold.has("catfish_row")
 	# The bean already sat here before the rainbow, so the snake's wider spawn
 	# exclusion zone must not move it; only overlapping entities force a respawn.
 	if (
@@ -1089,11 +1125,14 @@ func _revert_gold_bean(gold: Dictionary) -> void:
 		or _array_has_cell(gold_beans, cell)
 		or _array_has_cell(mushrooms, cell)
 	):
-		bean_spawner.spawn_bean()
-	else:
+		if not row_bean:
+			bean_spawner.spawn_bean()
+	elif not row_bean or catfish.is_active():
 		bean_spawner.add_bean(cell, int(gold["revert_color"]), false)
 		if gold.has("fish_bumped"):
 			bean_spawner.beans.back()["fish_bumped"] = true
+		if row_bean:
+			catfish.adopt_row_bean(bean_spawner.beans.back())
 
 
 func _discover_recipe(recipe_id: String) -> bool:
@@ -1603,6 +1642,11 @@ func _try_debug_cheat(keycode: Key, shift: bool = false) -> bool:
 				creatures.spawn_frog()
 			KEY_4:
 				creatures.spawn_turtle()
+			KEY_5:
+				# Like the pond creatures, the catfish only swims in single-player.
+				if versus:
+					return false
+				catfish.spawn()
 			_:
 				return false
 		return true
@@ -1730,7 +1774,10 @@ func _update_projectiles() -> void:
 				gold_beans.append(gold)
 				entities_changed = true
 				_count_laser_hit(projectile)
-				bean_spawner.spawn_bean()
+				if hit.has("catfish_row"):
+					gold["catfish_row"] = true
+				else:
+					bean_spawner.spawn_bean()
 				_spawn_particles(Vector2(hit["x"], hit["y"]), Color.GOLD, 8)
 				_play_audio("gold")
 		for j in range(shed_skin.size() - 1, -1, -1):
@@ -1745,6 +1792,14 @@ func _update_projectiles() -> void:
 				_count_laser_hit(projectile)
 				_spawn_particles(Vector2(hit["x"], hit["y"]), Color.GOLD, 10)
 				_play_audio("gold")
+		# A laser that strikes the catfish king is spent on it.
+		if catfish.take_laser_hit(Vector2(float(projectile["x"]), float(projectile["z"]))):
+			_count_laser_hit(projectile)
+			entities_changed = true
+			if node != null:
+				node.queue_free()
+			golden_projectiles.remove_at(i)
+			continue
 		if _projectile_cuts_opponent(projectile):
 			entities_changed = true
 			if node != null:
@@ -1907,6 +1962,51 @@ func _collect_mushroom(at: Vector2) -> void:
 		_show_effect("🍄 +%d" % MUSHROOM_FULL_LIVES_SCORE)
 
 
+## The catfish king is single-player and needs orange beans to be beaten, so it
+## skips versus and daily days without orange. Daily runs always use normal
+## difficulty and their own seeded streams so scores stay comparable.
+func _configure_catfish() -> void:
+	catfish.enabled = (
+		catfish_enabled
+		and not versus
+		and bean_spawner.allowed_color(DaiDaiCatfishBoss.ORANGE) == DaiDaiCatfishBoss.ORANGE
+	)
+	if daily != null:
+		catfish.configure(MODE_NORMAL, daily.seed_for("catfish"), daily.seed_for("catfish_schedule"))
+	else:
+		catfish.configure(mode)
+
+
+## A telegraphed catfish wave costs a life when the worm's head is inside it.
+func _on_catfish_wave_crashed(center: Vector2, radius: float) -> void:
+	if game_over or paused or versus or god_mode or is_invincible() or snake.cells.is_empty():
+		return
+	var head := snake.cells[0]
+	if DaiDaiRules.wrapped_delta(center, head, cols, rows).length() > radius:
+		return
+	if not has_unlimited_lives():
+		lives -= 1
+	if lives <= 0:
+		_kill_players([player_one])
+		return
+	_lose_life(head)
+	_refresh_ui()
+
+
+func _on_catfish_defeated(_cell: Vector2, gold_cells: Array[Vector2]) -> void:
+	var placed := 0
+	for gold_cell in gold_cells:
+		if placed >= DaiDaiCatfishBoss.GOLD_PILE:
+			break
+		if _is_occupied(gold_cell):
+			continue
+		gold_beans.append({"x": gold_cell.x, "y": gold_cell.y, "life": GOLD_LIFE})
+		placed += 1
+	achievements.record_catfish_defeat()
+	_sync_effect_entities()
+	_refresh_ui()
+
+
 func _finish_game() -> void:
 	game_over = true
 	snake.hide_wrap_mirrors()
@@ -2037,15 +2137,19 @@ func versus_available() -> bool:
 
 
 func _is_occupied(cell: Vector2) -> bool:
+	return bean_spawner.has_cell(cell) or _is_occupied_except_beans(cell)
+
+
+func _is_occupied_except_beans(cell: Vector2) -> bool:
 	for player in players:
 		if player.snake.has_cell(cell):
 			return true
 	return (
-		bean_spawner.has_cell(cell)
-		or _array_has_cell(shed_skin, cell)
+		_array_has_cell(shed_skin, cell)
 		or _array_has_cell(gold_beans, cell)
 		or _array_has_cell(mushrooms, cell)
 		or creatures.reserves_cell(cell)
+		or (catfish != null and catfish.reserves_cell(cell))
 	)
 
 

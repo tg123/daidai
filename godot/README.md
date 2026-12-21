@@ -13,7 +13,7 @@
 - Keyboard, mouse, swipe/tap, Xbox/PlayStation gamepad controls and glyphs, responsive HUD, pause/restart/mute/language controls
 - All 13 web locales with the same fallback and placeholder rules
 - Original music and sound effects, with persisted mute state
-- Date-seeded daily challenge (shared layout/sky drops/pond creatures, one daily rule modifier, local best/streak, copyable share text, a translucent ghost replay of today's best run with a live pace line) and 29 local achievements with toasts and an achievements wall
+- Date-seeded daily challenge (shared layout/sky drops/pond creatures, one daily rule modifier, local best/streak, copyable share text, a translucent ghost replay of today's best run with a live pace line) and 31 local achievements with toasts and an achievements wall
 - Per-run missions: three small goals per single-player run (date-seeded in the daily challenge), scaled per difficulty mode, paying bonus score and a sweep reward
 
 The same Godot scenes and scripts power WebAssembly and every native export.
@@ -34,6 +34,7 @@ godot/
 │   ├── bean_visuals.gd      # Power-themed bean meshes and shader
 │   ├── effects.gd           # Pond environment and gameplay effects
 │   ├── pond_creatures.gd    # Fish, dragonflies, frogs, and turtles
+│   ├── catfish_boss.gd      # Catfish King boss: telegraph, waves, laser HP, gold pile
 │   ├── hud.gd               # HUD, controls, locale menu, overlays
 │   ├── i18n.gd              # Locale selection and translation
 │   ├── audio_manager.gd     # Music, SFX, loops, and mute state
@@ -53,6 +54,7 @@ godot/
 	├── gameplay_test.gd
 	├── integration_test.gd
 	├── creatures_test.gd
+	├── catfish_test.gd
 	├── regression_test.gd
 	├── progression_test.gd
 	├── ghost_test.gd
@@ -74,7 +76,9 @@ Controls are consistent across targets:
 
 All headings use the same movement speed. Releasing direction input keeps the current heading. Direct reversals and backward turns into the segment immediately behind the head are ignored, preserving the last valid heading or pending turn. Other body and shed-skin collisions still end the game. Movement, body following, pickups, and collisions use floating-point positions with wraparound at the pond edges.
 
-Debug builds also expose direct effect testing: `1`–`5` trigger the five color powers, `6` adds one growth unit, `7`/`8`/`9` fire a rainbow, red-blue duet, or red-purple three-plus-two sequence combo without recording a recipe discovery, and `Shift`+`1`/`2`/`3`/`4` summon a fish, dragonfly, frog, or turtle. Release exports disable these shortcuts.
+Debug builds also expose direct effect testing: `1`–`5` trigger the five color powers, `6` adds one growth unit, `7`/`8`/`9` fire a rainbow, red-blue duet, or red-purple three-plus-two sequence combo without recording a recipe discovery, and `Shift`+`1`/`2`/`3`/`4`/`5` summon a fish, dragonfly, frog, turtle, or the Catfish King. Release exports disable these shortcuts.
+
+The Catfish King (`catfish_boss.gd`) runs on the game clock in single-player only. Per-mode timing lives in `DaiDaiCatfishBoss.DIFFICULTY`; daily runs use the normal settings with `seed_for("catfish")` (spots and spat-row lanes) and `seed_for("catfish_schedule")` (visit timing), and skip days whose bean colors exclude orange. Between waves it swims to a new spot (`SWIM_*` constants); waves after a rear-up emit `wave_crashed`, which costs a life when the head is inside, each point of damage scales the wave interval and swim speed (`ENRAGE_*`), and its rows cycle `ROW_CYCLE` colors: `take_laser_hit` crits while it rears or is stunned, `strike_lightning` (rain magic) stuns it, and `try_ram` (a boosted head in `_step_players`) damages it instead of costing a life, so collisions and laser hits use its live `pos` while waves and the spat row use its settled `cell`. `game.gd` hooks it into movement collisions, laser steps (`take_laser_hit`), bean occupancy, and the gold-pile reward. Headless tests (`DAIDAI_TEST=1`) keep it off unless a test sets `catfish_enabled = true` and resets the game.
 
 Burst particles and rain reuse prebuilt instanced renderers instead of creating meshes, materials, and GPU particle systems during play. Transparent idle instances submit their shaders during startup, before the first effect. Cosmetic bursts and ripples have fixed budgets; playable falling beans are never capped.
 
@@ -190,6 +194,7 @@ godot --headless --path godot --script res://tests/rules_test.gd
 godot --headless --path godot --script res://tests/gameplay_test.gd
 godot --headless --path godot --script res://tests/integration_test.gd
 godot --headless --path godot --script res://tests/creatures_test.gd
+godot --headless --path godot --script res://tests/catfish_test.gd
 godot --headless --path godot --script res://tests/regression_test.gd
 godot --headless --path godot --script res://tests/progression_test.gd
 godot --headless --path godot --script res://tests/ghost_test.gd
