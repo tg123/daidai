@@ -303,6 +303,15 @@ func _test_hit_costs_time(game: DaiDaiGame) -> void:
 	_hit_shed_skin(game)
 	_check(game.game_over, "a crash that uses up the remaining time ends the run")
 	_check(is_equal_approx(game.timed_mode.time_left_ms(game.game_clock_ms), 0.0), "the clock never goes negative")
+	_start_timed(game)
+	var head := game.snake.cells[0]
+	game.game_clock_ms = 20000.0
+	game._on_catfish_wave_crashed(head, 1.0)
+	_check(
+		not game.game_over and game.lives == lives_before
+		and is_equal_approx(game.timed_mode.deadline_ms, DaiDaiTimedMode.TIME_LIMIT_MS - DaiDaiTimedMode.HIT_PENALTY_MS),
+		"a catfish wave costs ten seconds, not a life, even on Hard",
+	)
 	game.set_mode(DaiDaiGame.MODE_NORMAL)
 	game.set_timed_mode(true)
 

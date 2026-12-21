@@ -37,6 +37,8 @@ const DEFINITIONS: Array[Dictionary] = [
 	{"id": "daily_streak_7", "icon": "🗓️", "goal": 7},
 	{"id": "timed_rank_s", "icon": "🏁", "goal": 1},
 	{"id": "timed_clocks_5", "icon": "⏰", "goal": 5},
+	{"id": "catfish_defeat", "icon": "🐟", "goal": 1},
+	{"id": "catfish_3", "icon": "👑", "goal": 3},
 	{"id": "mission_sweep", "icon": "🎯", "goal": 1},
 	{"id": "secret_meteor", "icon": "🌠", "goal": 1, "secret": true},
 ]
@@ -207,6 +209,14 @@ func record_timed_finished(rank: String) -> void:
 		return
 	if rank == "S":
 		_advance("timed_rank_s", 1)
+
+
+## The catfish king was driven off with the orange laser (counts across runs).
+func record_catfish_defeat() -> void:
+	if suspended:
+		return
+	_advance("catfish_defeat", 1)
+	_advance("catfish_3", int(_progress.get("catfish_3", 0)) + 1)
 
 
 func record_secret(id: String) -> void:
