@@ -6,6 +6,7 @@ class_name DaiDaiMetaUI
 ## game so the HUD itself stays untouched.
 
 const TOAST_SECONDS := 2.6
+const TOAST_MAX_WIDTH := 560.0
 
 var hud: DaiDaiHUD
 var achievements: DaiDaiAchievements
@@ -455,6 +456,25 @@ func _show_next_toast() -> void:
 	tween.tween_callback(_show_next_toast)
 
 
+## Long toasts (mission completions) wrap inside the screen instead of
+## overflowing it; short ones keep their natural single-line width.
+func _fit_toast(width: float) -> void:
+	var style := toast_panel.get_theme_stylebox("panel")
+	var max_text := maxf(
+		0.0, minf(TOAST_MAX_WIDTH, width - 24.0) - style.get_minimum_size().x,
+	)
+	toast_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	toast_label.custom_minimum_size = Vector2.ZERO
+	toast_label.update_minimum_size()
+	if toast_label.get_minimum_size().x <= max_text:
+		return
+	toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	toast_label.custom_minimum_size = Vector2(max_text, 0.0)
+	toast_label.size = Vector2(max_text, 0.0)
+	# A wrapped label's cached minimum height lags behind its width.
+	toast_label.update_minimum_size()
+
+
 func _layout() -> void:
 	if menu_row == null:
 		return
@@ -517,6 +537,7 @@ func _layout() -> void:
 		share_label.size = Vector2(row_width, share_height - 6.0)
 	menu_row.size = Vector2(row_width, row_height)
 	menu_row.position = Vector2(12.0, top + share_height)
+	_fit_toast(width)
 	var toast_size := toast_panel.get_combined_minimum_size()
 	toast_panel.size = toast_size
 	# Below the effect text so it never covers the menus.

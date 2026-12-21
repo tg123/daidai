@@ -63,8 +63,15 @@ func _process(delta: float) -> void:
 		_refresh_hint()
 
 
+## Also checks the live game state: a pause takes effect before the next sync().
 func is_open() -> bool:
-	return dim != null and dim.visible
+	return (
+		dim != null
+		and dim.visible
+		and tracker.is_choosing()
+		and not game.paused
+		and not game.game_over
+	)
 
 
 ## Follows the game: shows a fresh offer, hides while paused, refreshes texts.

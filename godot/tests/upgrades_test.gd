@@ -453,7 +453,16 @@ func _test_pause_during_pick(game: DaiDaiGame) -> void:
 	var picker := game.upgrade_picker
 	_fresh(game)
 	_shed(game)
+	picker.sync()
+	# Space and Enter/A can land in the same frame, before the picker syncs.
 	game.set_paused(true)
+	picker._unhandled_input(_key(KEY_ENTER))
+	picker._unhandled_input(_pad(JOY_BUTTON_A))
+	picker.pick(0)
+	_check(
+		game.upgrades.is_choosing() and game.upgrades.owned().is_empty(),
+		"no card is granted right after pausing, even before the picker syncs",
+	)
 	picker.sync()
 	_check(not picker.is_open(), "pausing hides the picker")
 	picker._process(DaiDaiUpgradePicker.TIMEOUT_SECONDS * 2.0)
