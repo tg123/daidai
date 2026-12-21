@@ -35,6 +35,7 @@ const DEFINITIONS: Array[Dictionary] = [
 	{"id": "hard_500", "icon": "💀", "goal": 500},
 	{"id": "beans_1000", "icon": "🏅", "goal": 1000},
 	{"id": "daily_streak_7", "icon": "🗓️", "goal": 7},
+	{"id": "mission_sweep", "icon": "🎯", "goal": 1},
 	{"id": "secret_meteor", "icon": "🌠", "goal": 1, "secret": true},
 ]
 
@@ -165,7 +166,7 @@ func record_chain(kind: String, discovered: int) -> void:
 	_advance("recipes_10", discovered)
 
 
-## One-shot events from other systems: dragonfly_snack, frog_scare, oneup.
+## One-shot events from other systems: dragonfly_snack, frog_scare, oneup, mission_sweep.
 func record_event(id: String) -> void:
 	if suspended:
 		return

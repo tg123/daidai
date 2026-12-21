@@ -6,6 +6,7 @@ class_name DaiDaiMetaUI
 ## game so the HUD itself stays untouched.
 
 const TOAST_SECONDS := 2.6
+const TOAST_MAX_WIDTH := 560.0
 
 var hud: DaiDaiHUD
 var achievements: DaiDaiAchievements
@@ -21,6 +22,7 @@ var wall: Control
 var wall_panel: PanelContainer
 var wall_title: Label
 var wall_close: Button
+var wall_play_games: Button
 var wall_scroll: ScrollContainer
 var wall_list: VBoxContainer
 var share_text := ""
@@ -30,11 +32,12 @@ var _state := {"paused": true, "game_over": false, "has_started": false, "daily_
 var _locale := ""
 var _gamepad := false
 var _touch := false
-var _trigger_held := false
+var _triggers_held: Dictionary = {}
 var _copy_generation := 0
 
 signal daily_pressed
 signal wall_toggled(open: bool)
+signal play_achievements_pressed
 
 
 func setup(owner_hud: DaiDaiHUD, tracker: DaiDaiAchievements) -> void:
@@ -67,6 +70,7 @@ func update_state(state: Dictionary) -> void:
 	copy_button.visible = sharing
 	share_label.visible = sharing and not is_wall_open()
 	daily_banner.visible = not daily_banner.text.is_empty()
+	wall_play_games.visible = bool(state.get("play_achievements", false))
 	_layout()
 
 
@@ -131,12 +135,15 @@ func copy_share_text() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_wall_open():
-		# Menu buttons skip focus (arrows/WASD steer), so Q/E/C and L3/R3/RT drive them.
+		# Menu buttons skip focus (arrows/WASD steer), so Q/E/C/L and L3/R3/RT/LT drive them.
 		if _handle_menu_shortcut(event):
 			get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed:
-		match (event as InputEventKey).keycode:
+		var keycode := (event as InputEventKey).keycode
+		if keycode == KEY_L and not event.echo:
+			_press(wall_play_games)
+		match keycode:
 			KEY_ESCAPE, KEY_ENTER, KEY_SPACE, KEY_BACKSPACE, KEY_E:
 				close_wall()
 			KEY_UP, KEY_W:
@@ -151,10 +158,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				wall_scroll.scroll_vertical -= 60
 			JOY_BUTTON_DPAD_DOWN:
 				wall_scroll.scroll_vertical += 60
+	elif event is InputEventJoypadMotion:
+		if _trigger_fired(event as InputEventJoypadMotion, JOY_AXIS_TRIGGER_LEFT):
+			_press(wall_play_games)
 	elif not (
 		event is InputEventScreenTouch
 		or event is InputEventScreenDrag
-		or event is InputEventJoypadMotion
 	):
 		return
 	get_viewport().set_input_as_handled()
@@ -247,6 +256,16 @@ func _build() -> void:
 	wall_title.add_theme_font_size_override("font_size", 22)
 	wall_title.add_theme_color_override("font_color", Color8(255, 221, 87))
 	header.add_child(wall_title)
+	wall_play_games = Button.new()
+	wall_play_games.name = "PlayGamesAchievements"
+	wall_play_games.icon = DaiDaiHUD.ICON_LEADERBOARD
+	wall_play_games.expand_icon = true
+	wall_play_games.flat = true
+	wall_play_games.focus_mode = Control.FOCUS_NONE
+	wall_play_games.custom_minimum_size = Vector2(40.0, 36.0)
+	wall_play_games.visible = false
+	wall_play_games.pressed.connect(func() -> void: play_achievements_pressed.emit())
+	header.add_child(wall_play_games)
 	wall_close = Button.new()
 	wall_close.name = "CloseWall"
 	wall_close.text = "✕"
@@ -273,6 +292,10 @@ func _refresh_text() -> void:
 		"menu.classic" if bool(_state.get("daily_active", false)) else "menu.daily"
 	)
 	achievements_button.text = _glyph("R3", "E") + hud.translate("menu.achievements")
+	wall_play_games.tooltip_text = "%s (%s)" % [
+		hud.translate("menu.playAchievements"), "LT" if _gamepad else "L",
+	]
+	wall_play_games.text = _glyph("LT", "L").strip_edges()
 	copy_button.text = _copy_text("menu.copy")
 	if is_wall_open():
 		_rebuild_wall()
@@ -293,14 +316,21 @@ func _copy_text(key: String) -> String:
 func _handle_menu_shortcut(event: InputEvent) -> bool:
 	if event is InputEventJoypadMotion:
 		var motion := event as InputEventJoypadMotion
-		if motion.axis != JOY_AXIS_TRIGGER_RIGHT:
-			return false
-		# Triggers are analog: fire once per press, re-arm after release.
-		var held := motion.axis_value > 0.6
-		var fired := held and not _trigger_held
-		if motion.axis_value < 0.3 or held:
-			_trigger_held = held
-		return fired and menu_row.visible and _press(copy_button)
+		# The HUD leaderboard button skips focus too; LT/L open it when it is shown.
+		if _trigger_fired(motion, JOY_AXIS_TRIGGER_LEFT):
+			return _press(hud.leaderboard_button)
+		return (
+			_trigger_fired(motion, JOY_AXIS_TRIGGER_RIGHT)
+			and menu_row.visible
+			and _press(copy_button)
+		)
+	if (
+		event is InputEventKey
+		and event.pressed
+		and not event.echo
+		and (event as InputEventKey).keycode == KEY_L
+	):
+		return _press(hud.leaderboard_button)
 	if not menu_row.visible:
 		return false
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -327,56 +357,86 @@ func _press(button: Button) -> bool:
 	return true
 
 
+func _trigger_fired(motion: InputEventJoypadMotion, axis: JoyAxis) -> bool:
+	if motion.axis != axis:
+		return false
+	# Triggers are analog: fire once per press, re-arm after release.
+	var held := motion.axis_value > 0.6
+	var fired := held and not bool(_triggers_held.get(axis, false))
+	if motion.axis_value < 0.3 or held:
+		_triggers_held[axis] = held
+	return fired
+
+
 func _rebuild_wall() -> void:
 	wall_title.text = "%s  %d/%d" % [
 		hud.translate("menu.achievements"),
 		achievements.unlocked_count(),
 		DaiDaiAchievements.DEFINITIONS.size(),
 	]
-	for child in wall_list.get_children():
-		child.free()
+	# Rows are built once; reopening only updates values (unchanged Label text is not reshaped).
+	if wall_list.get_child_count() != DaiDaiAchievements.DEFINITIONS.size():
+		for child in wall_list.get_children():
+			child.free()
+		for definition in DaiDaiAchievements.DEFINITIONS:
+			wall_list.add_child(_make_wall_row(str(definition["id"])))
 	for definition in DaiDaiAchievements.DEFINITIONS:
 		var id: String = definition["id"]
 		var unlocked := achievements.is_unlocked(id)
 		var hidden := bool(definition.get("secret", false)) and not unlocked
-		var row := HBoxContainer.new()
-		row.name = id
-		row.add_theme_constant_override("separation", 10)
+		var row := wall_list.get_node(id) as HBoxContainer
 		row.modulate = Color.WHITE if unlocked else Color(1.0, 1.0, 1.0, 0.5)
-		var icon := Label.new()
-		icon.text = "🔒" if hidden else str(definition["icon"])
-		icon.custom_minimum_size = Vector2(40.0, 0.0)
-		icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		icon.add_theme_font_size_override("font_size", 24)
-		row.add_child(icon)
-		var texts := VBoxContainer.new()
-		texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		texts.add_theme_constant_override("separation", 0)
-		row.add_child(texts)
-		var title := Label.new()
+		(row.get_node("Icon") as Label).text = "🔒" if hidden else str(definition["icon"])
+		var title := row.get_node("Texts/Title") as Label
 		title.text = "???" if hidden else hud.translate("ach.%s.name" % id)
-		title.add_theme_font_size_override("font_size", 16)
 		title.add_theme_color_override(
 			"font_color", Color8(255, 221, 87) if unlocked else Color.WHITE
 		)
-		texts.add_child(title)
-		var description := Label.new()
-		description.text = hud.translate("ach.secret") if hidden else hud.translate("ach.%s.desc" % id)
-		description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		description.add_theme_font_size_override("font_size", 12)
-		description.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.8))
-		texts.add_child(description)
-		var status := Label.new()
+		(row.get_node("Texts/Description") as Label).text = (
+			hud.translate("ach.secret") if hidden else hud.translate("ach.%s.desc" % id)
+		)
+		var status := row.get_node("Status") as Label
 		var target := achievements.goal(id)
 		if unlocked:
 			status.text = "✅"
 		elif target > 1 and not hidden:
 			status.text = "%d/%d" % [achievements.progress_value(id), target]
-		status.custom_minimum_size = Vector2(70.0, 0.0)
-		status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		status.add_theme_font_size_override("font_size", 13)
-		row.add_child(status)
-		wall_list.add_child(row)
+		else:
+			status.text = ""
+
+
+func _make_wall_row(id: String) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.name = id
+	row.add_theme_constant_override("separation", 10)
+	var icon := Label.new()
+	icon.name = "Icon"
+	icon.custom_minimum_size = Vector2(40.0, 0.0)
+	icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	icon.add_theme_font_size_override("font_size", 24)
+	row.add_child(icon)
+	var texts := VBoxContainer.new()
+	texts.name = "Texts"
+	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	texts.add_theme_constant_override("separation", 0)
+	row.add_child(texts)
+	var title := Label.new()
+	title.name = "Title"
+	title.add_theme_font_size_override("font_size", 16)
+	texts.add_child(title)
+	var description := Label.new()
+	description.name = "Description"
+	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	description.add_theme_font_size_override("font_size", 12)
+	description.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.8))
+	texts.add_child(description)
+	var status := Label.new()
+	status.name = "Status"
+	status.custom_minimum_size = Vector2(70.0, 0.0)
+	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	status.add_theme_font_size_override("font_size", 13)
+	row.add_child(status)
+	return row
 
 
 func _show_next_toast() -> void:
@@ -394,6 +454,25 @@ func _show_next_toast() -> void:
 	tween.tween_interval(TOAST_SECONDS)
 	tween.tween_property(toast_panel, "modulate:a", 0.0, 0.4)
 	tween.tween_callback(_show_next_toast)
+
+
+## Long toasts (mission completions) wrap inside the screen instead of
+## overflowing it; short ones keep their natural single-line width.
+func _fit_toast(width: float) -> void:
+	var style := toast_panel.get_theme_stylebox("panel")
+	var max_text := maxf(
+		0.0, minf(TOAST_MAX_WIDTH, width - 24.0) - style.get_minimum_size().x,
+	)
+	toast_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	toast_label.custom_minimum_size = Vector2.ZERO
+	toast_label.update_minimum_size()
+	if toast_label.get_minimum_size().x <= max_text:
+		return
+	toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	toast_label.custom_minimum_size = Vector2(max_text, 0.0)
+	toast_label.size = Vector2(max_text, 0.0)
+	# A wrapped label's cached minimum height lags behind its width.
+	toast_label.update_minimum_size()
 
 
 func _layout() -> void:
@@ -458,6 +537,7 @@ func _layout() -> void:
 		share_label.size = Vector2(row_width, share_height - 6.0)
 	menu_row.size = Vector2(row_width, row_height)
 	menu_row.position = Vector2(12.0, top + share_height)
+	_fit_toast(width)
 	var toast_size := toast_panel.get_combined_minimum_size()
 	toast_panel.size = toast_size
 	# Below the effect text so it never covers the menus.

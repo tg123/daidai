@@ -37,6 +37,9 @@ const MODES: Array[String] = [MODE_NORMAL, MODE_HARD, MODE_DAIDAI]
 const MODE_LIVES := {MODE_DAIDAI: 1, MODE_NORMAL: START_LIVES, MODE_HARD: 1}
 const DAILY_LIVES := 1
 const DEFAULT_SETTINGS_PATH := "user://settings.cfg"
+## Best score from leaderboard-eligible runs only; never backfilled from the
+## legacy hi_score, which may include god-mode runs.
+const LEADERBOARD_BEST_KEY := "leaderboard_best"
 
 @onready var snake: DaiDaiSnake = $Snake
 @onready var bean_spawner: DaiDaiBeanSpawner = $BeanSpawner
@@ -89,6 +92,10 @@ var konami_buffer: Array[String] = []
 var heart_buffer: Array[String] = []
 var tribute_triggered := false
 var next_sky_drop_ms := 0.0
+var warmup_root: Node3D
+var warmup_nodes: Array[Node] = []
+var warmup_frames_left := 0
+var warmup_materials: Array[Material] = []
 var rng := RandomNumberGenerator.new()
 var viewport_baseline := Vector2.ZERO
 var resize_generation := 0
@@ -101,9 +108,19 @@ var web_visibility_callback
 var web_window
 var web_document
 var web_e2e_enabled := false
+var online_services: DaiDaiOnlineServices
 var progress: DaiDaiProgressStore
 var achievements: DaiDaiAchievements
 var meta_ui: DaiDaiMetaUI
+var missions: DaiDaiMissions
+var mission_panel: DaiDaiMissionPanel
+# Classic missions roll from their own stream so they never shift gameplay randomness.
+var mission_rng := RandomNumberGenerator.new()
+## Missions pay bonus score, so headless suites that assert exact scores leave
+## them off; mission tests switch them on.
+var missions_enabled := OS.get_environment("DAIDAI_TEST") != "1"
+# Mode and daily day the current missions were rolled for.
+var mission_key := ""
 var daily: DaiDaiDailyChallenge = null
 var daily_follows_today := true
 var daily_best := 0
@@ -244,6 +261,10 @@ func _ready() -> void:
 	_compute_grid()
 	mode = _load_mode()
 	hi_score = _load_hi_score()
+	online_services = DaiDaiOnlineServices.new()
+	online_services.name = "OnlineServices"
+	add_child(online_services)
+	online_services.submit_score(_load_saved_score(LEADERBOARD_BEST_KEY))
 	discovered_recipes = _load_recipes()
 	load_input_devices()
 	Input.joy_connection_changed.connect(_on_joy_connection_changed)
@@ -258,6 +279,77 @@ func _ready() -> void:
 	hazards.setup(self)
 	reset_game(false)
 	next_sky_drop_ms = Time.get_ticks_msec() + rng.randf_range(60000.0, 120000.0)
+	_prewarm_visuals()
+
+
+## GL Compatibility (web/mobile) compiles each new material/light/canvas shader
+## combination synchronously on first draw, which froze the game for up to ~0.8 s
+## the first time gold magic, mushrooms, creatures or rain appeared. Draw one of
+## each under the opaque pond floor during startup, then free them.
+func _prewarm_visuals() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	warmup_root = Node3D.new()
+	warmup_root.name = "ShaderWarmup"
+	warmup_root.position = Vector3((cols - 1) / 2.0, -1.5, (rows - 1) / 2.0)
+	add_child(warmup_root)
+	var parts: Array[Node3D] = [
+		effects._make_mushroom(),
+		effects._make_sphere(0.35, Color(DaiDaiEffects.SKIN_COLOR, 0.7)),
+		creatures._build_fish(Color(1.0, 0.55, 0.2))["node"],
+		creatures._build_turtle()["node"],
+		creatures._build_warning_marker()["marker"],
+	]
+	var dragonfly := creatures._build_dragonfly()
+	if dragonfly.has("halo"):
+		(dragonfly["halo"] as Sprite3D).visible = true
+	parts.append(dragonfly["node"])
+	var frog := creatures._build_frog()
+	(frog["tongue"] as Node3D).visible = true
+	(frog["tongue_tip"] as Node3D).visible = true
+	var held := frog["held_bean"] as MeshInstance3D
+	held.mesh = creatures.bean_meshes[0]
+	held.material_override = creatures.bean_materials[0]
+	held.visible = true
+	parts.append(frog["node"])
+	var gold := MeshInstance3D.new()
+	gold.mesh = effects.gold_effect_mesh
+	gold.material_override = effects.gold_effect_material
+	parts.append(gold)
+	parts.append_array(hazards.warmup_nodes())
+	for part in parts:
+		warmup_root.add_child(part)
+	# The projectile brings its gold light (native) and additive 2D glow overlays.
+	var projectile := effects.create_projectile(warmup_root.global_position)
+	projectile.position.y = warmup_root.position.y
+	(projectile.get_child(0) as Node3D).visible = true
+	warmup_nodes = [warmup_root, projectile]
+	for overlay in effects.projectile_overlays:
+		for key in ["glow", "core", "sparkle"]:
+			(overlay[key] as CanvasItem).self_modulate.a = 0.004
+	hud.rain_filter.visible = true
+	(hud.rain_filter.material as ShaderMaterial).set_shader_parameter("strength", 0.0)
+	warmup_frames_left = 4
+	get_tree().process_frame.connect(_on_warmup_frame)
+
+
+func _on_warmup_frame() -> void:
+	warmup_frames_left -= 1
+	if warmup_frames_left > 0:
+		return
+	get_tree().process_frame.disconnect(_on_warmup_frame)
+	# Keep the materials (not the nodes): freeing the last user of a material
+	# variant frees its shader, and the next spawn would compile it again.
+	for node in warmup_nodes:
+		if is_instance_valid(node):
+			for mesh in node.find_children("*", "GeometryInstance3D", true, false):
+				var material := (mesh as GeometryInstance3D).material_override
+				if material != null and not warmup_materials.has(material):
+					warmup_materials.append(material)
+			node.queue_free()
+	warmup_nodes.clear()
+	warmup_root = null
+	hud.rain_filter.visible = false
 
 
 func _exit_tree() -> void:
@@ -303,6 +395,8 @@ func _on_web_visibility_changed(_args: Array) -> void:
 
 func reset_game(run_immediately: bool = false) -> void:
 	_record_hi_score()
+	# Starting from the start screen keeps the missions it was showing.
+	var keep_missions := not has_started and not game_over
 	var next_round := versus and run_immediately and game_over and not match_over
 	resize_generation += 1
 	_compute_grid()
@@ -344,6 +438,7 @@ func reset_game(run_immediately: bool = false) -> void:
 	mouse_steering = false
 	_play_audio("heartbeat_stop")
 	_apply_run_rules()
+	_roll_missions(keep_missions)
 	# Before the beans respawn, so the last run's hazards never block their cells.
 	hazards.reset()
 	if versus:
@@ -583,6 +678,9 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 		gold_beans.remove_at(gold_index)
 		player.score += 30
 		achievements.record_gold()
+		missions.record("gold")
+		if gold.has("fish_bumped"):
+			missions.record("fish")
 		_play_audio("gold")
 		_spawn_particles(head, Color.GOLD, 12)
 		_spawn_replacement_bean()
@@ -625,6 +723,7 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 		next_endless_rain_ms = game_clock_ms + 8000.0
 		effects.start_heavy_rain()
 	achievements.record_state(score, snake.cells.size(), elapsed_seconds)
+	missions.record_max("score", score)
 	_refresh_ui()
 
 
@@ -706,6 +805,10 @@ func _eat_bean(bean: Dictionary, bonus: int = 0, player: DaiDaiPlayer = null) ->
 		player.is_raining,
 		game_clock_ms - float(bean["sky_landed_ms"]) if bean.has("sky_landed_ms") else -1.0,
 	)
+	if player.is_raining:
+		missions.record("rain_beans")
+	if bean.has("fish_bumped"):
+		missions.record("fish")
 	player.growth_pending += 1
 	_play_audio("eat")
 	worm.play_eat(color_index)
@@ -753,6 +856,7 @@ func _eat_bean(bean: Dictionary, bonus: int = 0, player: DaiDaiPlayer = null) ->
 		worm.trim_colors(start_length - 1)
 		player.growth_pending = 1
 		achievements.record_shed()
+		missions.record("shed")
 		_show_player_effect(player, _t("fx.shed"))
 		player.base_speed_ms = maxf(80.0, player.base_speed_ms - 5.0)
 		player.speed_ms = player.base_speed_ms
@@ -823,6 +927,7 @@ func trigger_magic(
 				else:
 					_show_effect(_t("fx.halve"))
 	achievements.record_magic(color_index, detail, announce)
+	missions.record_magic(color_index, detail)
 	_sync_effect_entities()
 	_refresh_ui()
 
@@ -903,6 +1008,7 @@ func trigger_sequence_combo(
 	if discover and _discover_recipe(DaiDaiRules.recipe_id(combo)):
 		text = "📖✨ " + text
 	achievements.record_chain(kind, discovered_recipes.size())
+	missions.record_chain(kind)
 	_show_player_effect(player, text)
 	_sync_effect_entities()
 	_refresh_ui()
@@ -941,15 +1047,16 @@ func _gild_board_beans(expires_ms: float) -> void:
 
 func _gild_beans(converted: Array[Dictionary], expires_ms: float) -> void:
 	for bean in converted:
-		gold_beans.append(
-			{
-				"x": bean["x"],
-				"y": bean["y"],
-				"life": GOLD_LIFE,
-				"expires_ms": expires_ms,
-				"revert_color": int(bean["color"]),
-			},
-		)
+		var gold := {
+			"x": bean["x"],
+			"y": bean["y"],
+			"life": GOLD_LIFE,
+			"expires_ms": expires_ms,
+			"revert_color": int(bean["color"]),
+		}
+		if bean.has("fish_bumped"):
+			gold["fish_bumped"] = true
+		gold_beans.append(gold)
 		_spawn_particles(Vector2(bean["x"], bean["y"]), Color.GOLD, 4)
 
 
@@ -975,6 +1082,8 @@ func _revert_gold_bean(gold: Dictionary) -> void:
 		bean_spawner.spawn_bean()
 	else:
 		bean_spawner.add_bean(cell, int(gold["revert_color"]), false)
+		if gold.has("fish_bumped"):
+			bean_spawner.beans.back()["fish_bumped"] = true
 
 
 func _discover_recipe(recipe_id: String) -> bool:
@@ -990,6 +1099,7 @@ func activate_god_mode() -> void:
 		return
 	god_mode = true
 	achievements.suspended = true
+	missions.suspended = true
 	_play_audio("magic_orange")
 	_show_effect(_t("fx.godmode"))
 	for i in range(5):
@@ -1191,6 +1301,18 @@ func _on_joy_connection_changed(_device: int, _connected: bool) -> void:
 func toggle_mute() -> void:
 	audio.toggle_muted()
 	_refresh_ui()
+
+
+func show_leaderboard() -> void:
+	if not paused and not game_over:
+		return
+	online_services.show_leaderboard()
+
+
+func show_play_achievements() -> void:
+	if not paused and not game_over:
+		return
+	online_services.show_achievements()
 
 
 func cycle_language() -> void:
@@ -1600,7 +1722,10 @@ func _update_projectiles() -> void:
 			var bean := bean_spawner.beans[j]
 			if _projectile_hits(projectile, Vector2(bean["x"], bean["y"])):
 				var hit := bean_spawner.remove_at(j)
-				gold_beans.append({"x": hit["x"], "y": hit["y"], "life": GOLD_LIFE})
+				var gold := {"x": hit["x"], "y": hit["y"], "life": GOLD_LIFE}
+				if hit.has("fish_bumped"):
+					gold["fish_bumped"] = true
+				gold_beans.append(gold)
 				entities_changed = true
 				_count_laser_hit(projectile)
 				bean_spawner.spawn_bean()
@@ -1677,6 +1802,7 @@ func _projectile_cuts_opponent(projectile: Dictionary) -> bool:
 func _count_laser_hit(projectile: Dictionary) -> void:
 	projectile["hits"] = int(projectile.get("hits", 0)) + 1
 	achievements.record_laser_hits(int(projectile["hits"]))
+	missions.record("laser")
 
 
 func _sync_effect_entities() -> void:
@@ -1760,6 +1886,7 @@ func set_mode(value: String) -> void:
 	if not MODES.has(value):
 		return
 	_record_hi_score()
+	score = 0
 	mode = value
 	_save_setting("mode", mode)
 	reset_game(false)
@@ -1806,6 +1933,8 @@ func _finish_game() -> void:
 	# hi_score may already hold this run's score if it was recorded on pause.
 	var is_new := score > run_start_hi_score and score >= hi_score
 	_record_hi_score()
+	if counts_for_leaderboard():
+		online_services.submit_score(score)
 	_show_message(
 		_t("over.new", {"score": score})
 		if is_new
@@ -2145,6 +2274,7 @@ func _refresh_ui() -> void:
 			"paused": paused,
 			"game_over": game_over,
 			"muted": audio.is_muted(),
+			"leaderboard": online_services != null and online_services.has_leaderboard(),
 			"versus": versus,
 			"versus_supported": versus_available(),
 			"players": player_states,
@@ -2159,7 +2289,13 @@ func _refresh_ui() -> void:
 			"has_started": has_started,
 			"daily_active": daily != null,
 			"versus": versus,
+			"play_achievements": online_services != null and online_services.has_achievements(),
 		},
+	)
+	mission_panel.refresh(
+		not versus and not meta_ui.is_wall_open(),
+		paused or game_over,
+		_mission_sweep_reward_text(),
 	)
 	_sync_web_e2e_state()
 
@@ -2194,10 +2330,20 @@ func _hi_score_key() -> String:
 
 
 func _load_hi_score() -> int:
+	return _load_saved_score(_hi_score_key())
+
+
+func _load_saved_score(key: String) -> int:
 	var config := ConfigFile.new()
 	if config.load(settings_path) != OK:
 		return 0
-	return maxi(0, int(config.get_value("game", _hi_score_key(), 0)))
+	return maxi(0, int(config.get_value("game", key, 0)))
+
+
+## The single online leaderboard only ranks normal-mode solo runs; Daidai mode
+## has unlimited lives and versus/daily/god-mode runs keep their own scoring.
+func counts_for_leaderboard() -> bool:
+	return mode == MODE_NORMAL and not versus and daily == null and not god_mode
 
 
 func _save_hi_score() -> void:
@@ -2212,6 +2358,8 @@ func _record_hi_score() -> void:
 	if score > hi_score:
 		hi_score = score
 		_save_hi_score()
+	if counts_for_leaderboard() and score > _load_saved_score(LEADERBOARD_BEST_KEY):
+		_save_setting(LEADERBOARD_BEST_KEY, score)
 
 
 func _load_mode() -> String:
@@ -2252,16 +2400,33 @@ func _setup_meta() -> void:
 	)
 	achievements = DaiDaiAchievements.new(progress)
 	achievements.unlocked.connect(_on_achievement_unlocked)
+	achievements.unlocked.connect(online_services.unlock_achievement)
+	# Backfill unlocks earned before Play Games was configured or signed in.
+	for definition in DaiDaiAchievements.DEFINITIONS:
+		if achievements.is_unlocked(definition["id"]):
+			online_services.unlock_achievement(definition["id"])
+	missions = DaiDaiMissions.new()
+	missions.completed.connect(_on_mission_completed)
+	missions.swept.connect(_on_missions_swept)
+	# Added before the meta UI so the achievements wall covers it.
+	mission_panel = DaiDaiMissionPanel.new()
+	hud.ui_root.add_child(mission_panel)
+	mission_panel.setup(hud, missions)
 	meta_ui = DaiDaiMetaUI.new()
 	hud.ui_root.add_child(meta_ui)
 	meta_ui.setup(hud, achievements)
 	meta_ui.daily_pressed.connect(toggle_daily_mode)
 	meta_ui.wall_toggled.connect(func(_open: bool) -> void: _refresh_ui())
+	meta_ui.play_achievements_pressed.connect(show_play_achievements)
 	creatures.dragonfly_bonus.connect(
-		func(_cell: Vector2, _bonus: int) -> void: achievements.record_event("dragonfly_snack")
+		func(_cell: Vector2, _bonus: int) -> void:
+			achievements.record_event("dragonfly_snack")
+			missions.record("dragonfly")
 	)
 	creatures.frog_scared.connect(
-		func(_pos: Vector2) -> void: achievements.record_event("frog_scare")
+		func(_pos: Vector2) -> void:
+			achievements.record_event("frog_scare")
+			missions.record("frog")
 	)
 
 
@@ -2372,6 +2537,99 @@ func _finish_daily_run() -> void:
 		if bool(result["is_new_best"])
 		else _t("over.daily", {"score": score, "best": int(result["best"])})
 	)
+
+
+## Rolls this run's missions: none in versus, the date-seeded set in the daily
+## challenge (same for everyone that day), otherwise a fresh set per run.
+## keep_unstarted keeps an untouched set the start screen is already showing
+## for the same mode/daily, so starting (Enter, B, a resize) does not swap it.
+func _roll_missions(keep_unstarted: bool = false) -> void:
+	if versus or not missions_enabled:
+		missions.clear()
+		mission_key = ""
+		return
+	var key := "%s|%d" % [mode, daily.day_key if daily != null else 0]
+	if keep_unstarted and key == mission_key and missions.active and not missions.has_progress():
+		missions.suspended = false
+		return
+	mission_key = key
+	if daily != null:
+		mission_rng.seed = daily.seed_for("missions")
+		missions.start(
+			mission_rng, DaiDaiMissions.TIER_NORMAL, daily.allowed_colors(), daily.modifier, false,
+		)
+		return
+	mission_rng.randomize()
+	missions.start(mission_rng, _mission_tier())
+
+
+func _mission_tier() -> int:
+	match mode:
+		MODE_DAIDAI:
+			return DaiDaiMissions.TIER_EASY
+		MODE_HARD:
+			return DaiDaiMissions.TIER_HARD
+	return DaiDaiMissions.TIER_NORMAL
+
+
+## Only classic Normal mode trades lives; Hard and daily runs keep their fixed
+## lives and Daidai mode has unlimited ones, so they get bonus score instead.
+func _mission_sweep_gives_life() -> bool:
+	return mode == MODE_NORMAL and daily == null and not versus
+
+
+func _mission_sweep_reward_text() -> String:
+	if _mission_sweep_gives_life():
+		return _t("mission.reward.oneup")
+	return "+%d" % missions.sweep_bonus()
+
+
+func _on_mission_completed(index: int) -> void:
+	var mission := missions.missions[index]
+	var reward := int(mission["reward"])
+	score += reward
+	_play_audio("gold")
+	if not snake.cells.is_empty():
+		_spawn_particles(snake.cells[0], DaiDaiMissionPanel.DONE_COLOR, 12)
+	meta_ui.show_toast(
+		_t(
+			"mission.done",
+			{
+				"icon": mission["icon"],
+				"name": mission_panel.mission_text(mission),
+				"reward": reward,
+			},
+		),
+	)
+	_refresh_ui()
+	mission_panel.flash(index)
+	# The reward can reach the score goal between movement ticks; count it now
+	# so a fatal next tick cannot lose it.
+	missions.record_max("score", score)
+
+
+func _on_missions_swept() -> void:
+	# Daidai mode's easy missions do not count toward the achievement.
+	if not has_unlimited_lives():
+		achievements.record_event("mission_sweep")
+	var reward_text := ""
+	if _mission_sweep_gives_life():
+		_play_audio("oneup")
+		if lives < MAX_LIVES:
+			lives += 1
+			reward_text = _t("mission.reward.oneup")
+		else:
+			score += MUSHROOM_FULL_LIVES_SCORE
+			reward_text = "+%d" % MUSHROOM_FULL_LIVES_SCORE
+	else:
+		_play_audio("combo")
+		score += missions.sweep_bonus()
+		reward_text = "+%d" % missions.sweep_bonus()
+	if not snake.cells.is_empty():
+		for i in range(DaiDaiRules.COLORS.size()):
+			_spawn_particles(snake.cells[0], DaiDaiRules.COLORS[i], 5)
+	meta_ui.show_toast(_t("mission.sweep", {"reward": reward_text}))
+	_refresh_ui()
 
 
 func _on_achievement_unlocked(id: String) -> void:

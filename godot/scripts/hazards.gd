@@ -528,7 +528,7 @@ func _prepare_resources() -> void:
 	meshes["status_reverse"] = status_reverse
 
 
-func _build_node(kind: int) -> Node3D:
+func _build_node(kind: int, attach: bool = true) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Hazard"
 	var body := Node3D.new()
@@ -585,8 +585,25 @@ func _build_node(kind: int) -> Node3D:
 			tip.position = Vector3(0.39, 0.0, 0.0)
 			tip.rotation.x = PI / 2.0
 			body.add_child(tip)
-	add_child(root)
+	if attach:
+		add_child(root)
 	return root
+
+
+## One unparented node per hazard kind plus the status rings, with every part
+## visible, for DaiDaiGame's startup shader warmup.
+func warmup_nodes() -> Array[Node3D]:
+	var nodes: Array[Node3D] = []
+	for kind in range(ICONS.size()):
+		var node := _build_node(kind, false)
+		var label := node.get_node_or_null("Countdown") as Label3D
+		if label != null:
+			label.text = "3"
+			label.visible = true
+		nodes.append(node)
+	nodes.append(_mesh_node(meshes["status_ice"], materials["status_ice"]))
+	nodes.append(_mesh_node(meshes["status_reverse"], materials["reverse"]))
+	return nodes
 
 
 func _mesh_node(mesh: Mesh, material: Material) -> MeshInstance3D:
