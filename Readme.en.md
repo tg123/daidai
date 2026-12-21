@@ -85,7 +85,7 @@ They come more often as your score rises:
 | Normal | 100 pts          | 22s → 10s                                | 2           |
 | Hard   | 50 pts           | 16s → 7s                                 | 3           |
 
-Poison and ice beans come first, bombs join 60 points later and reverse beans 250 points later (late game). Hazards never appear right next to the worm's head (bombs keep an even wider berth), and pond creatures leave them alone: frogs don't snatch them, fish don't bump them or push beans onto them. The daily challenge draws its hazards from the day's own seeded stream on play time (Normal pacing), so everyone meets the same hazards that day.
+Poison and ice beans come first, bombs join 60 points later and reverse beans 250 points later (late game). Hazards never appear right next to the worm's head (bombs keep an even wider berth), and pond creatures leave them alone: frogs don't snatch them, fish don't bump them or push beans onto them. The daily challenge draws its hazards from the day's own seeded stream on play time (Normal pacing), so the day's hazard rolls are the same for everyone; like normal beans, a hazard skips cells that are already taken, so exactly where they land still depends on your route.
 
 ### 📅 Daily Challenge
 

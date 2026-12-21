@@ -32,8 +32,9 @@ const HEAD_CLEARANCE := 4.0
 const BOMB_HEAD_CLEARANCE := 6.0
 const CANDIDATE_CELLS := 12
 const RETRY_MS := 2000.0
-## Daily runs ramp on play time instead of score so every player meets the same
-## hazards at the same moments; this converts seconds into score-like progress.
+const TICK_EPSILON_MS := 0.001
+## Daily runs ramp on play time instead of score so every player's hazard pace
+## matches; this converts seconds into score-like progress.
 const DAILY_PROGRESS_PER_SECOND := 2.5
 ## Roll weights per Kind.
 const WEIGHTS: Array[float] = [3.0, 3.0, 2.0, 2.0]
@@ -71,8 +72,9 @@ func setup(new_game: DaiDaiGame) -> void:
 	game = new_game
 
 
-## Clears the pond and reseeds: daily runs draw from the day's own stream so the
-## other seeded streams never shift when hazards are on.
+## Clears the pond and reseeds: daily runs draw from the day's own stream so
+## hazard rolls never consume the other seeded streams (beans and drops still
+## route around hazards like any other occupant).
 func reset() -> void:
 	for hazard in hazards:
 		_free_node(hazard)
@@ -137,6 +139,17 @@ func advance() -> void:
 	if game.game_over or not game.hazards_enabled:
 		return
 	_update_schedule(now)
+
+
+## Resolves the fuses, expiries and timers that ran out before a worm tick due
+## at `tick_ms`, so a tick later in a long frame cannot outrun them. A deadline
+## that ties with the tick waits, as it would for a frame ending right there.
+func resolve_before_tick(tick_ms: float) -> void:
+	if game == null or game.game_over:
+		return
+	var now := tick_ms - TICK_EPSILON_MS
+	_update_player_effects(now)
+	_update_hazards(now)
 
 
 func _update_schedule(now: float) -> void:
@@ -204,6 +217,8 @@ func spawn(kind: int, cell: Vector2) -> Dictionary:
 		"node": _build_node(kind),
 	}
 	(hazard["node"] as Node3D).position = Vector3(cell.x, 0.4, cell.y)
+	if kind == Kind.BOMB:
+		_mirror_blast_ring(hazard["node"], cell)
 	hazards.append(hazard)
 	game._play_audio("plop")
 	game.effects.spawn_ripple(Vector3(cell.x, 0.0, cell.y), 1.6, 0.6, 0.8)
@@ -226,6 +241,16 @@ func has_cell(cell: Vector2) -> bool:
 	for hazard in hazards:
 		if DaiDaiRules.movement_hits(
 			cell, cell, _cell(hazard), DaiDaiRules.PICKUP_RADIUS, game.cols, game.rows,
+		):
+			return true
+	return false
+
+
+## Whether a head moving from `from` to `to` would eat a hazard that grows the worm.
+func grows_along(from: Vector2, to: Vector2) -> bool:
+	for hazard in hazards:
+		if int(hazard["kind"]) == Kind.POISON and DaiDaiRules.movement_hits(
+			from, to, _cell(hazard), DaiDaiRules.PICKUP_RADIUS, game.cols, game.rows,
 		):
 			return true
 	return false
@@ -283,6 +308,13 @@ func _explode(hazard: Dictionary) -> void:
 
 ## Eats every hazard the head sweeps over on its way from `from` to `to`.
 func collect_along(player: DaiDaiPlayer, from: Vector2, to: Vector2) -> void:
+	eat_reached(take_along(from, to), player)
+
+
+## Lifts every hazard the head sweeps over from `from` to `to` off the board,
+## in the order the head reaches them, tagged with that path-contact distance.
+func take_along(from: Vector2, to: Vector2) -> Array[Dictionary]:
+	var taken: Array[Dictionary] = []
 	for i in range(hazards.size() - 1, -1, -1):
 		var hazard := hazards[i]
 		if not DaiDaiRules.movement_hits(
@@ -291,6 +323,25 @@ func collect_along(player: DaiDaiPlayer, from: Vector2, to: Vector2) -> void:
 			continue
 		hazards.remove_at(i)
 		_free_node(hazard)
+		hazard["hit"] = DaiDaiRules.contact_distance(
+			from, to, _cell(hazard), DaiDaiRules.PICKUP_RADIUS, game.cols, game.rows,
+		)
+		hazard["order"] = i
+		taken.append(hazard)
+	taken.sort_custom(
+		func(a: Dictionary, b: Dictionary) -> bool:
+			if a["hit"] != b["hit"]:
+				return a["hit"] < b["hit"]
+			return a["order"] < b["order"]
+	)
+	return taken
+
+
+## Applies the taken hazards the head reaches before path distance `before`;
+## beans reached at the same distance go first.
+func eat_reached(taken: Array[Dictionary], player: DaiDaiPlayer, before: float = INF) -> void:
+	while not taken.is_empty() and float(taken[0]["hit"]) < before:
+		var hazard: Dictionary = taken.pop_front()
 		_apply(int(hazard["kind"]), player, _cell(hazard))
 
 
@@ -299,6 +350,7 @@ func _apply(kind: int, player: DaiDaiPlayer, at: Vector2) -> void:
 	match kind:
 		Kind.POISON:
 			player.growth_pending += POISON_GROWTH
+			game._check_shed(player)
 			game._clear_combo_progress(player)
 			game._play_audio("poison")
 			game._spawn_particles(at, Color(0.45, 0.1, 0.55), 12)
@@ -588,6 +640,35 @@ func _build_node(kind: int, attach: bool = true) -> Node3D:
 	if attach:
 		add_child(root)
 	return root
+
+
+## The blast uses wrapped distance, so a bomb near an edge also hits across it.
+## Copies of the ring on the far side(s) of the pond, sharing its material,
+## make the telegraph cover the whole blast area.
+func _mirror_blast_ring(node: Node3D, cell: Vector2) -> void:
+	var ring := node.get_node("Ring") as MeshInstance3D
+	var x_offset := 0.0
+	var z_offset := 0.0
+	if cell.x < BOMB_RADIUS:
+		x_offset = game.cols
+	elif cell.x > game.cols - 1.0 - BOMB_RADIUS:
+		x_offset = -game.cols
+	if cell.y < BOMB_RADIUS:
+		z_offset = game.rows
+	elif cell.y > game.rows - 1.0 - BOMB_RADIUS:
+		z_offset = -game.rows
+	var offsets: Array[Vector3] = []
+	if x_offset != 0.0:
+		offsets.append(Vector3(x_offset, 0.0, 0.0))
+	if z_offset != 0.0:
+		offsets.append(Vector3(0.0, 0.0, z_offset))
+	if x_offset != 0.0 and z_offset != 0.0:
+		offsets.append(Vector3(x_offset, 0.0, z_offset))
+	for offset in offsets:
+		var mirror := _mesh_node(ring.mesh, ring.material_override)
+		mirror.name = "RingMirror"
+		mirror.position = ring.position + offset
+		node.add_child(mirror, true)
 
 
 ## One unparented node per hazard kind plus the status rings, with every part

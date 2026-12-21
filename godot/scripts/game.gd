@@ -473,8 +473,13 @@ func _process(delta: float) -> void:
 		if versus:
 			_run_versus_timeline(delta)
 		else:
+			var frame_end := game_clock_ms + delta_ms
 			while player_one.accumulator_ms >= player_one.speed_ms:
 				player_one.accumulator_ms -= player_one.speed_ms
+				# This tick fell due accumulator_ms before the end of the frame.
+				hazards.resolve_before_tick(frame_end - player_one.accumulator_ms)
+				if game_over:
+					break
 				_step_player(player_one)
 				if game_over:
 					break
@@ -553,6 +558,9 @@ func _run_versus_timeline(delta: float) -> void:
 		if earliest <= -VERSUS_TICK_EPSILON_MS:
 			break
 		game_clock_ms = maxf(game_clock_ms, frame_end - maxf(earliest, 0.0))
+		hazards.resolve_before_tick(game_clock_ms)
+		if game_over:
+			break
 		if tick_overshoot >= earliest - VERSUS_TICK_EPSILON_MS:
 			var movers: Array[DaiDaiPlayer] = []
 			for player in players:
@@ -661,9 +669,16 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 	worm.cells.push_front(head)
 	effects.spawn_ripple(worm.cell_to_world(head))
 
+	var hazard_hits := hazards.take_along(previous_head, head)
 	sweep_pending = bean_spawner.consume_along(previous_head, head)
 	while not sweep_pending.is_empty():
 		var bean: Dictionary = sweep_pending.pop_front()
+		# Hazards the head reaches before this bean are eaten first.
+		if not hazard_hits.is_empty():
+			hazards.eat_reached(hazard_hits, player, DaiDaiRules.contact_distance(
+				previous_head, head, Vector2(bean["x"], bean["y"]),
+				DaiDaiRules.PICKUP_RADIUS, cols, rows,
+			))
 		worm.eaten_colors.push_front(int(bean["color"]))
 		_eat_bean(bean, creatures.claim_bean_bonus(bean), player)
 		_spawn_replacement_bean()
@@ -695,7 +710,7 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 		mushrooms.remove_at(mushroom_index)
 		_collect_mushroom(head)
 
-	hazards.collect_along(player, previous_head, head)
+	hazards.eat_reached(hazard_hits, player)
 
 	if player.growth_pending > 0:
 		player.growth_pending -= 1
@@ -770,7 +785,9 @@ func _tail_vacates(player: DaiDaiPlayer) -> bool:
 		return false
 	var worm := player.snake
 	var head := DaiDaiRules.wrap_position(worm.cells[0] + worm.direction, cols, rows)
-	return not bean_spawner.has_bean_along(worm.cells[0], head)
+	return not (
+		bean_spawner.has_bean_along(worm.cells[0], head) or hazards.grows_along(worm.cells[0], head)
+	)
 
 
 func _opponent(player: DaiDaiPlayer) -> DaiDaiPlayer:
@@ -840,6 +857,13 @@ func _eat_bean(bean: Dictionary, bonus: int = 0, player: DaiDaiPlayer = null) ->
 			_clear_combo_progress(player)
 			trigger_sequence_combo(sequence, sequence_points, true, player)
 
+	_check_shed(player)
+
+
+## Races the heartbeat as the worm nears `shed_length` and sheds its tail once
+## its projected length (cells plus pending growth) reaches it.
+func _check_shed(player: DaiDaiPlayer) -> void:
+	var worm := player.snake
 	var projected_length := worm.cells.size() + player.growth_pending
 	var heartbeat_length := shed_length - 5
 	if projected_length >= heartbeat_length and projected_length < shed_length:

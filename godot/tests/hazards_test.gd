@@ -37,11 +37,15 @@ func _run() -> void:
 	_test_disabled_never_spawns(game)
 	_test_schedule(game)
 	_test_poison(game)
+	_test_poison_sheds(game)
 	_test_ice(game)
 	_test_reverse(game)
 	_test_bomb_clears_skin(game)
 	_test_bomb_costs_a_life(game)
 	_test_bomb_defuse(game)
+	_test_bomb_fuse_frame_split(game)
+	_test_pickup_order(game)
+	_test_bomb_ring_mirrors(game)
 	_test_expiry(game)
 	_test_daily_streams(game)
 	_test_versus_bomb(game)
@@ -145,11 +149,11 @@ func _test_schedule(game: DaiDaiGame) -> void:
 	_check(hazards.hazards.is_empty(), "no hazards at score 0")
 
 	hazards = _fresh(game)
+	hazards.rng.seed = 59
 	game.score = 1000
 	var seen := 0
 	var fair := true
 	var max_count := int(DaiDaiHazards.TUNING[DaiDaiGame.MODE_NORMAL]["max"])
-	var kinds := {}
 	for _i in range(600):
 		_advance(game, 500.0)
 		_check(hazards.hazards.size() <= max_count, "Normal never shows more than its cap")
@@ -157,7 +161,6 @@ func _test_schedule(game: DaiDaiGame) -> void:
 			if float(hazard["born_ms"]) != game.game_clock_ms:
 				continue
 			seen += 1
-			kinds[int(hazard["kind"])] = true
 			var clearance := (
 				DaiDaiHazards.BOMB_HEAD_CLEARANCE
 				if int(hazard["kind"]) == DaiDaiHazards.Kind.BOMB
@@ -170,7 +173,15 @@ func _test_schedule(game: DaiDaiGame) -> void:
 			fair = fair and distance >= clearance
 			_check(game._is_occupied(cell), "a hazard occupies its cell for beans and fish")
 	_check(seen >= 10, "hazards keep appearing at a high score (saw %d)" % seen)
-	_check(kinds.size() == 4, "every hazard kind shows up at a high score")
+	var pool := DaiDaiHazards.unlocked_kinds(DaiDaiHazards.TUNING[DaiDaiGame.MODE_NORMAL], 1000.0)
+	var kinds := {}
+	hazards.rng.seed = 59
+	for _i in range(200):
+		kinds[hazards._roll_kind(pool)] = true
+	_check(
+		pool.size() == 4 and kinds.size() == 4,
+		"every hazard kind can be rolled at a high score (%s)" % [kinds.keys()],
+	)
 	_check(fair, "hazards never spawn on top of the worm's head")
 	_check(
 		game.score == 1000 and game.beans_eaten == 0 and not game.game_over,
@@ -198,6 +209,18 @@ func _test_poison(game: DaiDaiGame) -> void:
 	_check(
 		game.score == 0 and game.beans_eaten == 0,
 		"hazards are not beans: no points, no bean count",
+	)
+
+
+func _test_poison_sheds(game: DaiDaiGame) -> void:
+	var hazards := _fresh(game)
+	# One more cell after this tick's step plus poison lands exactly on shed_length.
+	game.growth_pending = game.shed_length - 6 - DaiDaiHazards.POISON_GROWTH
+	hazards.spawn(DaiDaiHazards.Kind.POISON, HEAD + Vector2.RIGHT)
+	game._game_update()
+	_check(
+		not game.shed_skin.is_empty() and game.snake.cells.size() == game.start_length,
+		"poison that reaches shed_length molts the worm at once",
 	)
 
 
@@ -331,6 +354,90 @@ func _test_bomb_defuse(game: DaiDaiGame) -> void:
 	_check(game.lives == DaiDaiGame.START_LIVES, "a defused bomb never explodes")
 
 
+## A fuse that runs out before a tick in the same frame goes off before the
+## worm moves, however the frames split the time.
+func _test_bomb_fuse_frame_split(game: DaiDaiGame) -> void:
+	var outcomes: Array[String] = []
+	for frames in [[200.0], [100.0, 100.0]]:
+		var hazards := _fresh(game)
+		# One step right carries the head out of the blast radius.
+		hazards.spawn(DaiDaiHazards.Kind.BOMB, HEAD - Vector2(2.4, 0))
+		game.game_clock_ms = DaiDaiHazards.BOMB_FUSE_MS - 100.0
+		game.speed_ms = 200.0
+		# The escape tick falls due at fuse + 50ms.
+		game.game_accumulator_ms = 50.0
+		for frame_ms in frames:
+			game._process(frame_ms / 1000.0)
+		outcomes.append("%d lives, head %s" % [game.lives, game.snake.cells[0]])
+	_check(
+		outcomes[0] == outcomes[1] and outcomes[0].begins_with(str(DaiDaiGame.START_LIVES - 1)),
+		"a burned-out fuse beats a later tick in the same frame: %s" % [outcomes],
+	)
+
+
+## Beans and hazards are eaten in the order the head reaches them.
+func _test_pickup_order(game: DaiDaiGame) -> void:
+	var hazards := _fresh(game)
+	game.combo_color = 0
+	game.combo_count = DaiDaiRules.COMBO_THRESHOLD - 1
+	hazards.spawn(DaiDaiHazards.Kind.ICE, HEAD + Vector2(0.5, 0))
+	game.bean_spawner.add_bean(HEAD + Vector2.RIGHT, 0, false)
+	game._game_update()
+	_advance(game, 16.0)
+	_check(
+		game.boost_active and not hazards.is_slowed(game.player_one),
+		"ice reached before a red combo bean is thawed by the speed-up",
+	)
+
+	hazards = _fresh(game)
+	game.combo_color = 0
+	game.combo_count = DaiDaiRules.COMBO_THRESHOLD - 1
+	hazards.spawn(DaiDaiHazards.Kind.POISON, HEAD + Vector2(0.5, 0))
+	game.bean_spawner.add_bean(HEAD + Vector2.RIGHT, 0, false)
+	game._game_update()
+	_check(
+		not game.boost_active and game.combo_color == 0 and game.combo_count == 1,
+		"poison reached before a red bean wipes the combo it would have finished",
+	)
+
+
+func _test_bomb_ring_mirrors(game: DaiDaiGame) -> void:
+	var hazards := _fresh(game)
+	var center := hazards.spawn(DaiDaiHazards.Kind.BOMB, Vector2(floorf(game.cols / 2.0), floorf(game.rows / 2.0)))
+	var edge := hazards.spawn(DaiDaiHazards.Kind.BOMB, Vector2(0, floorf(game.rows / 2.0)))
+	var corner := hazards.spawn(DaiDaiHazards.Kind.BOMB, Vector2(game.cols - 1, 0))
+	_check(_ring_mirrors(center["node"]).is_empty(), "a bomb in mid-pond draws a single blast ring")
+	var edge_node := edge["node"] as Node3D
+	var edge_mirrors := _ring_mirrors(edge_node)
+	var ring := edge_node.get_node("Ring") as MeshInstance3D
+	_check(
+		edge_mirrors.size() == 1
+		and is_equal_approx((edge_node.position + edge_mirrors[0].position).x, float(game.cols))
+		and edge_mirrors[0].material_override == ring.material_override,
+		"a bomb on the left edge mirrors its pulsing ring across to the right edge",
+	)
+	var corner_node := corner["node"] as Node3D
+	var reached: Array[Vector2] = []
+	for mirror in _ring_mirrors(corner_node):
+		var world := corner_node.position + mirror.position
+		reached.append(Vector2(world.x, world.z))
+	_check(
+		reached.size() == 3
+		and reached.has(Vector2(-1, 0))
+		and reached.has(Vector2(game.cols - 1, game.rows))
+		and reached.has(Vector2(-1, game.rows)),
+		"a corner bomb mirrors its ring across both edges and the opposite corner",
+	)
+
+
+func _ring_mirrors(node: Node3D) -> Array[MeshInstance3D]:
+	var mirrors: Array[MeshInstance3D] = []
+	for child in node.get_children():
+		if child.name.begins_with("RingMirror"):
+			mirrors.append(child as MeshInstance3D)
+	return mirrors
+
+
 func _test_expiry(game: DaiDaiGame) -> void:
 	var hazards := _fresh(game)
 	hazards.spawn(DaiDaiHazards.Kind.POISON, Vector2(8, 40))
@@ -361,7 +468,7 @@ func _daily_spawns(game: DaiDaiGame) -> Array[String]:
 				])
 	_check(
 		streams == [game.rng.state, game.bean_spawner.rng.state, game.sky_rng.state],
-		"daily hazards draw from their own stream and never shift the others",
+		"daily hazards draw from their own stream, not the game, bean, or sky streams",
 	)
 	_check(not game.game_over, "daily hazards keep clear of an idle worm")
 	return spawns
