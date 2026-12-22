@@ -4,7 +4,7 @@
 // Incrementing CACHE_VERSION will kick off the install event and force
 // previously cached resources to be updated from the network.
 /** @type {string} */
-const CACHE_VERSION = '1797924168|2543430';
+const CACHE_VERSION = '1797928082|2809590';
 /** @type {string} */
 const CACHE_PREFIX = 'DaiDai-sw-cache-';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
@@ -14,10 +14,10 @@ const OFFLINE_URL = 'index.offline.html';
 const ENSURE_CROSSORIGIN_ISOLATION_HEADERS = false;
 // Files that will be cached on load.
 /** @type {string[]} */
-const CACHED_FILES = ["index.html","index-6323e5e2585f11f7ac6f86f4b6214e6b1fe48ec2.js","index.offline.html","index.icon.png","index.apple-touch-icon.png","index-6323e5e2585f11f7ac6f86f4b6214e6b1fe48ec2.audio.worklet.js","index-6323e5e2585f11f7ac6f86f4b6214e6b1fe48ec2.audio.position.worklet.js"];
+const CACHED_FILES = ["index.html","index-85bfdda35f8dadbadd998a712b25371313cded53.js","index.offline.html","index.icon.png","index.apple-touch-icon.png","index-85bfdda35f8dadbadd998a712b25371313cded53.audio.worklet.js","index-85bfdda35f8dadbadd998a712b25371313cded53.audio.position.worklet.js"];
 // Files that we might not want the user to preload, and will only be cached on first load.
 /** @type {string[]} */
-const CACHEABLE_FILES = ["index-6323e5e2585f11f7ac6f86f4b6214e6b1fe48ec2.wasm","index-6323e5e2585f11f7ac6f86f4b6214e6b1fe48ec2.pck"];
+const CACHEABLE_FILES = ["index-85bfdda35f8dadbadd998a712b25371313cded53.wasm","index-85bfdda35f8dadbadd998a712b25371313cded53.pck"];
 const FULL_CACHE = CACHED_FILES.concat(CACHEABLE_FILES);
 
 self.addEventListener('install', (event) => {
