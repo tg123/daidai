@@ -538,8 +538,9 @@ func _process(delta: float) -> void:
 			player.snake.interpolate_visuals(player.accumulator_ms / player.speed_ms)
 		else:
 			player.snake.hide_wrap_mirrors()
-	if game_over and ghost.has_ghost() and game_clock_ms >= ghost.end_ms():
+	if game_over and not was_playing and ghost.has_ghost() and game_clock_ms >= ghost.end_ms():
 		# The replay stays where the run ended; only a fade already begun goes on.
+		# The frame that ended the run is already in game_clock_ms.
 		ghost_fade_ms += delta * 1000.0
 	ghost.update_playback(game_clock_ms, ghost_fade_ms)
 	if was_playing and daily != null:
@@ -2062,6 +2063,9 @@ func _on_catfish_wave_crashed(center: Vector2, radius: float) -> void:
 	if lives <= 0 or timed_mode.is_over(game_clock_ms):
 		# Waves strike between movement ticks; the ghost dies at this moment.
 		wave_death_ms = maxf(game_clock_ms, frame_end_clock_ms)
+		if daily != null:
+			# Draw the worm at that same moment, so its replay dies in the same pose.
+			snake.interpolate_visuals(player_one.accumulator_ms / player_one.speed_ms)
 		_kill_players([player_one])
 		return
 	_lose_life(head)

@@ -130,7 +130,7 @@ func begin_run(day_key: int, cells: Array[Vector2], cols: int, rows: int) -> voi
 	if day_key <= 0 or cells.is_empty():
 		return
 	var stored = store.get_value(SECTION, RECORD_KEY, {})
-	if stored is Dictionary and int((stored as Dictionary).get("day", 0)) == day_key:
+	if stored is Dictionary and _number(stored, "day") == day_key:
 		_load(stored as Dictionary)
 		_path_visible = _loaded and _cols == cols and _rows == rows
 	elif not (stored is Dictionary and (stored as Dictionary).is_empty()):
@@ -500,7 +500,7 @@ func _clear_playback() -> void:
 
 
 func _load(data: Dictionary) -> void:
-	if int(data.get("v", 0)) != FORMAT_VERSION:
+	if _number(data, "v") != FORMAT_VERSION:
 		return
 	var cells: PackedInt32Array = _int_array(data.get("cells"))
 	var path := str(data.get("path", ""))
@@ -508,9 +508,9 @@ func _load(data: Dictionary) -> void:
 	# decode_path returns nothing for malformed text too.
 	if not path.is_empty() and symbols.is_empty():
 		return
-	var ticks := int(data.get("ticks", -1))
-	_cols = int(data.get("cols", 0))
-	_rows = int(data.get("rows", 0))
+	var ticks := int(_number(data, "ticks", -1.0))
+	_cols = int(_number(data, "cols"))
+	_rows = int(_number(data, "rows"))
 	if cells.size() < 2 or cells.size() % 2 != 0 or symbols.size() != ticks or _cols <= 0 or _rows <= 0:
 		return
 	var cuts: PackedInt32Array = _int_array(data.get("cuts"))
@@ -579,9 +579,10 @@ func _load(data: Dictionary) -> void:
 		_score_times[i] = scores[i * 2] / 100.0
 		_scores[i] = scores[i * 2 + 1]
 	_ticks = ticks
-	_glide_end_ms = maxf(float(data.get("glide_ms", data.get("end_ms", 0))), _times[ticks])
-	_end_ms = clampf(float(data.get("end_ms", 0)), _times[ticks], _glide_end_ms)
-	_final_score = int(data.get("score", 0 if _scores.is_empty() else _scores[-1]))
+	var end := _number(data, "end_ms")
+	_glide_end_ms = maxf(_number(data, "glide_ms", end), _times[ticks])
+	_end_ms = clampf(end, _times[ticks], _glide_end_ms)
+	_final_score = int(_number(data, "score", 0.0 if _scores.is_empty() else float(_scores[-1])))
 	_loaded = true
 
 
@@ -596,6 +597,13 @@ static func _valid_events(events: PackedInt32Array, stride: int, first: int, las
 			return false
 		previous = events[i]
 	return true
+
+
+## A saved number, or `fallback` when it is missing or has the wrong type
+## (converting an array or dictionary would raise a script error).
+static func _number(data: Dictionary, key: String, fallback := 0.0) -> float:
+	var value = data.get(key, fallback)
+	return float(value) if value is int or value is float else fallback
 
 
 static func _int_array(value) -> PackedInt32Array:
@@ -619,7 +627,8 @@ func _lead_at(t: float, tick: int) -> float:
 		return 0.0
 	var next_ms := _times[tick + 1] if tick < _ticks else _glide_end_ms
 	var span := next_ms - _times[tick]
-	var alpha := 1.0 if span <= 0.0 else clampf((t - _times[tick]) / span, 0.0, 1.0)
+	# A recording cut off at its size limit has no time left for its last glide.
+	var alpha := 0.0 if span <= 0.0 else clampf((t - _times[tick]) / span, 0.0, 1.0)
 	return float(tick - 1) + alpha
 
 

@@ -63,6 +63,9 @@ func setup(owner_hud: DaiDaiHUD, tracker: DaiDaiAchievements) -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build()
 	resized.connect(_layout)
+	# These open over the pace line on narrow screens, from several HUD paths.
+	hud.recipe_book.visibility_changed.connect(_refresh_ghost_pace_visibility)
+	hud.language_menu.visibility_changed.connect(_refresh_ghost_pace_visibility)
 	_refresh_text()
 	_layout()
 
@@ -94,8 +97,7 @@ func update_state(state: Dictionary) -> void:
 	daily_button.visible = not bool(state["has_started"]) or game_over
 	# The ghost only races in the daily challenge; any menu may toggle it.
 	ghost_button.visible = bool(state["daily_active"])
-	if is_wall_open():
-		ghost_pace.visible = false
+	_refresh_ghost_pace_visibility()
 	timed_button.visible = daily_button.visible
 	var sharing := game_over and not share_text.is_empty()
 	copy_button.visible = sharing
@@ -112,10 +114,10 @@ func set_daily_info(text: String) -> void:
 
 ## Ghost pace line (empty hides it); lead > 0 is ahead of the ghost, < 0 behind.
 func set_ghost_pace(text: String, lead: int) -> void:
-	ghost_pace.visible = not text.is_empty() and not is_wall_open()
 	if text == ghost_pace.text and lead == _ghost_lead:
 		return
 	ghost_pace.text = text
+	_refresh_ghost_pace_visibility()
 	_ghost_lead = lead
 	ghost_pace.add_theme_color_override(
 		"font_color",
@@ -123,10 +125,19 @@ func set_ghost_pace(text: String, lead: int) -> void:
 	)
 
 
-## Bottom edge of the pace line, or 0 when it is hidden, so the mission panel
-## in the same corner can stack below it.
+func _refresh_ghost_pace_visibility() -> void:
+	ghost_pace.visible = (
+		not ghost_pace.text.is_empty()
+		and not is_wall_open()
+		and not hud.recipe_book.visible
+		and not hud.language_menu.visible
+	)
+
+
+## Bottom edge of the pace line, or 0 when there is none, so the mission panel
+## in the same corner can stack below it. A popup covering both keeps the slot.
 func ghost_pace_bottom() -> float:
-	if not ghost_pace.visible:
+	if ghost_pace.text.is_empty():
 		return 0.0
 	return ghost_pace.position.y + ghost_pace.get_combined_minimum_size().y
 

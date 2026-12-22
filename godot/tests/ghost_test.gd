@@ -261,6 +261,15 @@ func _test_malformed_saves() -> void:
 	store.set_value("daily", "ghost", empty_run)
 	ghost.begin_run(20300107, _start_cells(Vector2(5, 5), 4), 12, 10)
 	_check(not ghost.has_ghost(), "a zero-tick save with a malformed path is ignored")
+	for day in [[20300107], {"day": 20300107}, "20300107"]:
+		var damaged := valid.duplicate()
+		damaged["day"] = day
+		store.set_value("daily", "ghost", damaged)
+		ghost.begin_run(20300107, _start_cells(Vector2(5, 5), 4), 12, 10)
+		_check(
+			not ghost.has_ghost() and ghost.recording,
+			"a save with a damaged day (%s) is dropped and the new run records" % [day],
+		)
 	ghost.free()
 
 
@@ -310,6 +319,13 @@ func _test_size_limits() -> void:
 		"a truncated ghost ends where recording stopped",
 	)
 	_check(var_to_str(data).length() < 400, "a straight 30-minute ghost stays tiny")
+	ghost.begin_run(20300105, _start_cells(Vector2(5, 5), 4), 16, 86)
+	var before: Vector2 = ghost.cells_at(ghost.end_ms() - 0.01)[0]
+	var at_end: Vector2 = ghost.cells_at(ghost.end_ms())[0]
+	_check(
+		DaiDaiRules.wrapped_delta(before, at_end, 16, 86).length() < 0.01,
+		"a truncated ghost fades without a jump: %s to %s" % [before, at_end],
+	)
 	ghost.free()
 
 
@@ -501,6 +517,21 @@ func _test_fade_finishes_after_game_over(game: DaiDaiGame) -> void:
 			int(ghost.pace_at(game.game_clock_ms)["score"]) == pace_score,
 			"the replay itself stays frozen at game over",
 		)
+	# The frame that ends the run is on the game clock already, so the fade must
+	# not count it twice.
+	game.reset_game(true)
+	game.game_clock_ms = game.ghost.end_ms() + 100.0
+	var ahead := DaiDaiRules.wrap_position(
+		game.snake.cells[0] + game.snake.next_direction, game.cols, game.rows,
+	)
+	game.shed_skin.append({"x": ahead.x, "y": ahead.y, "life": DaiDaiGame.SHED_VISUAL_LIFE})
+	game._process(0.2)
+	_check(
+		game.game_over and game.ghost_fade_ms == 0.0,
+		"the crash frame is not added to the fade again: %s" % game.ghost_fade_ms,
+	)
+	game._process(0.1)
+	_check(is_equal_approx(game.ghost_fade_ms, 100.0), "later frames advance the fade")
 	game.reset_game(true)
 	_check(game.ghost_fade_ms == 0.0, "a restart resets the game-over fade")
 	game.set_paused(true)
@@ -550,9 +581,14 @@ func _test_wave_death_after_speed_change(game: DaiDaiGame) -> void:
 		game._process(0.16)
 		game.trigger_magic(0)
 		game._process(0.0407)
+		# The next frame, up to where _process lets the catfish strike: ticks have
+		# run, but the worm still shows the previous frame.
+		game.player_one.accumulator_ms += 30.0
+		game.frame_end_clock_ms = game.game_clock_ms + 30.0
+		game._on_catfish_wave_crashed(game.snake.cells[0], 2.0)
+		game.game_clock_ms = game.frame_end_clock_ms
 		drawn = Vector2(game.snake.head_node.position.x, game.snake.head_node.position.z)
 		end_clock = game.game_clock_ms
-		game._on_catfish_wave_crashed(game.snake.cells[0], 2.0)
 		_check(game.game_over, "the wave ends the run (replay %s)" % replay)
 		if replay:
 			_check(
@@ -669,6 +705,18 @@ func _test_pace_stacks_above_missions(game: DaiDaiGame) -> void:
 			meta.ghost_pace.visible and panel.visible and not pace_rect.intersects(panel.get_rect()),
 			"the pace line (%s) and missions (%s) do not overlap (paused %s)"
 			% [pace_rect, panel.get_rect(), paused],
+		)
+	var stacked_y := panel.position.y
+	for popup in [game.hud.recipe_book, game.hud.language_menu]:
+		(popup as Control).visible = true
+		_check(not meta.ghost_pace.visible, "%s hides the pace line" % popup.name)
+		game._refresh_ui()
+		_check(not meta.ghost_pace.visible, "a refresh keeps it hidden under %s" % popup.name)
+		(popup as Control).visible = false
+		panel._process(0.0)
+		_check(
+			meta.ghost_pace.visible and panel.visible and is_equal_approx(panel.position.y, stacked_y),
+			"closing %s brings the pace line back above the missions" % popup.name,
 		)
 	game.toggle_ghost()
 	_check(
