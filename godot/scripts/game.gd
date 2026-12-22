@@ -119,6 +119,8 @@ var ghost: DaiDaiGhostReplay
 ## Real time the game-over screen has shown a dead ghost, so its fade finishes
 ## although game_clock_ms has stopped.
 var ghost_fade_ms := 0.0
+## Game-clock time a Catfish King wave ended this run, or -1 (a movement death).
+var wave_death_ms := -1.0
 var missions: DaiDaiMissions
 var mission_panel: DaiDaiMissionPanel
 # Classic missions roll from their own stream so they never shift gameplay randomness.
@@ -430,6 +432,7 @@ func reset_game(run_immediately: bool = false) -> void:
 	game_clock_ms = 0.0
 	frame_end_clock_ms = 0.0
 	ghost_fade_ms = 0.0
+	wave_death_ms = -1.0
 	elapsed_seconds = 0
 	if next_round:
 		round_number += 1
@@ -489,6 +492,8 @@ func reset_game(run_immediately: bool = false) -> void:
 
 func _process(delta: float) -> void:
 	_poll_direction()
+	# A frame that ends the run still advanced the clock, so the pace follows it.
+	var was_playing := not paused and not game_over
 	if not paused and not game_over:
 		var delta_ms := delta * 1000.0
 		frame_end_clock_ms = game_clock_ms + delta_ms
@@ -525,7 +530,7 @@ func _process(delta: float) -> void:
 		# The replay stays where the run ended; only a fade already begun goes on.
 		ghost_fade_ms += delta * 1000.0
 	ghost.update_playback(game_clock_ms, ghost_fade_ms)
-	if not paused and not game_over and daily != null:
+	if was_playing and daily != null:
 		_update_ghost_pace()
 	# Versus steps lasers on the worms' timeline in _run_versus_timeline.
 	if not paused and not game_over and not versus:
@@ -1987,6 +1992,8 @@ func _on_catfish_wave_crashed(center: Vector2, radius: float) -> void:
 	if not has_unlimited_lives():
 		lives -= 1
 	if lives <= 0:
+		# Waves strike between movement ticks; the ghost dies at this moment.
+		wave_death_ms = maxf(game_clock_ms, frame_end_clock_ms)
 		_kill_players([player_one])
 		return
 	_lose_life(head)
@@ -2622,7 +2629,12 @@ func _update_daily_banner() -> void:
 func _finish_daily_run() -> void:
 	var ghost_score := ghost.final_score() if ghost.is_racing() else -1
 	var result := daily.record_result(progress, score)
-	ghost.finish_run(score, bool(result["is_new_best"]))
+	# A tie may stand in for today's best when no valid ghost was recorded
+	# (e.g. the best predates the ghost); an existing ghost is kept on ties.
+	var save_ghost := bool(result["is_new_best"]) or (
+		not ghost.has_ghost() and score == int(result["best"])
+	)
+	ghost.finish_run(score, save_ghost, wave_death_ms)
 	achievements.record_daily_finished(int(result["streak"]))
 	_update_daily_banner()
 	meta_ui.set_share_text(

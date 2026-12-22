@@ -20,6 +20,7 @@ func _run() -> void:
 	_test_round_trip()
 	_test_storage_rules()
 	_test_malformed_saves()
+	_test_wave_death_mid_glide()
 	_test_size_limits()
 	_test_wrapped_rendering()
 	_test_translations()
@@ -33,6 +34,8 @@ func _run() -> void:
 	(game.audio as DaiDaiAudio).set_muted(true)
 	_test_playback_matches_live_worm(game)
 	_test_fade_finishes_after_game_over(game)
+	_test_pace_on_death_frame(game)
+	_test_tie_fills_missing_ghost(game)
 	_test_race_pace_toggle_and_achievement(game)
 	_test_pace_stacks_above_missions(game)
 	_test_gamepad_ghost_shortcut(game)
@@ -241,6 +244,47 @@ func _test_malformed_saves() -> void:
 		store.set_value("daily", "ghost", data)
 		ghost.begin_run(20300107, _start_cells(Vector2(5, 5), 4), 12, 10)
 		_check(not ghost.has_ghost(), "a save with %s is ignored" % label)
+	# A zero-tick run is valid, but a malformed path must not pass as one.
+	var empty_run := valid.duplicate()
+	empty_run.merge(
+		{
+			"ticks": 0, "path": "", "headings": "", "speeds": [], "scores": [], "cuts": [],
+			"jumps": [],
+		},
+		true,
+	)
+	store.set_value("daily", "ghost", empty_run)
+	ghost.begin_run(20300107, _start_cells(Vector2(5, 5), 4), 12, 10)
+	_check(ghost.has_ghost(), "a zero-tick save loads")
+	empty_run["path"] = "R?"
+	store.set_value("daily", "ghost", empty_run)
+	ghost.begin_run(20300107, _start_cells(Vector2(5, 5), 4), 12, 10)
+	_check(not ghost.has_ghost(), "a zero-tick save with a malformed path is ignored")
+	ghost.free()
+
+
+## A Catfish King wave ends a run between ticks: the ghost stops and starts
+## fading at that moment, without speeding up its last glide.
+func _test_wave_death_mid_glide() -> void:
+	var store := DaiDaiProgressStore.new("")
+	var ghost := _new_ghost(store)
+	var cells := _start_cells(Vector2(5, 5), 4)
+	ghost.begin_run(20300108, cells, 12, 10)
+	for _i in range(3):
+		cells = _step(cells, Vector2.RIGHT, 12, 10, 0)
+		_record(ghost, cells, 0, 100.0)
+	ghost.begin_tick(100.0)
+	ghost.finish_run(0, true, 330.0)
+	ghost.begin_run(20300108, _start_cells(Vector2(5, 5), 4), 12, 10)
+	_check(is_equal_approx(ghost.end_ms(), 330.0), "a wave death ends the ghost: %s" % ghost.end_ms())
+	var at_death: Vector2 = ghost.cells_at(330.0)[0]
+	# The tick-3 glide from x = 7 to x = 8 runs at its normal 100 ms pace.
+	_check(at_death.is_equal_approx(Vector2(7.3, 5)), "the last glide keeps its pace: %s" % at_death)
+	_check(
+		(ghost.cells_at(380.0)[0] as Vector2).is_equal_approx(at_death),
+		"the ghost stops where the wave struck",
+	)
+	_check(bool(ghost.pace_at(330.0)["ended"]), "the pace line shows the ghost ended")
 	ghost.free()
 
 
@@ -459,6 +503,59 @@ func _test_fade_finishes_after_game_over(game: DaiDaiGame) -> void:
 	game.reset_game(true)
 	_check(game.ghost_fade_ms == 0.0, "a restart resets the game-over fade")
 	game.set_paused(true)
+
+
+## On the frame a wave or crash ends the run, the pace line still compares
+## against the ghost at the clock the frame ended on.
+func _test_pace_on_death_frame(game: DaiDaiGame) -> void:
+	game.set_daily_mode(true, 20300204)
+	game.reset_game(true)
+	for _i in range(40):
+		game._process(0.0173)
+	game._on_catfish_wave_crashed(game.snake.cells[0], 2.0)
+	_check(game.game_over, "a wave kills a one-life daily worm")
+	var wave_end := game.game_clock_ms
+	game.reset_game(true)
+	_check(
+		is_equal_approx(game.ghost.end_ms(), wave_end),
+		"a wave death is recorded when it struck: %s vs %s" % [game.ghost.end_ms(), wave_end],
+	)
+	for _i in range(39):
+		game._process(0.0173)
+	var ahead := DaiDaiRules.wrap_position(
+		game.snake.cells[0] + game.snake.next_direction, game.cols, game.rows,
+	)
+	game.shed_skin.append({"x": ahead.x, "y": ahead.y, "life": DaiDaiGame.SHED_VISUAL_LIFE})
+	game._process(maxf(wave_end - game.game_clock_ms, game.speed_ms) / 1000.0 + 0.001)
+	_check(game.game_over and game.game_clock_ms >= wave_end, "the crash frame passes the ghost's end")
+	var shown := game.meta_ui.ghost_pace.text
+	game._update_ghost_pace()
+	_check(
+		shown == game.meta_ui.ghost_pace.text and bool(game.ghost.pace_at(game.game_clock_ms)["ended"]),
+		"the game-over pace follows the crash frame's clock: %s" % shown,
+	)
+	game.reset_game(false)
+
+
+## A run that ties today's best fills in a missing ghost but never replaces one.
+func _test_tie_fills_missing_ghost(game: DaiDaiGame) -> void:
+	game.set_daily_mode(true, 20300205)
+	for run in [[5, true], [3, false], [7, true]]:
+		game.reset_game(true)
+		if not run[1]:
+			# Today's best predates its ghost (e.g. set before an upgrade).
+			game.progress.set_value("daily", "ghost", {})
+			game.reset_game(true)
+		for _i in range(run[0]):
+			game._game_update()
+		game.score = 30
+		game._finish_game()
+	var stored: Dictionary = game.progress.get_value("daily", "ghost", {})
+	_check(
+		int(stored.get("ticks", -1)) == 3,
+		"the tie fills the missing ghost and a later tie keeps it: %s" % stored.get("ticks", -1),
+	)
+	game.reset_game(false)
 
 
 func _test_race_pace_toggle_and_achievement(game: DaiDaiGame) -> void:

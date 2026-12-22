@@ -23,7 +23,9 @@ class_name DaiDaiGhostReplay
 ## - "jumps": [tick, x, y] in 1/1000 cells, placing the head absolutely where
 ##   the replayed path drifted more than SYNC_TOLERANCE from the live head
 ##   (heading rounding) or the head did not move one cell.
-## - "end_ms": when the run ended (its fatal tick), "score": the final score.
+## - "end_ms": when the run ended: its fatal tick, or the moment a Catfish King
+##   wave struck between ticks. "glide_ms": when the last tick's glide would
+##   have finished (the fatal tick's due time). "score": the final score.
 ## Only today's best run is kept; another day's recording is dropped.
 
 const SECTION := "daily"
@@ -78,6 +80,7 @@ var _rec_interval := 0.0
 var _rec_interval_code := -1
 ## Due time of the last recorded tick, in 1/100 ms like the "speeds" codes.
 var _rec_elapsed_code := 0
+var _rec_end_code := 0
 ## Between begin_tick() and record_tick(): score changes wait for the tick.
 var _rec_in_tick := false
 var _rec_full := false
@@ -99,6 +102,8 @@ var _times := PackedFloat64Array()
 var _score_times := PackedFloat64Array()
 var _scores := PackedInt32Array()
 var _end_ms := 0.0
+## When the last tick's glide would finish; past _end_ms only for wave deaths.
+var _glide_end_ms := 0.0
 var _final_score := 0
 
 var _body: MultiMeshInstance3D
@@ -202,15 +207,22 @@ func record_score(score: int, t_ms: float) -> void:
 		_stop_full()
 
 
-## Ends the recorded run at its fatal tick (begun by the last begin_tick()).
-## When it is today's new best it replaces the stored ghost (raced from the
-## next run on).
-func finish_run(final_score: int, save: bool) -> void:
+## Ends the recorded run. A movement collision ends it at its fatal tick (begun
+## by the last begin_tick()); death_ms >= 0 instead ends it between ticks at
+## that game-clock time (a Catfish King wave), leaving the last glide intact.
+## When save is set it replaces the stored ghost (raced from the next run on).
+func finish_run(final_score: int, save: bool, death_ms: float = -1.0) -> void:
 	if _rec_day <= 0:
 		return
+	_rec_end_code = _rec_elapsed_code
 	if recording:
 		recording = false
 		_rec_elapsed_code += roundi(_rec_interval * 100.0)
+		_rec_end_code = _rec_elapsed_code
+		if death_ms >= 0.0:
+			_rec_end_code = clampi(
+				roundi(death_ms * 100.0), _rec_end_code - roundi(_rec_interval * 100.0), _rec_end_code,
+			)
 	if save:
 		store.set_value(SECTION, RECORD_KEY, recording_data(final_score))
 		store.save_section(SECTION)
@@ -234,7 +246,8 @@ func recording_data(final_score: int) -> Dictionary:
 		"scores": _rec_scores,
 		"speeds": _rec_speeds,
 		"jumps": _rec_jumps,
-		"end_ms": roundi(_rec_elapsed_code / 100.0),
+		"end_ms": roundi(_rec_end_code / 100.0),
+		"glide_ms": roundi(_rec_elapsed_code / 100.0),
 		"score": final_score,
 	}
 
@@ -288,8 +301,9 @@ func cells_at(t: float) -> Array[Vector2]:
 	var cells: Array[Vector2] = []
 	if not _loaded or t >= _end_ms + FADE_MS:
 		return cells
-	var tick := _tick_at(t)
-	var lead := _lead_at(t, tick)
+	# The worm stops where it died.
+	var tick := _tick_at(minf(t, _end_ms))
+	var lead := _lead_at(minf(t, _end_ms), tick)
 	for i in range(_lengths[tick]):
 		cells.append(_wrap(_path_point(_segment_at(lead, tick, i))))
 	return cells
@@ -308,8 +322,8 @@ func update_playback(t: float, fade_ms: float = 0.0) -> void:
 			visible = false
 			return
 	visible = true
-	var tick := _tick_at(t)
-	var lead := _lead_at(t, tick)
+	var tick := _tick_at(minf(t, _end_ms))
+	var lead := _lead_at(minf(t, _end_ms), tick)
 	var y := WORM_Y - (1.0 - fade) * SINK_DEPTH
 	var yaw := _yaw_at(lead)
 	var body_transforms: Array[Transform3D] = []
@@ -386,6 +400,7 @@ func _start_recording(day_key: int, cells: Array[Vector2], cols: int, rows: int)
 	_rec_interval = 0.0
 	_rec_interval_code = -1
 	_rec_elapsed_code = 0
+	_rec_end_code = 0
 	_rec_in_tick = false
 	_rec_full = false
 	_rec_cuts = PackedInt32Array()
@@ -478,6 +493,7 @@ func _clear_playback() -> void:
 	_score_times = PackedFloat64Array()
 	_scores = PackedInt32Array()
 	_end_ms = 0.0
+	_glide_end_ms = 0.0
 	_final_score = 0
 	visible = false
 
@@ -486,7 +502,11 @@ func _load(data: Dictionary) -> void:
 	if int(data.get("v", 0)) != FORMAT_VERSION:
 		return
 	var cells: PackedInt32Array = _int_array(data.get("cells"))
-	var symbols := decode_path(str(data.get("path", "")))
+	var path := str(data.get("path", ""))
+	var symbols := decode_path(path)
+	# decode_path returns nothing for malformed text too.
+	if not path.is_empty() and symbols.is_empty():
+		return
 	var ticks := int(data.get("ticks", -1))
 	_cols = int(data.get("cols", 0))
 	_rows = int(data.get("rows", 0))
@@ -558,7 +578,8 @@ func _load(data: Dictionary) -> void:
 		_score_times[i] = scores[i * 2] / 100.0
 		_scores[i] = scores[i * 2 + 1]
 	_ticks = ticks
-	_end_ms = maxf(float(data.get("end_ms", 0)), _times[ticks])
+	_glide_end_ms = maxf(float(data.get("glide_ms", data.get("end_ms", 0))), _times[ticks])
+	_end_ms = clampf(float(data.get("end_ms", 0)), _times[ticks], _glide_end_ms)
 	_final_score = int(data.get("score", 0 if _scores.is_empty() else _scores[-1]))
 	_loaded = true
 
@@ -595,7 +616,7 @@ func _tick_at(t: float) -> int:
 func _lead_at(t: float, tick: int) -> float:
 	if tick <= 0:
 		return 0.0
-	var next_ms := _times[tick + 1] if tick < _ticks else _end_ms
+	var next_ms := _times[tick + 1] if tick < _ticks else _glide_end_ms
 	var span := next_ms - _times[tick]
 	var alpha := 1.0 if span <= 0.0 else clampf((t - _times[tick]) / span, 0.0, 1.0)
 	return float(tick - 1) + alpha
