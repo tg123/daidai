@@ -658,6 +658,7 @@ func _test_shed_upgrades_keep_pace(game: DaiDaiGame) -> void:
 	game.set_daily_mode(true, 20300207)
 	var final_scores: Array[int] = []
 	var leads: Array[int] = []
+	var clock_moves := 0
 	var worst := 0.0
 	for replay in [false, true]:
 		game.reset_game(true)
@@ -674,19 +675,24 @@ func _test_shed_upgrades_keep_pace(game: DaiDaiGame) -> void:
 				)
 				if not game.bean_spawner.has_cell(cell):
 					game.bean_spawner.add_bean(cell, game.beans_eaten % 4, false)
+			var clock := game.game_clock_ms
 			game._process(0.0173)
+			if game.upgrades.is_choosing() and game.game_clock_ms != clock:
+				clock_moves += 1
 			if not replay:
 				continue
 			if game.meta_ui._ghost_lead != 0:
 				leads.append(game.meta_ui._ghost_lead)
 			# Frames held by an open pick count too: both worms freeze in one pose.
 			worst = maxf(
-				worst, _worst_gap(game, _drawn_worm(game.snake), game.ghost.cells_at(game.game_clock_ms)),
+				worst, _worst_gap(game, _drawn_worm(game.snake), game.ghost.cells_at(game._ghost_clock_ms())),
 			)
 		_check(picks >= 3, "the run sheds and picks several upgrades: %d" % picks)
 		final_scores.append(game.score)
 		game._finish_game()
 	_check(final_scores[0] == final_scores[1], "the shedding run replays identically: %s" % [final_scores])
+	_check(clock_moves == 0, "opening a pick leaves the gameplay clock alone: %d times" % clock_moves)
+	_check(game.ghost_clock_lead_ms > 0.0, "the ghost clock makes up the shedding ticks instead")
 	_check(leads.is_empty(), "upgrade picks never cause a false lead: %d frames" % leads.size())
 	_check(worst <= DaiDaiGhostReplay.SYNC_TOLERANCE + 0.0001, "the ghost keeps up after picks (off by %s)" % worst)
 	game.god_mode = false
