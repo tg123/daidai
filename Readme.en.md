@@ -91,6 +91,30 @@ About every 3 minutes of single-player play (game time — it freezes while paus
 
 It returns about 3 minutes after each visit (about 2.5 minutes in Hard). The daily challenge always uses Normal difficulty with timing and spots from the day's own seeded stream so scores stay comparable; it skips Duo days, which have no orange beans. The Catfish King never appears in two-player versus.
 
+### 🎴 Shed Upgrades (pick 1 of 3)
+
+Every time you shed, the game stops and deals 3 random upgrade cards. Pick one and it lasts for the rest of the run, so every run grows a different build:
+
+| Card | Effect | Max level |
+| ---- | ------ | --------- |
+| 🧲 Magnet | Pulls in beans beside your path; reaches further each level | 2 |
+| 🛡️ Hard shell (rare) | Shrugs off one crash (shed skin, your own body, a turtle, or the Catfish King and its waves); regrows after every shed | 1 |
+| 🔥 Afterburner | 🔴 Boost lasts 5s longer | 3 |
+| 🌧️ Monsoon | 🔵 Rain drops 2 more waves of beans | 2 |
+| 💫 Long laser | 🟠 The holy laser flies 50% farther | 2 |
+| 🌿 Green thumb | 🟢 Regrowth turns 3 more skins into beans | 2 |
+| 🍯 Sweet tooth | +2 base points per bean (before boost multipliers) | 3 |
+| 🐸 Slippery beans | Frog tongues slip off, so frogs can't snatch your beans | 1 |
+| 🪰 Dragonfly lure | Dragonflies visit much more often (×0.55 wait per level) | 2 |
+| 🐌 Steady pace | Shedding no longer speeds you up | 1 |
+| ✨ Quick magic (rare) | Same-color magic needs only 4 in a row | 1 |
+
+Picking a card again levels it up (★ shows the level) until it is maxed and leaves the pool; rare cards show up less often. Choose with ←/→ (or A/D) and Enter, or press 1/2/3; on a gamepad use the D-pad or left stick and A; with a mouse or touch screen just tap a card. If nothing is picked within 10 seconds the highlighted card (the middle one by default) is taken; Space still pauses, which also pauses the countdown. Owned upgrades are listed in the bottom-left corner (🛡️💤 means the shell is regrowing).
+
+- Daidai Mode has unlimited lives, so it never offers the shell; Normal and Hard share the same pool (in Hard the shell is your only second chance).
+- In the daily challenge the cards come from the date seed: the same picks always see the same cards, so scores stay comparable.
+- Two-player versus has no shed upgrades.
+
 ### 📅 Daily Challenge
 
 Press **📅 Daily Challenge** (keyboard Q / gamepad L3) on the start or game-over screen. The run is seeded with your local date (e.g. `20261204`), so everyone gets the same starting bean layout, sky-drop timings and pond creature (fish, dragonfly, frog, turtle) appearances that day, plus one rule modifier picked from the date. To keep scores comparable, daily runs always have 1 life and no 1UP mushrooms, whatever mode is selected:
@@ -174,6 +198,7 @@ The remake keeps the core 1999 gameplay intact, with some extensions and modern 
 - **🌈 Mixed-color chains + recipe book** — The original only had five-of-a-kind combos. This version adds color-order recipes (Rainbow / Duet / Three + Two) that reward planning a route, and a recipe book in the pause menu that records the ones you've discovered.
 - **🌧️ Rain of beans** — Replaces the original "delete a random bean every 60s" rule. Starting 60–120s in, 0–3 beans drop from the sky at random times (at most once every 60s), complete with splash ripples.
 - **🐍 Molting** — Every 20 beans you molt; shed skin stays on the map permanently and kills you on contact (same as the original). The orange holy light/laser can convert shed into gold beans, and the green vitality magic can convert up to 5 random shed segments back into normal beans (both match the original).
+- **🎴 Shed upgrades** — New: every molt offers a pick of 3 upgrade cards, so each run builds a different combination.
 - **🐸 Pond creatures** — New fish, dragonflies, frogs, and turtles visit at random intervals of play time (they freeze while paused). Fish move beans, frogs steal them, and dragonfly beans pay a bonus; only turtles are lethal, and their entry is always telegraphed.
 - **👑 Catfish King boss** — A new boss visits about every 3 minutes: its waves swallow beans and spit out a row of beans; the rows cycle orange, blue and red for three attacks (laser with belly crits, stunning lightning, boosted ram), and 5 damage drives it off for a pile of gold beans.
 - **🎵 Audio / music** — Fully rebuilt with Godot's audio system and played through the Web Audio API in browsers.
@@ -212,6 +237,7 @@ godot --headless --path godot --script res://tests/creatures_test.gd
 godot --headless --path godot --script res://tests/catfish_test.gd
 godot --headless --path godot --script res://tests/regression_test.gd
 godot --headless --path godot --script res://tests/progression_test.gd
+godot --headless --path godot --script res://tests/upgrades_test.gd
 godot --headless --path godot --script res://tests/timed_test.gd
 godot --headless --path godot --script res://tests/performance_test.gd
 godot --headless --path godot --quit-after 120

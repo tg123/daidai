@@ -36,6 +36,7 @@ func _run() -> void:
 	_test_fade_finishes_after_game_over(game)
 	_test_pace_on_death_frame(game)
 	_test_wave_death_after_speed_change(game)
+	_test_shed_upgrades_keep_pace(game)
 	_test_tie_fills_missing_ghost(game)
 	_test_race_pace_toggle_and_achievement(game)
 	_test_pace_stacks_above_missions(game)
@@ -603,6 +604,54 @@ func _test_wave_death_after_speed_change(game: DaiDaiGame) -> void:
 		DaiDaiRules.wrapped_delta(drawn, at, game.cols, game.rows).length() < 0.001,
 		"the ghost stops where the sped-up worm was drawn: %s vs %s" % [at, drawn],
 	)
+	game.reset_game(false)
+
+
+## Shed upgrades stop a run mid-frame for each pick. The ghost must stay in step
+## with an identical run through several sheds, not fall behind on each one.
+func _test_shed_upgrades_keep_pace(game: DaiDaiGame) -> void:
+	var upgrades_before := game.upgrades_enabled
+	game.upgrades_enabled = true
+	game.set_daily_mode(true, 20300207)
+	var final_scores: Array[int] = []
+	var leads: Array[int] = []
+	var worst := 0.0
+	for replay in [false, true]:
+		game.reset_game(true)
+		game.god_mode = true
+		game.shed_length = 9
+		var picks := 0
+		for _frame in range(900):
+			if game.upgrades.is_choosing():
+				picks += 1
+				game.choose_upgrade(0)
+			if game.bean_spawner.beans.size() < 60:
+				var cell := DaiDaiRules.wrap_position(
+					game.snake.cells[0] + Vector2.RIGHT * 2.0, game.cols, game.rows,
+				)
+				if not game.bean_spawner.has_cell(cell):
+					game.bean_spawner.add_bean(cell, game.beans_eaten % 4, false)
+			game._process(0.0173)
+			if not replay:
+				continue
+			if game.meta_ui._ghost_lead != 0:
+				leads.append(game.meta_ui._ghost_lead)
+			if not game.upgrades.is_choosing():
+				var head: Vector2 = game.ghost.cells_at(game.game_clock_ms)[0]
+				worst = maxf(
+					worst,
+					DaiDaiRules.wrapped_delta(
+						_drawn_worm(game.snake)[0], head, game.cols, game.rows,
+					).length(),
+				)
+		_check(picks >= 3, "the run sheds and picks several upgrades: %d" % picks)
+		final_scores.append(game.score)
+		game._finish_game()
+	_check(final_scores[0] == final_scores[1], "the shedding run replays identically: %s" % [final_scores])
+	_check(leads.is_empty(), "upgrade picks never cause a false lead: %d frames" % leads.size())
+	_check(worst <= DaiDaiGhostReplay.SYNC_TOLERANCE + 0.0001, "the ghost keeps up after picks (off by %s)" % worst)
+	game.god_mode = false
+	game.upgrades_enabled = upgrades_before
 	game.reset_game(false)
 
 

@@ -40,6 +40,9 @@ const MAX_EVENTS := 3000
 const HEADING_SCALE := 10000.0
 const SYNC_TOLERANCE := 0.01
 const JUMP_SCALE := 1000.0
+## Absorbs float rounding when the game clock stops exactly on a tick (a shed
+## upgrade pick), far below the recording's 1/100 ms resolution.
+const TIME_SLACK_MS := 0.0001
 const FADE_MS := 1500.0
 const SINK_DEPTH := 0.6
 const WORM_Y := 0.4
@@ -288,7 +291,7 @@ func pace_at(t: float) -> Dictionary:
 		return {}
 	var tick := _tick_at(t)
 	var ended := t >= _end_ms
-	var score_i := _score_times.bsearch(t, false) - 1
+	var score_i := _score_times.bsearch(t + TIME_SLACK_MS, false) - 1
 	return {
 		"score": _final_score if ended else (0 if score_i < 0 else _scores[score_i]),
 		"length": _lengths[tick],
@@ -616,7 +619,7 @@ static func _int_array(value) -> PackedInt32Array:
 
 ## Number of ghost ticks done by game-clock time t.
 func _tick_at(t: float) -> int:
-	return clampi(_times.bsearch(t, false) - 1, 0, _ticks)
+	return clampi(_times.bsearch(t + TIME_SLACK_MS, false) - 1, 0, _ticks)
 
 
 ## Path parameter of the ghost's head at time t. Like DaiDaiSnake, the worm
