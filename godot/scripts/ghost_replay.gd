@@ -24,8 +24,9 @@ class_name DaiDaiGhostReplay
 ##   the replayed path drifted more than SYNC_TOLERANCE from the live head
 ##   (heading rounding) or the head did not move one cell.
 ## - "end_ms": when the run ended: its fatal tick, or the moment a Catfish King
-##   wave struck between ticks. "glide_ms": when the last tick's glide would
-##   have finished (the fatal tick's due time). "score": the final score.
+##   wave struck between ticks (to 1/100 ms, never after it). "glide_ms": when
+##   the last tick's glide would have finished (the fatal tick's due time).
+##   "score": the final score.
 ## Only today's best run is kept; another day's recording is dropped.
 
 const SECTION := "daily"
@@ -221,7 +222,7 @@ func finish_run(final_score: int, save: bool, death_ms: float = -1.0) -> void:
 		_rec_end_code = _rec_elapsed_code
 		if death_ms >= 0.0:
 			_rec_end_code = clampi(
-				roundi(death_ms * 100.0), _rec_end_code - roundi(_rec_interval * 100.0), _rec_end_code,
+				floori(death_ms * 100.0), _rec_end_code - roundi(_rec_interval * 100.0), _rec_end_code,
 			)
 	if save:
 		store.set_value(SECTION, RECORD_KEY, recording_data(final_score))
@@ -246,8 +247,8 @@ func recording_data(final_score: int) -> Dictionary:
 		"scores": _rec_scores,
 		"speeds": _rec_speeds,
 		"jumps": _rec_jumps,
-		"end_ms": roundi(_rec_end_code / 100.0),
-		"glide_ms": roundi(_rec_elapsed_code / 100.0),
+		"end_ms": _rec_end_code / 100.0,
+		"glide_ms": _rec_elapsed_code / 100.0,
 		"score": final_score,
 	}
 

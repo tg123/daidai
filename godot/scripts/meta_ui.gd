@@ -16,6 +16,7 @@ var menu_row: HFlowContainer
 var daily_button: Button
 var ghost_button: Button
 var ghost_pace: Label
+var timed_button: Button
 var achievements_button: Button
 var copy_button: Button
 var toast_panel: PanelContainer
@@ -30,16 +31,26 @@ var wall_list: VBoxContainer
 var share_text := ""
 var toast_queue: Array[String] = []
 var toast_showing := false
-var _state := {"paused": true, "game_over": false, "has_started": false, "daily_active": false}
+var _state := {
+	"paused": true,
+	"game_over": false,
+	"has_started": false,
+	"daily_active": false,
+	"timed_active": false,
+}
 var _locale := ""
 var _gamepad := false
 var _touch := false
+## The Play Games leaderboard owns LT, so Time Attack then has no gamepad shortcut.
+var _leaderboard := false
+## (device, axis) -> held, so each controller's trigger fires once per press.
 var _triggers_held: Dictionary = {}
 var _ghost_lead := 0
 var _copy_generation := 0
 
 signal daily_pressed
 signal ghost_pressed
+signal timed_pressed
 signal wall_toggled(open: bool)
 signal play_achievements_pressed
 
@@ -60,11 +71,19 @@ func update_state(state: Dictionary) -> void:
 	var mode_changed := (
 		bool(state["daily_active"]) != bool(_state.get("daily_active", false))
 		or bool(state.get("ghost_enabled", true)) != bool(_state.get("ghost_enabled", true))
+		or bool(state.get("timed_active", false)) != bool(_state.get("timed_active", false))
 	)
 	_state = state
 	var gamepad := not Input.get_connected_joypads().is_empty()
-	if hud.i18n.get_locale() != _locale or gamepad != _gamepad or mode_changed:
+	var leaderboard := bool(state.get("leaderboard", false))
+	if (
+		hud.i18n.get_locale() != _locale
+		or gamepad != _gamepad
+		or leaderboard != _leaderboard
+		or mode_changed
+	):
 		_gamepad = gamepad
+		_leaderboard = leaderboard
 		_refresh_text()
 	var paused := bool(state["paused"])
 	var game_over := bool(state["game_over"])
@@ -77,6 +96,7 @@ func update_state(state: Dictionary) -> void:
 	ghost_button.visible = bool(state["daily_active"])
 	if is_wall_open():
 		ghost_pace.visible = false
+	timed_button.visible = daily_button.visible
 	var sharing := game_over and not share_text.is_empty()
 	copy_button.visible = sharing
 	share_label.visible = sharing and not is_wall_open()
@@ -252,12 +272,14 @@ func _build() -> void:
 	ghost_button = _menu_button("GhostButton", Color(0.16, 0.36, 0.5, 0.94))
 	ghost_button.pressed.connect(func() -> void: ghost_pressed.emit())
 	ghost_button.visible = false
+	timed_button = _menu_button("TimedButton", Color(0.12, 0.33, 0.55, 0.94))
+	timed_button.pressed.connect(func() -> void: timed_pressed.emit())
 	achievements_button = _menu_button("AchievementsButton", Color(0.36, 0.22, 0.5, 0.94))
 	achievements_button.pressed.connect(toggle_wall)
 	copy_button = _menu_button("CopyButton", Color(0.55, 0.38, 0.08, 0.94))
 	copy_button.pressed.connect(copy_share_text)
 	copy_button.visible = false
-	for button in [daily_button, ghost_button, achievements_button, copy_button]:
+	for button in [daily_button, ghost_button, timed_button, achievements_button, copy_button]:
 		menu_row.add_child(button)
 
 	toast_panel = PanelContainer.new()
@@ -340,6 +362,9 @@ func _refresh_text() -> void:
 	ghost_button.text = _glyph("LB", "G") + hud.translate(
 		"menu.ghostOn" if bool(_state.get("ghost_enabled", true)) else "menu.ghostOff"
 	)
+	timed_button.text = _glyph("" if _leaderboard else "LT", "T") + hud.translate(
+		"menu.classic" if bool(_state.get("timed_active", false)) else "menu.timed"
+	)
 	achievements_button.text = _glyph("R3", "E") + hud.translate("menu.achievements")
 	wall_play_games.tooltip_text = "%s (%s)" % [
 		hud.translate("menu.playAchievements"), "LT" if _gamepad else "L",
@@ -352,7 +377,7 @@ func _refresh_text() -> void:
 
 func _glyph(pad_button: String, key: String) -> String:
 	if _gamepad:
-		return "%s  " % pad_button
+		return "" if pad_button.is_empty() else "%s  " % pad_button
 	if _touch:
 		return ""
 	return "[%s]  " % key
@@ -365,9 +390,12 @@ func _copy_text(key: String) -> String:
 func _handle_menu_shortcut(event: InputEvent) -> bool:
 	if event is InputEventJoypadMotion:
 		var motion := event as InputEventJoypadMotion
-		# The HUD leaderboard button skips focus too; LT/L open it when it is shown.
+		# LT belongs to the Play Games leaderboard where it is shown; elsewhere it
+		# picks Time Attack from the 1P menu.
 		if _trigger_fired(motion, JOY_AXIS_TRIGGER_LEFT):
-			return _press(hud.leaderboard_button)
+			if hud.leaderboard_button.visible:
+				return _press(hud.leaderboard_button)
+			return menu_row.visible and _press(timed_button)
 		return (
 			_trigger_fired(motion, JOY_AXIS_TRIGGER_RIGHT)
 			and menu_row.visible
@@ -388,6 +416,8 @@ func _handle_menu_shortcut(event: InputEvent) -> bool:
 				return _press(daily_button)
 			KEY_G:
 				return _press(ghost_button)
+			KEY_T:
+				return _press(timed_button)
 			KEY_E:
 				return _press(achievements_button)
 			KEY_C:
@@ -415,9 +445,10 @@ func _trigger_fired(motion: InputEventJoypadMotion, axis: JoyAxis) -> bool:
 		return false
 	# Triggers are analog: fire once per press, re-arm after release.
 	var held := motion.axis_value > 0.6
-	var fired := held and not bool(_triggers_held.get(axis, false))
+	var key := Vector2i(motion.device, axis)
+	var fired := held and not bool(_triggers_held.get(key, false))
 	if motion.axis_value < 0.3 or held:
-		_triggers_held[axis] = held
+		_triggers_held[key] = held
 	return fired
 
 

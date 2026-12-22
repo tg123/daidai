@@ -35,6 +35,7 @@ func _run() -> void:
 	_test_playback_matches_live_worm(game)
 	_test_fade_finishes_after_game_over(game)
 	_test_pace_on_death_frame(game)
+	_test_wave_death_after_speed_change(game)
 	_test_tie_fills_missing_ghost(game)
 	_test_race_pace_toggle_and_achievement(game)
 	_test_pace_stacks_above_missions(game)
@@ -517,7 +518,7 @@ func _test_pace_on_death_frame(game: DaiDaiGame) -> void:
 	var wave_end := game.game_clock_ms
 	game.reset_game(true)
 	_check(
-		is_equal_approx(game.ghost.end_ms(), wave_end),
+		wave_end - 0.011 < game.ghost.end_ms() and game.ghost.end_ms() <= wave_end,
 		"a wave death is recorded when it struck: %s vs %s" % [game.ghost.end_ms(), wave_end],
 	)
 	for _i in range(39):
@@ -533,6 +534,38 @@ func _test_pace_on_death_frame(game: DaiDaiGame) -> void:
 	_check(
 		shown == game.meta_ui.ghost_pace.text and bool(game.ghost.pace_at(game.game_clock_ms)["ended"]),
 		"the game-over pace follows the crash frame's clock: %s" % shown,
+	)
+	game.reset_game(false)
+
+
+## A Catfish King wave right after a speed change, at a fractional clock: the
+## ghost freezes where the live worm was drawn, and an identical replay sees
+## the ghost end (and fade) on the same frame.
+func _test_wave_death_after_speed_change(game: DaiDaiGame) -> void:
+	game.set_daily_mode(true, 20300206)
+	var drawn := Vector2.ZERO
+	var end_clock := 0.0
+	for replay in [false, true]:
+		game.reset_game(true)
+		game._process(0.16)
+		game.trigger_magic(0)
+		game._process(0.0407)
+		drawn = Vector2(game.snake.head_node.position.x, game.snake.head_node.position.z)
+		end_clock = game.game_clock_ms
+		game._on_catfish_wave_crashed(game.snake.cells[0], 2.0)
+		_check(game.game_over, "the wave ends the run (replay %s)" % replay)
+		if replay:
+			_check(
+				bool(game.ghost.pace_at(game.game_clock_ms)["ended"]),
+				"an identical replay sees the ghost end: %s vs %s" % [game.ghost.end_ms(), end_clock],
+			)
+			for _i in range(25):
+				game._process(0.1)
+			_check(not game.ghost.visible, "the identical replay's ghost fades out after game over")
+	var at: Vector2 = game.ghost.cells_at(end_clock)[0]
+	_check(
+		DaiDaiRules.wrapped_delta(drawn, at, game.cols, game.rows).length() < 0.001,
+		"the ghost stops where the sped-up worm was drawn: %s vs %s" % [at, drawn],
 	)
 	game.reset_game(false)
 
@@ -670,7 +703,10 @@ func _test_gamepad_ghost_shortcut(game: DaiDaiGame) -> void:
 	meta._unhandled_input(lt)
 	lt.axis_value = 0.0
 	meta._unhandled_input(lt)
-	_check(not game.ghost.enabled, "LT stays with the leaderboard and never toggles the ghost")
+	_check(not game.ghost.enabled, "LT never toggles the ghost")
+	# Without a leaderboard LT picks Time Attack; come back to the daily menu.
+	game.set_daily_mode(true, 20300202)
+	_check(game.daily != null and not game.is_timed(), "back on the daily menu")
 	meta._unhandled_input(lb)
 	_check(game.ghost.enabled, "LB turns the ghost back on")
 	game.set_paused(false)
