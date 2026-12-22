@@ -325,7 +325,8 @@ func _test_shed_inside_frame(game: DaiDaiGame) -> void:
 	var pond_clock := game.creatures.clock
 	game.player_one.accumulator_ms = game.player_one.speed_ms - 1.0
 	game.projectile_accumulator = DaiDaiGame.PROJECTILE_STEP_SECONDS
-	game._process(0.05)
+	# A long frame: the shed lands on its first tick with more ticks still due.
+	game._process(0.25)
 	_check(game.upgrades.is_choosing(), "a shed during a frame opens the picker")
 	_check(
 		game.game_clock_ms == clock
@@ -333,6 +334,17 @@ func _test_shed_inside_frame(game: DaiDaiGame) -> void:
 		and int(laser["life"]) == laser_life
 		and not called[0],
 		"the rest of the shedding frame freezes too",
+	)
+	_check(
+		is_zero_approx(game.player_one.accumulator_ms),
+		"movement time past the shed is not queued for after the pick",
+	)
+	var head := game.snake.cells[0]
+	game.choose_upgrade(0)
+	game._process(0.016)
+	_check(
+		game.snake.cells[0] == head,
+		"the worm does not jump forward on the first frame after the pick",
 	)
 	game.upgrades.offer.clear()
 

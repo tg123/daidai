@@ -515,7 +515,10 @@ func _process(delta: float) -> void:
 			# An offer opened by this frame's shed freezes the rest of the frame too,
 			# so the clock stays at the shedding tick (Time Attack included).
 			running = not upgrades.is_choosing()
-			if running:
+			if not running:
+				# Movement time past the shed is dropped with the rest of the frame.
+				player_one.accumulator_ms = 0.0
+			else:
 				# Pond creatures only track player one, so versus leaves the pond to the worms.
 				if not game_over:
 					creatures.advance(delta)
