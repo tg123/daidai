@@ -1,5 +1,20 @@
 extends SceneTree
 
+
+## Counts daily saves and whether each held the score with its own replay.
+class SaveSpy extends DaiDaiProgressStore:
+	var daily_saves := 0
+	var paired := true
+
+	func save_section(section: String) -> void:
+		if section != DaiDaiDailyChallenge.SECTION:
+			return
+		daily_saves += 1
+		var ghost: Dictionary = get_value(section, "ghost", {})
+		var bests: Dictionary = get_value(section, "bests", {})
+		paired = paired and int(ghost.get("score", -1)) == int(bests.get(str(ghost.get("day", 0)), -2))
+
+
 ## Daily-challenge ghost replay: recording format, playback timing, wrapping,
 ## persistence rules and the in-game hooks (pace, toggle, achievement).
 
@@ -37,6 +52,7 @@ func _run() -> void:
 	_test_pace_on_death_frame(game)
 	_test_wave_death_after_speed_change(game)
 	_test_shed_upgrades_keep_pace(game)
+	_test_crash_pose_and_single_save(game)
 	_test_tie_fills_missing_ghost(game)
 	_test_race_pace_toggle_and_achievement(game)
 	_test_pace_stacks_above_missions(game)
@@ -262,6 +278,10 @@ func _test_malformed_saves() -> void:
 	store.set_value("daily", "ghost", empty_run)
 	ghost.begin_run(20300107, _start_cells(Vector2(5, 5), 4), 12, 10)
 	_check(not ghost.has_ghost(), "a zero-tick save with a malformed path is ignored")
+	for path in ["R9223372036854775807", "RR9223372036854775807"]:
+		_check(
+			DaiDaiGhostReplay.decode_path(path).is_empty(), "a huge run count is rejected: %s" % path,
+		)
 	for day in [[20300107], {"day": 20300107}, "20300107"]:
 		var damaged := valid.duplicate()
 		damaged["day"] = day
@@ -352,6 +372,17 @@ func _test_wrapped_rendering() -> void:
 	ghost.update_playback(150.0)
 	var body := ghost.get_node("GhostBody") as MultiMeshInstance3D
 	_check(ghost.visible, "the ghost is drawn while racing")
+	var shown := body.multimesh.visible_instance_count
+	body.multimesh.visible_instance_count = 0
+	ghost.update_playback(150.0)
+	_check(body.multimesh.visible_instance_count == 0, "a held pose is not uploaded again")
+	ghost.update_playback(151.0)
+	_check(body.multimesh.visible_instance_count == shown, "a new pose is drawn")
+	ghost.visible = false
+	body.multimesh.visible_instance_count = 0
+	ghost.update_playback(151.0)
+	_check(body.multimesh.visible_instance_count == shown, "a hidden ghost is redrawn when shown")
+	ghost.update_playback(150.0)
 	_check(
 		body.multimesh.visible_instance_count == 4,
 		"the wrapping head is drawn on both edges: %d" % body.multimesh.visible_instance_count,
@@ -478,6 +509,18 @@ func _drive_scripted_run(game: DaiDaiGame, after_frame: Callable) -> Array:
 		if after_frame.is_valid():
 			after_frame.call()
 	return samples
+
+
+## Largest distance between matching segments, or INF for different lengths.
+func _worst_gap(game: DaiDaiGame, drawn: Array[Vector2], ghost_cells: Array[Vector2]) -> float:
+	if drawn.size() != ghost_cells.size():
+		return INF
+	var worst := 0.0
+	for i in range(drawn.size()):
+		worst = maxf(
+			worst, DaiDaiRules.wrapped_delta(drawn[i], ghost_cells[i], game.cols, game.rows).length(),
+		)
+	return worst
 
 
 func _drawn_worm(worm: DaiDaiSnake) -> Array[Vector2]:
@@ -636,14 +679,10 @@ func _test_shed_upgrades_keep_pace(game: DaiDaiGame) -> void:
 				continue
 			if game.meta_ui._ghost_lead != 0:
 				leads.append(game.meta_ui._ghost_lead)
-			if not game.upgrades.is_choosing():
-				var head: Vector2 = game.ghost.cells_at(game.game_clock_ms)[0]
-				worst = maxf(
-					worst,
-					DaiDaiRules.wrapped_delta(
-						_drawn_worm(game.snake)[0], head, game.cols, game.rows,
-					).length(),
-				)
+			# Frames held by an open pick count too: both worms freeze in one pose.
+			worst = maxf(
+				worst, _worst_gap(game, _drawn_worm(game.snake), game.ghost.cells_at(game.game_clock_ms)),
+			)
 		_check(picks >= 3, "the run sheds and picks several upgrades: %d" % picks)
 		final_scores.append(game.score)
 		game._finish_game()
@@ -652,6 +691,36 @@ func _test_shed_upgrades_keep_pace(game: DaiDaiGame) -> void:
 	_check(worst <= DaiDaiGhostReplay.SYNC_TOLERANCE + 0.0001, "the ghost keeps up after picks (off by %s)" % worst)
 	game.god_mode = false
 	game.upgrades_enabled = upgrades_before
+	game.reset_game(false)
+
+
+## A crash several ticks into one slow frame: the worm is left where its ghost
+## will die, and the score and replay reach the disk in a single save.
+func _test_crash_pose_and_single_save(game: DaiDaiGame) -> void:
+	game.set_daily_mode(true, 20300208)
+	var progress_before := game.progress
+	var spy := SaveSpy.new("")
+	game.progress = spy
+	game.ghost.store = spy
+	game.reset_game(true)
+	game._process(0.05)
+	var wall := DaiDaiRules.wrap_position(
+		game.snake.cells[0] + game.snake.next_direction * 4.0, game.cols, game.rows,
+	)
+	game.shed_skin.append({"x": wall.x, "y": wall.y, "life": DaiDaiGame.SHED_VISUAL_LIFE})
+	game.score = 40
+	game._process(0.9)
+	_check(game.game_over, "the worm crashes inside the slow frame")
+	_check(
+		spy.daily_saves == 1 and spy.paired,
+		"the score and its replay are saved together: %d saves" % spy.daily_saves,
+	)
+	var drawn := _drawn_worm(game.snake)
+	game.reset_game(true)
+	var gap := _worst_gap(game, drawn, game.ghost.cells_at(game.ghost.end_ms()))
+	_check(gap < 0.001, "the crashed worm lies where its ghost dies (off by %s)" % gap)
+	game.progress = progress_before
+	game.ghost.store = progress_before
 	game.reset_game(false)
 
 

@@ -109,6 +109,9 @@ var _end_ms := 0.0
 ## When the last tick's glide would finish; past _end_ms only for wave deaths.
 var _glide_end_ms := 0.0
 var _final_score := 0
+## What the visible mesh shows, to skip redrawing an unchanged pose.
+var _drawn_ms := 0.0
+var _drawn_fade_ms := 0.0
 
 var _body: MultiMeshInstance3D
 var _eyes: MultiMeshInstance3D
@@ -214,7 +217,8 @@ func record_score(score: int, t_ms: float) -> void:
 ## Ends the recorded run. A movement collision ends it at its fatal tick (begun
 ## by the last begin_tick()); death_ms >= 0 instead ends it between ticks at
 ## that game-clock time (a Catfish King wave), leaving the last glide intact.
-## When save is set it replaces the stored ghost (raced from the next run on).
+## When save is set it replaces the stored ghost (raced from the next run on);
+## the caller saves the section, together with the score the ghost belongs to.
 func finish_run(final_score: int, save: bool, death_ms: float = -1.0) -> void:
 	if _rec_day <= 0:
 		return
@@ -229,7 +233,6 @@ func finish_run(final_score: int, save: bool, death_ms: float = -1.0) -> void:
 			)
 	if save:
 		store.set_value(SECTION, RECORD_KEY, recording_data(final_score))
-		store.save_section(SECTION)
 	_rec_day = 0
 
 
@@ -325,7 +328,12 @@ func update_playback(t: float, fade_ms: float = 0.0) -> void:
 		if fade <= 0.0:
 			visible = false
 			return
+	# Menus, pauses and upgrade picks hold the pose; do not upload it every frame.
+	if visible and t == _drawn_ms and fade_ms == _drawn_fade_ms:
+		return
 	visible = true
+	_drawn_ms = t
+	_drawn_fade_ms = fade_ms
 	var tick := _tick_at(minf(t, _end_ms))
 	var lead := _lead_at(minf(t, _end_ms), tick)
 	var y := WORM_Y - (1.0 - fade) * SINK_DEPTH
@@ -480,7 +488,8 @@ static func decode_path(path: String) -> PackedStringArray:
 			digits += path[i]
 			i += 1
 		var count := 1 if digits.is_empty() else int(digits)
-		if count <= 0 or symbols.size() + count > MAX_TICKS:
+		# Compared this way round because a huge saved count would overflow a sum.
+		if count <= 0 or count > MAX_TICKS - symbols.size():
 			return PackedStringArray()
 		for _j in range(count):
 			symbols.append(symbol)

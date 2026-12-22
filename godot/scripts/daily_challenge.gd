@@ -128,7 +128,9 @@ func read_record(store: DaiDaiProgressStore) -> Dictionary:
 	}
 
 
-func record_result(store: DaiDaiProgressStore, score: int) -> Dictionary:
+## save = false only stages the result, for a caller that saves the section with
+## more of its own.
+func record_result(store: DaiDaiProgressStore, score: int, save: bool = true) -> Dictionary:
 	var bests: Dictionary = (store.get_value(SECTION, "bests", {}) as Dictionary).duplicate()
 	var day := str(day_key)
 	var had_score := bests.has(day)
@@ -152,7 +154,8 @@ func record_result(store: DaiDaiProgressStore, score: int) -> Dictionary:
 	store.set_value(SECTION, "last_day", day_key)
 	store.set_value(SECTION, "streak", streak)
 	store.set_value(SECTION, "best_streak", best_streak)
-	store.save_section(SECTION)
+	if save:
+		store.save_section(SECTION)
 	return {
 		"best": int(bests[day]),
 		"is_new_best": is_new_best,

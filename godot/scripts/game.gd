@@ -539,6 +539,8 @@ func _process(delta: float) -> void:
 					# shedding tick or the ghost would lag behind after every pick.
 					game_clock_ms = maxf(game_clock_ms, frame_end - player_one.accumulator_ms)
 					frame_end_clock_ms = game_clock_ms
+					# Hold the worm at the start of that tick through the pick, like the ghost.
+					snake.interpolate_visuals(0.0)
 				# Movement time past the shed is dropped with the rest of the frame.
 				player_one.accumulator_ms = 0.0
 			else:
@@ -699,6 +701,9 @@ func _step_players(movers: Array[DaiDaiPlayer]) -> void:
 				if not victims.has(victim):
 					victims.append(victim)
 	if not victims.is_empty():
+		if daily != null:
+			# Finish the last glide, so the worm dies in the pose its replay will.
+			snake.interpolate_visuals(1.0)
 		_kill_players(victims)
 		return
 
@@ -2798,7 +2803,8 @@ func _update_daily_banner() -> void:
 
 func _finish_daily_run() -> void:
 	var ghost_score := ghost.final_score() if ghost.is_racing() else -1
-	var result := daily.record_result(progress, score)
+	# The score and its replay are saved together, so they can never disagree.
+	var result := daily.record_result(progress, score, false)
 	# A tie may stand in for today's best when no valid ghost was recorded
 	# (e.g. the best predates the ghost); an existing ghost is kept on ties.
 	var save_ghost := bool(result["is_new_best"]) or (
@@ -2808,6 +2814,7 @@ func _finish_daily_run() -> void:
 		# The worm was gliding into its pending tick at its current speed.
 		ghost.begin_tick(player_one.speed_ms)
 	ghost.finish_run(score, save_ghost, wave_death_ms)
+	progress.save_section(DaiDaiDailyChallenge.SECTION)
 	achievements.record_daily_finished(int(result["streak"]))
 	_update_daily_banner()
 	meta_ui.set_share_text(
