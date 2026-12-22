@@ -35,6 +35,7 @@ const DEFINITIONS: Array[Dictionary] = [
 	{"id": "hard_500", "icon": "💀", "goal": 500},
 	{"id": "beans_1000", "icon": "🏅", "goal": 1000},
 	{"id": "daily_streak_7", "icon": "🗓️", "goal": 7},
+	{"id": "ghost_beaten", "icon": "👻", "goal": 1},
 	{"id": "timed_rank_s", "icon": "🏁", "goal": 1},
 	{"id": "timed_clocks_5", "icon": "⏰", "goal": 5},
 	{"id": "catfish_defeat", "icon": "🐟", "goal": 1},

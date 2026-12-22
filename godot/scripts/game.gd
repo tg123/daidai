@@ -61,6 +61,11 @@ var settings_path := DEFAULT_SETTINGS_PATH
 var lives := START_LIVES
 var invincible_until_ms := 0.0
 var game_clock_ms := 0.0
+## Where the ghost clock ends the frame being processed. Creatures act before the
+## clock advances, so a reward they pay first shows at this frame's end.
+var frame_end_clock_ms := 0.0
+## How far the ghost clock leads game_clock_ms (see _ghost_clock_ms).
+var ghost_clock_lead_ms := 0.0
 var elapsed_seconds := 0
 var players: Array[DaiDaiPlayer] = []
 var player_one: DaiDaiPlayer
@@ -112,6 +117,12 @@ var online_services: DaiDaiOnlineServices
 var progress: DaiDaiProgressStore
 var achievements: DaiDaiAchievements
 var meta_ui: DaiDaiMetaUI
+var ghost: DaiDaiGhostReplay
+## Real time the game-over screen has shown a dead ghost, so its fade finishes
+## although game_clock_ms has stopped.
+var ghost_fade_ms := 0.0
+## Game-clock time a Catfish King wave ended this run, or -1 (a movement death).
+var wave_death_ms := -1.0
 var missions: DaiDaiMissions
 var mission_panel: DaiDaiMissionPanel
 # Classic missions roll from their own stream so they never shift gameplay randomness.
@@ -302,8 +313,9 @@ func _ready() -> void:
 
 ## GL Compatibility (web/mobile) compiles each new material/light/canvas shader
 ## combination synchronously on first draw, which froze the game for up to ~0.8 s
-## the first time gold magic, mushrooms, creatures or rain appeared. Draw one of
-## each under the opaque pond floor during startup, then free them.
+## the first time gold magic, mushrooms, creatures, rain or the daily ghost
+## appeared. Draw one of each under the opaque pond floor during startup, then
+## free them.
 func _prewarm_visuals() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
@@ -317,6 +329,7 @@ func _prewarm_visuals() -> void:
 		creatures._build_fish(Color(1.0, 0.55, 0.2))["node"],
 		creatures._build_turtle()["node"],
 		creatures._build_warning_marker()["marker"],
+		ghost.make_warmup_copy(),
 	]
 	var dragonfly := creatures._build_dragonfly()
 	if dragonfly.has("halo"):
@@ -431,6 +444,10 @@ func reset_game(run_immediately: bool = false) -> void:
 	invincible_until_ms = 0.0
 	snake.visible = true
 	game_clock_ms = 0.0
+	frame_end_clock_ms = 0.0
+	ghost_clock_lead_ms = 0.0
+	ghost_fade_ms = 0.0
+	wave_death_ms = -1.0
 	elapsed_seconds = 0
 	if next_round:
 		round_number += 1
@@ -481,6 +498,7 @@ func reset_game(run_immediately: bool = false) -> void:
 	bean_spawner.gameplay_driven_drops = gameplay_timed
 	growth_pending = start_length - DaiDaiRules.START_LENGTH
 	creatures.reset(cols, rows)
+	ghost.begin_run(daily.day_key if daily != null else 0, snake.cells, cols, rows)
 	_reset_upgrades()
 	_fit_camera()
 	_show_message("" if run_immediately else _start_prompt())
@@ -493,8 +511,11 @@ func _process(delta: float) -> void:
 	_poll_direction()
 	# A shed-upgrade pick freezes play like a pause, without the pause menus.
 	var running := not paused and not game_over and not upgrades.is_choosing()
+	# A frame that ends the run still advanced the clock, so the pace follows it.
+	var was_playing := running
 	if running:
 		var delta_ms := delta * 1000.0
+		frame_end_clock_ms = _ghost_clock_ms() + delta_ms
 		for player in players:
 			player.accumulator_ms += delta_ms
 		if versus:
@@ -516,6 +537,16 @@ func _process(delta: float) -> void:
 			# so the clock stays at the shedding tick (Time Attack included).
 			running = not upgrades.is_choosing()
 			if not running:
+				if daily != null:
+					# The worm moved up to the shedding tick but the game clock did not, so
+					# the ghost would lag behind after every pick. Only its own clock
+					# catches up: gameplay deadlines must not depend on the ghost.
+					ghost_clock_lead_ms += maxf(
+						0.0, frame_end - player_one.accumulator_ms - game_clock_ms,
+					)
+					frame_end_clock_ms = _ghost_clock_ms()
+					# Hold the worm at the start of that tick through the pick, like the ghost.
+					snake.interpolate_visuals(0.0)
 				# Movement time past the shed is dropped with the rest of the frame.
 				player_one.accumulator_ms = 0.0
 			else:
@@ -543,6 +574,13 @@ func _process(delta: float) -> void:
 			player.snake.interpolate_visuals(player.accumulator_ms / player.speed_ms)
 		else:
 			player.snake.hide_wrap_mirrors()
+	if game_over and not was_playing and ghost.has_ghost() and _ghost_clock_ms() >= ghost.end_ms():
+		# The replay stays where the run ended; only a fade already begun goes on.
+		# The frame that ended the run is already in the ghost clock.
+		ghost_fade_ms += delta * 1000.0
+	ghost.update_playback(_ghost_clock_ms(), ghost_fade_ms)
+	if was_playing and daily != null:
+		_update_ghost_pace()
 	# Versus steps lasers on the worms' timeline in _run_versus_timeline.
 	if running and not versus:
 		projectile_accumulator += delta
@@ -623,6 +661,8 @@ func _step_players(movers: Array[DaiDaiPlayer]) -> void:
 	_revert_expired_rainbow_gold()
 	# Versus ticks may land a hair before a deadline due at the same instant.
 	var expiry_slack := VERSUS_TICK_EPSILON_MS if versus else 0.0
+	# The daily ghost times each tick by the speed it was due at.
+	ghost.begin_tick(player_one.speed_ms)
 	var previous_heads: Array[Vector2] = []
 	var heads: Array[Vector2] = []
 	for player in movers:
@@ -667,6 +707,9 @@ func _step_players(movers: Array[DaiDaiPlayer]) -> void:
 				if not victims.has(victim):
 					victims.append(victim)
 	if not victims.is_empty():
+		if daily != null:
+			# Finish the last glide, so the worm dies in the pose its replay will.
+			snake.interpolate_visuals(1.0)
 		_kill_players(victims)
 		return
 
@@ -782,6 +825,9 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 		effects.start_heavy_rain()
 	achievements.record_state(score, snake.cells.size(), elapsed_seconds)
 	missions.record_max("score", score)
+	# After every reward this tick paid, so the ghost scores it on the same tick.
+	if player == player_one:
+		ghost.record_tick(worm.cells, player.score)
 	_refresh_ui()
 
 
@@ -1503,7 +1549,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				toggle_mute()
 			JOY_BUTTON_Y:
 				cycle_language()
-			# Versus has no difficulty, so LB claims the pressing gamepad instead.
+			# Versus has no difficulty, so LB claims the pressing gamepad instead
+			# (in the daily challenge, MetaUI uses LB for the ghost toggle).
 			JOY_BUTTON_LEFT_SHOULDER:
 				if versus:
 					claim_gamepad(button.device)
@@ -2070,6 +2117,11 @@ func _on_catfish_wave_crashed(center: Vector2, radius: float) -> void:
 	elif not has_unlimited_lives():
 		lives -= 1
 	if lives <= 0 or timed_mode.is_over(game_clock_ms):
+		# Waves strike between movement ticks; the ghost dies at this moment.
+		wave_death_ms = maxf(_ghost_clock_ms(), frame_end_clock_ms)
+		if daily != null:
+			# Draw the worm at that same moment, so its replay dies in the same pose.
+			snake.interpolate_visuals(player_one.accumulator_ms / player_one.speed_ms)
 		_kill_players([player_one])
 		return
 	_lose_life(head)
@@ -2476,16 +2528,21 @@ func _refresh_ui() -> void:
 			"game_over": game_over,
 			"has_started": has_started,
 			"daily_active": daily != null,
+			"ghost_enabled": ghost.enabled,
 			"timed_active": is_timed(),
 			"versus": versus,
 			"play_achievements": online_services != null and online_services.has_achievements(),
 			"leaderboard": online_services != null and online_services.has_leaderboard(),
 		},
 	)
+	_update_ghost_pace()
+	# The mission panel shares the top-left corner, so it stacks below the pace line.
+	var pace_bottom := meta_ui.ghost_pace_bottom()
 	mission_panel.refresh(
 		not versus and not meta_ui.is_wall_open(),
 		paused or game_over,
 		_mission_sweep_reward_text(),
+		pace_bottom + 4.0 if pace_bottom > 0.0 else 0.0,
 	)
 	_sync_web_e2e_state()
 
@@ -2608,8 +2665,13 @@ func _setup_meta() -> void:
 	hud.ui_root.add_child(meta_ui)
 	meta_ui.setup(hud, achievements)
 	meta_ui.daily_pressed.connect(toggle_daily_mode)
+	meta_ui.ghost_pressed.connect(toggle_ghost)
 	meta_ui.timed_pressed.connect(toggle_timed_mode)
 	meta_ui.wall_toggled.connect(func(_open: bool) -> void: _refresh_ui())
+	ghost = DaiDaiGhostReplay.new()
+	ghost.name = "Ghost"
+	snake.add_sibling(ghost)
+	ghost.setup(progress)
 	meta_ui.play_achievements_pressed.connect(show_play_achievements)
 	creatures.dragonfly_bonus.connect(
 		func(_cell: Vector2, _bonus: int) -> void:
@@ -2746,7 +2808,19 @@ func _update_daily_banner() -> void:
 
 
 func _finish_daily_run() -> void:
-	var result := daily.record_result(progress, score)
+	var ghost_score := ghost.final_score() if ghost.is_racing() else -1
+	# The score and its replay are saved together, so they can never disagree.
+	var result := daily.record_result(progress, score, false)
+	# A tie may stand in for today's best when no valid ghost was recorded
+	# (e.g. the best predates the ghost); an existing ghost is kept on ties.
+	var save_ghost := bool(result["is_new_best"]) or (
+		not ghost.has_ghost() and score == int(result["best"])
+	)
+	if wave_death_ms >= 0.0:
+		# The worm was gliding into its pending tick at its current speed.
+		ghost.begin_tick(player_one.speed_ms)
+	ghost.finish_run(score, save_ghost, wave_death_ms)
+	progress.save_section(DaiDaiDailyChallenge.SECTION)
 	achievements.record_daily_finished(int(result["streak"]))
 	_update_daily_banner()
 	meta_ui.set_share_text(
@@ -2759,10 +2833,52 @@ func _finish_daily_run() -> void:
 			},
 		).strip_edges(),
 	)
-	_show_message(
+	var message := (
 		_t("over.dailyNew", {"score": score})
 		if bool(result["is_new_best"])
 		else _t("over.daily", {"score": score, "best": int(result["best"])})
+	)
+	if ghost_score >= 0 and score > ghost_score:
+		achievements.record_event("ghost_beaten")
+		message += "\n" + _t("ghost.beaten", {"points": score - ghost_score})
+	_show_message(message)
+
+
+## Shows or hides today's daily-challenge ghost (it is recorded either way).
+func toggle_ghost() -> void:
+	if daily == null:
+		return
+	ghost.set_enabled(not ghost.enabled)
+	ghost.update_playback(_ghost_clock_ms(), ghost_fade_ms)
+	_refresh_ui()
+
+
+## The clock daily runs are recorded and replayed on: the sum of the worm's tick
+## intervals. It is game_clock_ms plus the movement time that clock leaves out
+## when a shed opens an upgrade pick partway through a frame.
+func _ghost_clock_ms() -> float:
+	return game_clock_ms + ghost_clock_lead_ms
+
+
+## Refreshes the ghost pace line against the ghost at the current ghost clock.
+## _process calls it after advancing the clock, since tick-time UI refreshes
+## run before the clock reaches the tick.
+func _update_ghost_pace() -> void:
+	if daily == null or not has_started or not ghost.is_racing():
+		meta_ui.set_ghost_pace("", 0)
+		return
+	var pace := ghost.pace_at(_ghost_clock_ms())
+	var lead := score - int(pace["score"])
+	meta_ui.set_ghost_pace(
+		_t(
+			"ghost.ended" if bool(pace["ended"]) else "ghost.pace",
+			{
+				"score": int(pace["score"]),
+				"length": int(pace["length"]),
+				"delta": "%+d" % lead,
+			},
+		),
+		lead,
 	)
 
 
@@ -2834,6 +2950,7 @@ func _on_mission_completed(index: int) -> void:
 	# The reward can reach the score goal between movement ticks; count it now
 	# so a fatal next tick cannot lose it.
 	missions.record_max("score", score)
+	ghost.record_score(score, maxf(_ghost_clock_ms(), frame_end_clock_ms))
 
 
 func _on_missions_swept() -> void:
@@ -2857,6 +2974,7 @@ func _on_missions_swept() -> void:
 		for i in range(DaiDaiRules.COLORS.size()):
 			_spawn_particles(snake.cells[0], DaiDaiRules.COLORS[i], 5)
 	meta_ui.show_toast(_t("mission.sweep", {"reward": reward_text}))
+	ghost.record_score(score, maxf(_ghost_clock_ms(), frame_end_clock_ms))
 	_refresh_ui()
 
 

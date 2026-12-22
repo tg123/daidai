@@ -90,6 +90,14 @@ func _run() -> void:
 		func() -> void: await _fresh_creature(game.creatures.spawn_turtle),
 	)
 	await _clear_creatures()
+	await _measure_pair(
+		"daily ghost",
+		func() -> bool:
+			game.ghost.enabled = true
+			return game.ghost.is_racing(),
+		_ghost_at_start_line,
+	)
+	game.set_daily_mode(false)
 
 	print("\nbaseline frame: %.1f ms" % baseline)
 	print("%-28s %10s %10s %10s %10s %8s" % ["event", "call ms", "frame ms", "2nd ms", "pipelines", "verdict"])
@@ -164,6 +172,20 @@ func _fresh_creature(spawn: Callable) -> void:
 	await _clear_creatures()
 	spawn.call()
 	await _settle(4)
+
+
+## Records a short daily run, then waits at the start line of its rerun with the
+## ghost hidden (without saving the toggle) so the timed action first draws it.
+func _ghost_at_start_line() -> void:
+	game.set_daily_mode(true, 20300301)
+	game.reset_game(true)
+	for _i in range(5):
+		game._game_update()
+	game.score = 10
+	game._finish_game()
+	game.reset_game(false)
+	game.ghost.enabled = false
+	await _settle(2)
 
 
 ## Jumps the creature of kind to the state that first shows a hidden part:
