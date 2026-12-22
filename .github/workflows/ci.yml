@@ -37,6 +37,12 @@ jobs:
           grep -Fxq 'Godot catfish boss test passed' <<< "$catfish_output"
           "$GODOT" --headless --path godot --script res://tests/regression_test.gd
           "$GODOT" --headless --path godot --script res://tests/progression_test.gd
+          if ! upgrades_output=$("$GODOT" --headless --path godot --script res://tests/upgrades_test.gd 2>&1); then
+            printf '%s\n' "$upgrades_output"
+            exit 1
+          fi
+          printf '%s\n' "$upgrades_output"
+          grep -Fxq 'Godot shed upgrades test passed' <<< "$upgrades_output"
           if ! timed_output=$("$GODOT" --headless --path godot --script res://tests/timed_test.gd 2>&1); then
             printf '%s\n' "$timed_output"
             exit 1
