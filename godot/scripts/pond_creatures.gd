@@ -699,7 +699,8 @@ func _frog_snatch(creature: Dictionary, bean: Dictionary) -> void:
 	held.visible = true
 	creature["held"] = true
 	spawner.remove_at(index)
-	spawner.spawn_bean()
+	if not bean.has("catfish_row"):
+		spawner.spawn_bean()
 	if effects != null:
 		effects.spawn_ripple(Vector3(cell.x, 0.0, cell.y), 1.6, 0.6, 0.8)
 	if audio != null:

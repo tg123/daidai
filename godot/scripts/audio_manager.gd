@@ -186,6 +186,26 @@ func play(type: String) -> void:
 			_play_oneshot("freeze", 0.9)
 		"plop":
 			_play_oneshot("drop", 0.35)
+		"clock":
+			_play_oneshot("select", 0.8)
+			get_tree().create_timer(0.1).timeout.connect(
+				func() -> void: _play_oneshot("popo", 0.6)
+			)
+		"time_tick":
+			_play_oneshot("beat", 0.55)
+		"time_up":
+			_play_oneshot("freeze", 0.9)
+		"catfish_warn":
+			_play_oneshot("thunder2", 0.55)
+		"catfish_wave":
+			_play_oneshot("warp", 0.6)
+		"catfish_hit":
+			_play_oneshot("popo", 0.9)
+		"catfish_defeat":
+			_play_oneshot("thunder1", 0.6)
+			get_tree().create_timer(0.3).timeout.connect(
+				func() -> void: _play_oneshot("select", 0.9)
+			)
 		"heartbeat_start":
 			_start_loop("beat", 0.25)
 		"heartbeat_stop":

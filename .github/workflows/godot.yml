@@ -83,6 +83,24 @@ jobs:
             throw "Godot pond creature tests failed with exit code $($process.ExitCode)."
           }
 
+      - name: Run catfish boss tests
+        shell: pwsh
+        run: |
+          $stdout = Join-Path $env:RUNNER_TEMP "catfish_test.stdout.log"
+          $stderr = Join-Path $env:RUNNER_TEMP "catfish_test.stderr.log"
+          $process = Start-Process -FilePath $env:GODOT `
+            -ArgumentList @("--headless", "--path", "godot", "--script", "res://tests/catfish_test.gd") `
+            -NoNewWindow -Wait -PassThru `
+            -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          $output = @(Get-Content $stdout) + @(Get-Content $stderr)
+          $output | Write-Host
+          if ($process.ExitCode -ne 0) {
+            throw "Godot catfish boss tests failed with exit code $($process.ExitCode)."
+          }
+          if ($output -cnotcontains "Godot catfish boss test passed") {
+            throw "Godot catfish boss tests did not report success."
+          }
+
       - name: Run migrated E2E regressions
         shell: pwsh
         run: |
@@ -106,11 +124,37 @@ jobs:
       - name: Run shed upgrade tests
         shell: pwsh
         run: |
+          $stdoutPath = Join-Path $env:RUNNER_TEMP "upgrades_test_stdout.txt"
+          $stderrPath = Join-Path $env:RUNNER_TEMP "upgrades_test_stderr.txt"
           $process = Start-Process -FilePath $env:GODOT `
             -ArgumentList @("--headless", "--path", "godot", "--script", "res://tests/upgrades_test.gd") `
-            -NoNewWindow -Wait -PassThru
+            -NoNewWindow -Wait -PassThru `
+            -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
+          $output = @(Get-Content -LiteralPath $stdoutPath) + @(Get-Content -LiteralPath $stderrPath)
+          $output | Write-Host
           if ($process.ExitCode -ne 0) {
             throw "Godot shed upgrade tests failed with exit code $($process.ExitCode)."
+          }
+          if ($output -cnotcontains "Godot shed upgrades test passed") {
+            throw "Godot shed upgrade tests did not report success."
+          }
+
+      - name: Run Time Attack tests
+        shell: pwsh
+        run: |
+          $stdoutPath = Join-Path $env:RUNNER_TEMP "timed_test_stdout.txt"
+          $stderrPath = Join-Path $env:RUNNER_TEMP "timed_test_stderr.txt"
+          $process = Start-Process -FilePath $env:GODOT `
+            -ArgumentList @("--headless", "--path", "godot", "--script", "res://tests/timed_test.gd") `
+            -NoNewWindow -Wait -PassThru `
+            -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
+          $output = @(Get-Content -LiteralPath $stdoutPath) + @(Get-Content -LiteralPath $stderrPath)
+          $output | Write-Host
+          if ($process.ExitCode -ne 0) {
+            throw "Godot Time Attack tests failed with exit code $($process.ExitCode)."
+          }
+          if ($output -cnotcontains "Godot timed mode test passed") {
+            throw "Godot Time Attack tests did not report success."
           }
 
       - name: Run performance tests

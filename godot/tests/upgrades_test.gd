@@ -575,6 +575,15 @@ func _test_shell(game: DaiDaiGame) -> void:
 	_check(game.upgrades.shell_ready, "shedding regrows the shell")
 	game.upgrades.offer.clear()
 
+	_fresh(game)
+	_grant(game, "shell")
+	lives = game.lives
+	game._on_catfish_wave_crashed(game.snake.cells[0], 2.0)
+	_check(
+		game.lives == lives and not game.upgrades.shell_ready and game.is_invincible(),
+		"the shell absorbs a catfish wave",
+	)
+
 
 func _test_magnet(game: DaiDaiGame) -> void:
 	for magnet in [false, true]:
