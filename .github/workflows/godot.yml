@@ -175,6 +175,24 @@ jobs:
             throw "Godot Time Attack tests did not report success."
           }
 
+      - name: Run hazard bean tests
+        shell: pwsh
+        run: |
+          $stdoutPath = Join-Path $env:RUNNER_TEMP "hazards_test_stdout.txt"
+          $stderrPath = Join-Path $env:RUNNER_TEMP "hazards_test_stderr.txt"
+          $process = Start-Process -FilePath $env:GODOT `
+            -ArgumentList @("--headless", "--path", "godot", "--script", "res://tests/hazards_test.gd") `
+            -NoNewWindow -Wait -PassThru `
+            -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
+          $output = @(Get-Content -LiteralPath $stdoutPath) + @(Get-Content -LiteralPath $stderrPath)
+          $output | Write-Host
+          if ($process.ExitCode -ne 0) {
+            throw "Godot hazard bean tests failed with exit code $($process.ExitCode)."
+          }
+          if ($output -cnotcontains "Godot hazard beans test passed") {
+            throw "Godot hazard bean tests did not report success."
+          }
+
       - name: Run performance tests
         shell: pwsh
         run: |

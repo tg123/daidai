@@ -55,6 +55,12 @@ jobs:
           fi
           printf '%s\n' "$timed_output"
           grep -Fxq 'Godot timed mode test passed' <<< "$timed_output"
+          if ! hazards_output=$("$GODOT" --headless --path godot --script res://tests/hazards_test.gd 2>&1); then
+            printf '%s\n' "$hazards_output"
+            exit 1
+          fi
+          printf '%s\n' "$hazards_output"
+          grep -Fxq 'Godot hazard beans test passed' <<< "$hazards_output"
           if ! performance_output=$("$GODOT" --headless --path godot --script res://tests/performance_test.gd 2>&1); then
             printf '%s\n' "$performance_output"
             exit 1

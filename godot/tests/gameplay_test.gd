@@ -1656,6 +1656,14 @@ func _test_versus_timing(game: DaiDaiGame) -> void:
 
 	game.reset_game(true)
 	_clear_beans(game)
+	_place_worm(p1.snake, [Vector2(5, 7), Vector2(5, 6), Vector2(5, 5)], Vector2.DOWN)
+	_place_worm(p2.snake, [Vector2(6, 5), Vector2(7, 5), Vector2(8, 5)], Vector2.LEFT)
+	game.hazards.spawn(DaiDaiHazards.Kind.POISON, Vector2(5, 8))
+	game._game_update()
+	_check(not p2.alive and p1.alive, "a tail held by poison eaten that instant stays solid")
+
+	game.reset_game(true)
+	_clear_beans(game)
 	_place_worm(p1.snake, [Vector2(5, 6), Vector2(5, 5), Vector2(5, 4)], Vector2.DOWN)
 	_place_worm(p2.snake, [Vector2(6, 5), Vector2(7, 5), Vector2(8, 5)], Vector2.LEFT)
 	game._game_update()

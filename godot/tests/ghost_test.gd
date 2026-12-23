@@ -47,6 +47,7 @@ func _run() -> void:
 	var game := main as DaiDaiGame
 	game.set_process(false)
 	(game.audio as DaiDaiAudio).set_muted(true)
+	_test_playback_matches_iced_worm(game)
 	_test_playback_matches_live_worm(game)
 	_test_fade_finishes_after_game_over(game)
 	_test_pace_on_death_frame(game)
@@ -473,6 +474,44 @@ func _test_playback_matches_live_worm(game: DaiDaiGame) -> void:
 	game.god_mode = false
 	game.set_paused(true)
 	game.missions_enabled = missions_before
+	game.reset_game(false)
+
+
+## Ice slows the worm and runs out between ticks; the replay stays in step.
+func _test_playback_matches_iced_worm(game: DaiDaiGame) -> void:
+	game.set_daily_mode(true, 20300202)
+	game.reset_game(true)
+	game.god_mode = true
+	while not game.bean_spawner.beans.is_empty():
+		game.bean_spawner.remove_at(0)
+	game.hazards.spawn(
+		DaiDaiHazards.Kind.ICE,
+		DaiDaiRules.wrap_position(game.snake.cells[0] + Vector2.RIGHT * 2, game.cols, game.rows),
+	)
+	var samples: Array = []
+	var was_slowed := false
+	for _frame in range(420):
+		game._process(0.0173)
+		was_slowed = was_slowed or game.speed_ms > game.base_speed_ms
+		samples.append([game.game_clock_ms, _drawn_worm(game.snake)])
+	_check(was_slowed and game.speed_ms == game.base_speed_ms, "the live run hit ice and thawed")
+	game._finish_game()
+	game.reset_game(true)
+	var worst := 0.0
+	for sample in samples:
+		var drawn: Array[Vector2] = sample[1]
+		var at := game.ghost.cells_at(sample[0])
+		_check(at.size() == drawn.size(), "the iced ghost keeps the live worm's length")
+		for i in range(mini(at.size(), drawn.size())):
+			worst = maxf(
+				worst, DaiDaiRules.wrapped_delta(drawn[i], at[i], game.cols, game.rows).length(),
+			)
+	_check(
+		worst <= DaiDaiGhostReplay.SYNC_TOLERANCE + 0.0001,
+		"the ghost follows a worm that was iced and thawed (off by %s)" % worst,
+	)
+	game.god_mode = false
+	game.set_paused(true)
 	game.reset_game(false)
 
 

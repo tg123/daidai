@@ -121,7 +121,7 @@ var ghost: DaiDaiGhostReplay
 ## Real time the game-over screen has shown a dead ghost, so its fade finishes
 ## although game_clock_ms has stopped.
 var ghost_fade_ms := 0.0
-## Game-clock time a Catfish King wave ended this run, or -1 (a movement death).
+## Game-clock time a Catfish King wave or bomb ended this run, or -1 (a movement death).
 var wave_death_ms := -1.0
 var missions: DaiDaiMissions
 var mission_panel: DaiDaiMissionPanel
@@ -160,6 +160,10 @@ var upgrades_enabled := OS.get_environment("DAIDAI_TEST") != "1"
 var catfish: DaiDaiCatfishBoss
 ## The catfish boss pays out gold, so headless tests opt in explicitly.
 var catfish_enabled := OS.get_environment("DAIDAI_TEST") != "1"
+var hazards: DaiDaiHazards
+## Hazard beans spawn on their own schedule and change exact scores, so headless
+## suites leave them off; hazards_test.gd switches them on.
+var hazards_enabled := OS.get_environment("DAIDAI_TEST") != "1"
 
 # Player-one aliases keep the single-player API (and its tests) unchanged.
 var score: int:
@@ -306,6 +310,10 @@ func _ready() -> void:
 	catfish.is_blocked_ignoring_beans = _is_occupied_except_beans
 	catfish.defeated.connect(_on_catfish_defeated)
 	catfish.wave_crashed.connect(_on_catfish_wave_crashed)
+	hazards = DaiDaiHazards.new()
+	hazards.name = "Hazards"
+	add_child(hazards)
+	hazards.setup(self)
 	reset_game(false)
 	next_sky_drop_ms = Time.get_ticks_msec() + rng.randf_range(60000.0, 120000.0)
 	_prewarm_visuals()
@@ -351,6 +359,7 @@ func _prewarm_visuals() -> void:
 	gold.mesh = effects.gold_effect_mesh
 	gold.material_override = effects.gold_effect_material
 	parts.append(gold)
+	parts.append_array(hazards.warmup_nodes())
 	for part in parts:
 		warmup_root.add_child(part)
 	# The projectile brings its gold light (native) and additive 2D glow overlays.
@@ -477,6 +486,8 @@ func reset_game(run_immediately: bool = false) -> void:
 	_play_audio("heartbeat_stop")
 	_apply_run_rules()
 	_roll_missions(keep_missions)
+	# Before the beans respawn, so the last run's hazards never block their cells.
+	hazards.reset()
 	if versus:
 		# Achievements are single-player progression; versus runs never feed them.
 		achievements.suspended = true
@@ -522,17 +533,30 @@ func _process(delta: float) -> void:
 			_run_versus_timeline(delta)
 		else:
 			var frame_end := game_clock_ms + delta_ms
-			while player_one.accumulator_ms >= player_one.speed_ms:
-				player_one.accumulator_ms -= player_one.speed_ms
-				if is_timed():
-					# Time Attack ticks on their own timestamps so nothing scores after time-up.
-					game_clock_ms = maxf(game_clock_ms, frame_end - player_one.accumulator_ms)
-					if timed_mode.is_over(game_clock_ms):
-						_finish_game()
+			# Where the clock stays if an upgrade offer freezes this frame.
+			var resume_ms := game_clock_ms
+			# Hazard deadlines and ticks run in time order, each at its own timestamp.
+			while true:
+				var overshoot := player_one.accumulator_ms - player_one.speed_ms
+				if hazards.resolve_due(frame_end, overshoot):
+					if game_over:
 						break
+					# Never rewind past a deadline that already took effect.
+					resume_ms = game_clock_ms
+					continue
+				if overshoot < 0.0:
+					break
+				player_one.accumulator_ms = overshoot
+				game_clock_ms = maxf(game_clock_ms, frame_end - overshoot)
+				if is_timed() and timed_mode.is_over(game_clock_ms):
+					# Nothing scores after time-up.
+					_finish_game()
+					break
 				_step_player(player_one)
 				if game_over or upgrades.is_choosing():
 					break
+			if not is_timed():
+				game_clock_ms = resume_ms
 			# An offer opened by this frame's shed freezes the rest of the frame too,
 			# so the clock stays at the shedding tick (Time Attack included).
 			running = not upgrades.is_choosing()
@@ -562,6 +586,7 @@ func _process(delta: float) -> void:
 			_refresh_ui()
 		_update_sky_drop()
 		_run_due_gameplay_calls()
+		hazards.advance()
 		if is_timed() and not game_over:
 			_update_timed()
 	# A tick that ended the run this frame stops worm motion and lasers too.
@@ -634,6 +659,9 @@ func _run_versus_timeline(delta: float) -> void:
 				tick_overshoot = maxf(tick_overshoot, player.accumulator_ms - player.speed_ms)
 		var projectile_overshoot := (projectile_accumulator - PROJECTILE_STEP_SECONDS) * 1000.0
 		var earliest := maxf(tick_overshoot, projectile_overshoot)
+		# Hazard deadlines and events run in time order.
+		if hazards.resolve_due(frame_end, earliest):
+			continue
 		if earliest <= -VERSUS_TICK_EPSILON_MS:
 			break
 		game_clock_ms = maxf(game_clock_ms, frame_end - maxf(earliest, 0.0))
@@ -668,6 +696,7 @@ func _step_players(movers: Array[DaiDaiPlayer]) -> void:
 	for player in movers:
 		if player.boost_active and game_clock_ms + expiry_slack >= player.boost_deadline_ms:
 			_end_boost(player)
+		hazards.melt_ice(player, game_clock_ms + expiry_slack)
 		var worm := player.snake
 		worm.begin_step()
 		worm.direction = worm.next_direction.normalized()
@@ -757,9 +786,16 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 	worm.cells.push_front(head)
 	effects.spawn_ripple(worm.cell_to_world(head))
 
+	var hazard_hits := hazards.take_along(previous_head, head)
 	sweep_pending = bean_spawner.consume_along(previous_head, head, upgrades.pickup_radius())
 	while not sweep_pending.is_empty():
 		var bean: Dictionary = sweep_pending.pop_front()
+		# Hazards the head reaches before this bean are eaten first.
+		if not hazard_hits.is_empty():
+			hazards.eat_reached(hazard_hits, player, DaiDaiRules.contact_distance(
+				previous_head, head, Vector2(bean["x"], bean["y"]),
+				upgrades.pickup_radius(), cols, rows,
+			))
 		worm.eaten_colors.push_front(int(bean["color"]))
 		_eat_bean(bean, creatures.claim_bean_bonus(bean), player)
 		# Catfish row beans are extras, so eating them adds no permanent bean.
@@ -797,6 +833,7 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 	if is_timed():
 		for clock in timed_mode.take_clocks_along(previous_head, head, cols, rows, game_clock_ms):
 			_collect_clock(Vector2(clock["x"], clock["y"]))
+	hazards.eat_reached(hazard_hits, player)
 
 	if player.growth_pending > 0:
 		player.growth_pending -= 1
@@ -874,7 +911,9 @@ func _tail_vacates(player: DaiDaiPlayer) -> bool:
 		return false
 	var worm := player.snake
 	var head := DaiDaiRules.wrap_position(worm.cells[0] + worm.direction, cols, rows)
-	return not bean_spawner.has_bean_along(worm.cells[0], head)
+	return not (
+		bean_spawner.has_bean_along(worm.cells[0], head) or hazards.grows_along(worm.cells[0], head)
+	)
 
 
 func _opponent(player: DaiDaiPlayer) -> DaiDaiPlayer:
@@ -945,6 +984,13 @@ func _eat_bean(bean: Dictionary, bonus: int = 0, player: DaiDaiPlayer = null) ->
 			_clear_combo_progress(player)
 			trigger_sequence_combo(sequence, sequence_points, true, player)
 
+	_check_shed(player)
+
+
+## Races the heartbeat as the worm nears `shed_length` and sheds its tail once
+## its projected length (cells plus pending growth) reaches it.
+func _check_shed(player: DaiDaiPlayer) -> void:
+	var worm := player.snake
 	var projected_length := worm.cells.size() + player.growth_pending
 	var heartbeat_length := shed_length - 5
 	if projected_length >= heartbeat_length and projected_length < shed_length:
@@ -1674,6 +1720,7 @@ func _steer(next: Vector2, player: DaiDaiPlayer = null) -> void:
 	if paused and not game_over and not has_started:
 		set_paused(false)
 		_play_audio("start")
+	next = hazards.steer(player, next)
 	if (
 		not paused
 		and not game_over
@@ -1730,6 +1777,14 @@ func _try_debug_cheat(keycode: Key, shift: bool = false) -> bool:
 				if versus:
 					return false
 				catfish.spawn()
+			KEY_6:
+				hazards.spawn_anywhere(DaiDaiHazards.Kind.POISON)
+			KEY_7:
+				hazards.spawn_anywhere(DaiDaiHazards.Kind.ICE)
+			KEY_8:
+				hazards.spawn_anywhere(DaiDaiHazards.Kind.BOMB)
+			KEY_9:
+				hazards.spawn_anywhere(DaiDaiHazards.Kind.REVERSE)
 			_:
 				return false
 		return true
@@ -1989,6 +2044,32 @@ func _lose_life(at: Vector2) -> void:
 		_show_effect(_t("fx.daidaiHit"))
 	else:
 		_show_effect(_t("fx.hit", {"lives": lives}))
+
+
+## A bomb blast hits worm heads like a crash: one life in single-player (none in
+## Daidai mode, time in Time Attack), the round in versus. God mode, hit
+## invincibility and the hard shell shrug it off.
+func hit_by_hazard(victims: Array[DaiDaiPlayer], at: Vector2) -> void:
+	if victims.is_empty() or game_over or god_mode or is_invincible():
+		return
+	if _shell_blocks_hit(at):
+		return
+	if is_timed():
+		timed_mode.apply_hit_penalty(game_clock_ms)
+	elif not versus and not has_unlimited_lives():
+		lives -= 1
+	if versus or lives <= 0 or timed_mode.is_over(game_clock_ms):
+		if daily != null:
+			# Blasts strike between movement ticks; the ghost dies at this moment, in this pose.
+			wave_death_ms = _ghost_clock_ms()
+			var frame_left_ms := maxf(0.0, frame_end_clock_ms - wave_death_ms)
+			snake.interpolate_visuals(
+				(player_one.accumulator_ms - frame_left_ms) / player_one.speed_ms,
+			)
+		_kill_players(victims)
+		return
+	_lose_life(at)
+	_refresh_ui()
 
 
 ## Daily challenges always use DAILY_LIVES so scores stay comparable across modes;
@@ -2297,6 +2378,7 @@ func _is_occupied_except_beans(cell: Vector2) -> bool:
 		or timed_mode.has_cell(cell)
 		or creatures.reserves_cell(cell)
 		or (catfish != null and catfish.reserves_cell(cell))
+		or hazards.has_cell(cell)
 	)
 
 

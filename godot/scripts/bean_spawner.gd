@@ -117,19 +117,13 @@ func consume_at(cell: Vector2) -> Dictionary:
 func consume_along(
 	from: Vector2, to: Vector2, radius: float = DaiDaiRules.PICKUP_RADIUS,
 ) -> Array[Dictionary]:
-	var movement := DaiDaiRules.wrapped_delta(from, to, cols, rows)
-	var direction := movement.normalized()
 	var hits: Array[Dictionary] = []
 	for i in range(beans.size() - 1, -1, -1):
 		var bean := beans[i]
 		var target := Vector2(bean["x"], bean["y"])
 		if DaiDaiRules.movement_hits(from, to, target, radius, cols, rows):
-			var offset := DaiDaiRules.wrapped_delta(from, target, cols, rows)
-			var along := offset.dot(direction)
-			var side_squared := offset.length_squared() - along * along
-			var radius_squared := radius * radius
-			var reach := sqrt(maxf(0.0, radius_squared - side_squared))
-			hits.append({"hit": along - reach, "order": i, "bean": remove_at(i)})
+			var hit := DaiDaiRules.contact_distance(from, to, target, radius, cols, rows)
+			hits.append({"hit": hit, "order": i, "bean": remove_at(i)})
 	# Eat in the order the head reaches each bean, not the order they spawned in.
 	hits.sort_custom(
 		func(a: Dictionary, b: Dictionary) -> bool:

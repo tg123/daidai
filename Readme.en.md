@@ -98,7 +98,7 @@ Every time you shed, the game stops and deals 3 random upgrade cards. Pick one a
 | Card | Effect | Max level |
 | ---- | ------ | --------- |
 | 🧲 Magnet | Pulls in beans beside your path; reaches further each level | 2 |
-| 🛡️ Hard shell (rare) | Shrugs off one crash (shed skin, your own body, a turtle, or the Catfish King and its waves); regrows after every shed | 1 |
+| 🛡️ Hard shell (rare) | Shrugs off one crash (shed skin, your own body, a turtle, the Catfish King and its waves, or a bomb blast); regrows after every shed | 1 |
 | 🔥 Afterburner | 🔴 Boost lasts 5s longer | 3 |
 | 🌧️ Monsoon | 🔵 Rain drops 2 more waves of beans | 2 |
 | 💫 Long laser | 🟠 The holy laser flies 50% farther | 2 |
@@ -114,6 +114,27 @@ Picking a card again levels it up (★ shows the level) until it is maxed and le
 - Daidai Mode has unlimited lives, so it never offers the shell; Normal and Hard share the same pool (in Hard the shell is your only second chance).
 - In the daily challenge the cards come from the date seed: the same picks always see the same cards, so scores stay comparable.
 - Two-player versus has no shed upgrades.
+
+### ⚠️ Hazard Beans
+
+Once your score climbs, a few hazard beans start popping up. They are not colors: they never count as eaten beans and never feed same-color combos or mixed-color recipes. Each lasts only a few seconds and blinks faster and faster before it vanishes; a dark disc underneath sets them apart from normal beans.
+
+| Hazard        | Effect                                                                                                                                                         |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ⚫ Poison     | Instantly grow 3 segments and lose all same-color and color-sequence progress                                                                                  |
+| 🧊 Ice        | Slowed for 5s (an ice ring circles your head); an active red boost and its multiplier are frozen off. Red magic or molting thaws the ice early             |
+| 🔄 Reverse    | Controls flip for 3s — keys, stick, swipe and mouse alike (the mouse pushes the worm away from the cursor). Holding your current direction never U-turns you into yourself; a pink ring spins above your head |
+| 💣 Bomb       | Its red blast radius is drawn on the ground from the moment it appears; it explodes after 6s (counting down for the last 3). The blast clears all shed skin inside the ring, and a worm head inside counts as a crash (one life; 10 seconds in Time Attack; the hard shell absorbs it). Eat it first to defuse it for +10 |
+
+They come more often as your score rises:
+
+| Mode   | First hazards at | Gap between hazards (shrinks with score) | Max at once |
+| ------ | ---------------- | ---------------------------------------- | ----------- |
+| Daidai | 150 pts          | 28s → 16s                                | 1           |
+| Normal | 100 pts          | 22s → 10s                                | 2           |
+| Hard   | 50 pts           | 16s → 7s                                 | 3           |
+
+Poison and ice beans come first, bombs join 60 points later and reverse beans 250 points later (late game). Hazards never appear right next to the worm's head (bombs keep an even wider berth), and pond creatures leave them alone: frogs don't snatch them, fish don't bump them or push beans onto them. Time Attack always uses Normal pacing. The daily challenge draws its hazards from the day's own seeded stream on play time (Normal pacing), so the day's hazard rolls are the same for everyone; like normal beans, a hazard skips cells that are already taken, so exactly where they land still depends on your route.
 
 ### 📅 Daily Challenge
 
@@ -154,7 +175,7 @@ Press **⏱️ Time Attack** (keyboard T / gamepad LT; on Android builds with th
 
 - The countdown (⏳) sits in the top bar and stops while paused or when the window loses focus; in the last 10 seconds it turns red and pulses with a tick every second.
 - ⏰ **Clock beans** appear about 8 seconds in and then every 12–18 seconds (at most one at a time; each lasts 10 seconds and blinks for its last 3). Eating one adds +5 seconds but scores nothing and does not grow the worm, so you decide whether the detour is worth it.
-- Time Attack has no lives: whatever difficulty is selected, crashing into your body, shed skin, a turtle or the Catfish King (or getting caught in its wave) never ends the run, it costs 10 seconds instead (followed by the usual 2 seconds of invincibility); a crash with less than 10 seconds left ends it. There are no 1UP mushrooms or per-run missions, and the difficulty picker is hidden.
+- Time Attack has no lives: whatever difficulty is selected, crashing into your body, shed skin, a turtle or the Catfish King (or getting caught in its wave or a bomb blast) never ends the run, it costs 10 seconds instead (followed by the usual 2 seconds of invincibility); a crash with less than 10 seconds left ends it. There are no 1UP mushrooms or per-run missions, and the difficulty picker is hidden.
 - When time runs out your score earns a rank: **S** ≥ 2000, **A** ≥ 1200, **B** ≥ 600, otherwise **C** (a simple greedy nearest-bean bot mostly lands in A; S takes deliberate chains, rainbow gold and clock beans).
 - Time Attack keeps its own high score (`hi_score_timed`) apart from classic and the difficulty modes, and the game-over screen offers a copyable result such as `DaiDai Worm ⏱️ Time Attack: 1350 pts · Rank A`.
 - Time Attack is single-player only and excludes the daily challenge and versus (picking one leaves the other). Press **🐛 Classic** to return to the normal game.
@@ -174,6 +195,7 @@ Desktop and console (keyboard, gamepad or mouse) support same-screen two-player 
 - Shed skin still stays in the pond as a wall (your own skin kills you too), so you can use it to trap your opponent; each player's skin has its own color.
 - Scores add up over the whole match and never touch the single-player high score. The top bar shows both players' scores, lengths, same-color combo progress, color sequences, and the round score.
 - Mixed-color chains track each player's own eaten colors, and the magic they fire targets the opponent too; a rainbow turns every bean gold for whoever eats them first.
+- Hazard beans still appear (Normal pacing, driven by the higher of the two scores): effects hit only the worm that eats them, a bomb that catches a worm's head loses that worm the round, and bombs can blast open your opponent's shed-skin walls.
 
 In versus, magic targets your opponent:
 
@@ -201,6 +223,7 @@ The remake keeps the core 1999 gameplay intact, with some extensions and modern 
 - **🎴 Shed upgrades** — New: every molt offers a pick of 3 upgrade cards, so each run builds a different combination.
 - **🐸 Pond creatures** — New fish, dragonflies, frogs, and turtles visit at random intervals of play time (they freeze while paused). Fish move beans, frogs steal them, and dragonfly beans pay a bonus; only turtles are lethal, and their entry is always telegraphed.
 - **👑 Catfish King boss** — A new boss visits about every 3 minutes: its waves swallow beans and spit out a row of beans; the rows cycle orange, blue and red for three attacks (laser with belly crits, stunning lightning, boosted ram), and 5 damage drives it off for a pile of gold beans.
+- **⚠️ Hazard beans** — New poison, ice, bomb, and reverse beans appear more often as your score rises and last only a few seconds; bombs are dangerous but also clear shed skin, and their blast radius is drawn on the ground from the start.
 - **🎵 Audio / music** — Fully rebuilt with Godot's audio system and played through the Web Audio API in browsers.
 - **🎮 Multi-input** — Keyboard / mouse / touch swipe / Xbox & PlayStation gamepads all supported, with automatic detection and matching on-screen prompts.
 

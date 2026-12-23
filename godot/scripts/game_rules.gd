@@ -95,6 +95,23 @@ static func movement_hits(
 	return closest.distance_squared_to(relative_target) <= radius * radius
 
 
+## How far along the move from `from` to `to` the head first comes within
+## `radius` of `target` (negative when it already touches at the start).
+static func contact_distance(
+	from: Vector2,
+	to: Vector2,
+	target: Vector2,
+	radius: float,
+	cols: int,
+	rows: int,
+) -> float:
+	var direction := wrapped_delta(from, to, cols, rows).normalized()
+	var offset := wrapped_delta(from, target, cols, rows)
+	var along := offset.dot(direction)
+	var side_squared := offset.length_squared() - along * along
+	return along - sqrt(maxf(0.0, radius * radius - side_squared))
+
+
 ## extra_points is added to the bean's base value before multipliers (sweet tooth).
 static func eat_score(
 	is_raining: bool, boost_multiplier: int, god_mode: bool, extra_points: int = 0,
