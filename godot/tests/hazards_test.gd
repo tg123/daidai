@@ -49,10 +49,12 @@ func _run() -> void:
 	_test_shell_blocks_blast(game)
 	_test_time_attack_blast(game)
 	_test_daily_blast_ends_ghost(game)
+	_test_offer_keeps_resolved_deadlines(game)
 	_test_pickup_order(game)
 	_test_bomb_ring_mirrors(game)
 	_test_expiry(game)
 	_test_daily_streams(game)
+	_test_daily_spawns_ignore_frame_rate(game)
 	_test_versus_bomb(game)
 
 	main.free()
@@ -247,9 +249,10 @@ func _test_ice(game: DaiDaiGame) -> void:
 	_advance(game, DaiDaiHazards.ICE_MS - 100.0)
 	_check(hazards.is_slowed(game.player_one), "the slow-down lasts five seconds")
 	_advance(game, 200.0)
+	game._game_update()
 	_check(
 		not hazards.is_slowed(game.player_one) and game.speed_ms == game.base_speed_ms,
-		"speed returns to normal when the ice melts",
+		"speed returns to normal on the first move after the ice melts",
 	)
 
 	hazards.spawn(DaiDaiHazards.Kind.ICE, game.snake.cells[0] + Vector2.RIGHT)
@@ -403,7 +406,7 @@ func _test_immunity_expiry_frame_split(game: DaiDaiGame) -> void:
 		)
 
 
-## Ice that melts mid-frame speeds up the ticks after it in that same frame.
+## Ice that runs out mid-glide lets that move finish, then speeds up the next.
 func _test_ice_thaw_frame_split(game: DaiDaiGame) -> void:
 	for frames in [[250.0], [100.0, 150.0]]:
 		var hazards := _fresh(game)
@@ -414,9 +417,10 @@ func _test_ice_thaw_frame_split(game: DaiDaiGame) -> void:
 		for frame_ms in frames:
 			game._process(frame_ms / 1000.0)
 		_check(
-			game.snake.cells[0].is_equal_approx(HEAD + Vector2(2, 0))
-			and is_equal_approx(game.game_accumulator_ms, 50.0),
-			"a thaw mid-frame moves the worm twice with frames %s" % [frames],
+			game.snake.cells[0].is_equal_approx(HEAD + Vector2.RIGHT)
+			and is_equal_approx(game.game_accumulator_ms, 110.0)
+			and game.speed_ms == game.base_speed_ms,
+			"a thaw mid-glide takes effect on the next move with frames %s" % [frames],
 		)
 
 
@@ -471,6 +475,28 @@ func _test_daily_blast_ends_ghost(game: DaiDaiGame) -> void:
 		"a daily blast ends the ghost's replay at the moment of the blast",
 	)
 	game.set_daily_mode(false)
+
+
+## A shed's upgrade offer freezes the frame, but not behind a hazard deadline
+## that already took effect in it.
+func _test_offer_keeps_resolved_deadlines(game: DaiDaiGame) -> void:
+	game.upgrades_enabled = true
+	var hazards := _fresh(game)
+	game.game_clock_ms = 4900.0
+	hazards.reverse_until[0] = 5000.0
+	hazards.spawn(DaiDaiHazards.Kind.POISON, HEAD + Vector2.RIGHT)
+	game.growth_pending = game.shed_length - 5 - DaiDaiHazards.POISON_GROWTH
+	game.speed_ms = 200.0
+	# The shedding tick falls due at 5050ms.
+	game.game_accumulator_ms = 50.0
+	game._process(0.2)
+	_check(game.upgrades.is_choosing(), "poison sheds and opens an upgrade offer")
+	_check(
+		hazards.reverse_until[0] == 0.0 and is_equal_approx(game.game_clock_ms, 5000.0),
+		"the frozen clock stays at the resolved deadline: %s" % game.game_clock_ms,
+	)
+	game.upgrades_enabled = false
+	game.reset_game(false)
 
 
 ## Beans and hazards are eaten in the order the head reaches them.
@@ -580,6 +606,32 @@ func _test_daily_streams(game: DaiDaiGame) -> void:
 	game.set_daily_mode(false)
 
 
+## The day's spawns land at the same times and places at any frame rate.
+func _test_daily_spawns_ignore_frame_rate(game: DaiDaiGame) -> void:
+	game.set_daily_mode(true, DAY)
+	var runs: Array = []
+	for frame_ms in [16.0, 50.0, 125.0]:
+		var hazards := _fresh(game)
+		game.god_mode = true
+		var spawns: Array[String] = []
+		var last_born := -1.0
+		while game.game_clock_ms < 150000.0:
+			game._process(frame_ms / 1000.0)
+			for hazard in hazards.hazards:
+				if float(hazard["born_ms"]) > last_born:
+					last_born = float(hazard["born_ms"])
+					spawns.append("%d@%d,%d@%.1f" % [
+						int(hazard["kind"]), int(hazard["x"]), int(hazard["y"]), last_born,
+					])
+		runs.append(spawns)
+	_check(runs[0].size() >= 4, "the daily run meets hazards (%d)" % runs[0].size())
+	_check(
+		runs[0] == runs[1] and runs[0] == runs[2],
+		"daily spawns do not depend on the frame rate: %s" % [runs],
+	)
+	game.set_daily_mode(false)
+
+
 func _test_versus_bomb(game: DaiDaiGame) -> void:
 	game.set_versus(true)
 	_check(game.versus, "versus is available for the hazard test")
@@ -605,8 +657,10 @@ func _test_versus_bomb(game: DaiDaiGame) -> void:
 		for frame_ms in frames:
 			game._process(frame_ms / 1000.0)
 		_check(
-			worm.snake.cells[0].is_equal_approx(start + worm.snake.direction * 2.0),
-			"a versus thaw mid-frame moves the worm twice with frames %s" % [frames],
+			worm.snake.cells[0].is_equal_approx(start + worm.snake.direction)
+			and is_equal_approx(worm.accumulator_ms, 110.0)
+			and worm.speed_ms == worm.base_speed_ms,
+			"a versus thaw mid-glide takes effect on the next move with frames %s" % [frames],
 		)
 
 	game.reset_game(true)

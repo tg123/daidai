@@ -87,6 +87,12 @@ func reset() -> void:
 			(node as Node3D).visible = false
 	if game != null and game.daily != null:
 		rng.seed = game.daily.seed_for("hazards")
+		# Daily pace follows play time, so the first spawn is known up front.
+		var tune := tuning()
+		var start := float(tune["start"])
+		next_spawn_ms = _first_spawn_ms(
+			start / DAILY_PROGRESS_PER_SECOND * 1000.0, spawn_interval_ms(tune, start),
+		)
 	else:
 		rng.randomize()
 
@@ -100,9 +106,9 @@ func tuning() -> Dictionary:
 	return TUNING.get(game.mode, TUNING[DaiDaiGame.MODE_NORMAL])
 
 
-func progress() -> float:
+func progress(now: float) -> float:
 	if game.daily != null:
-		return game.game_clock_ms / 1000.0 * DAILY_PROGRESS_PER_SECOND
+		return now / 1000.0 * DAILY_PROGRESS_PER_SECOND
 	var best := 0
 	for player in game.players:
 		best = maxi(best, player.score)
@@ -138,10 +144,13 @@ func advance() -> void:
 	_update_hazards(now)
 	if game.game_over or not game.hazards_enabled:
 		return
-	_update_schedule(now)
+	if next_spawn_ms < 0.0:
+		_update_schedule(now)
+	elif now >= next_spawn_ms:
+		_update_schedule(next_spawn_ms)
 
 
-## Resolves the earliest fuse, expiry or timer that runs out before the next
+## Resolves the earliest spawn, fuse, expiry or timer that runs out before the next
 ## event, with the game clock at that deadline, and returns whether there was
 ## one. The next event fell due `overshoot_ms` before `frame_end_ms`; when it is
 ## still ahead (negative), deadlines up to the end of the frame are due. A
@@ -158,28 +167,35 @@ func resolve_due(frame_end_ms: float, overshoot_ms: float) -> bool:
 	for hazard in hazards:
 		due = minf(due, float(hazard["expires_ms"]))
 	for player in game.players:
-		for deadline in [slow_until[player.index], reverse_until[player.index]]:
-			if deadline > 0.0:
-				due = minf(due, deadline)
+		if reverse_until[player.index] > 0.0:
+			due = minf(due, reverse_until[player.index])
+	if game.hazards_enabled and next_spawn_ms >= 0.0:
+		due = minf(due, next_spawn_ms)
 	if due >= limit:
 		return false
 	game.game_clock_ms = maxf(game.game_clock_ms, due)
 	_update_player_effects(due)
 	_update_hazards(due)
+	if not game.game_over and game.hazards_enabled and next_spawn_ms >= 0.0 and due >= next_spawn_ms:
+		_update_schedule(due)
 	return true
 
 
+func _first_spawn_ms(start_ms: float, interval: float) -> float:
+	return start_ms + interval * rng.randf_range(0.3, 0.6)
+
+
+## Starts the schedule, or handles the spawn due at `now`. Timed from that due
+## moment rather than the frame that noticed it, so frame rates never shift it.
 func _update_schedule(now: float) -> void:
 	var tune := tuning()
-	var level := progress()
+	var level := progress(now)
 	var interval := spawn_interval_ms(tune, level)
 	if interval == INF:
 		next_spawn_ms = -1.0
 		return
 	if next_spawn_ms < 0.0:
-		next_spawn_ms = now + interval * rng.randf_range(0.3, 0.6)
-		return
-	if now < next_spawn_ms:
+		next_spawn_ms = _first_spawn_ms(now, interval)
 		return
 	if hazards.size() >= int(tune["max"]):
 		next_spawn_ms = now + RETRY_MS
@@ -414,15 +430,28 @@ func steer(player: DaiDaiPlayer, next: Vector2) -> Vector2:
 	return -next if is_reversed(player) else next
 
 
+func _is_iced(player: DaiDaiPlayer) -> bool:
+	return is_equal_approx(player.speed_ms, player.base_speed_ms * ICE_SLOWDOWN)
+
+
+## Ends an expired slow-down as `player` ticks. Like the red speed-up, ice only
+## changes the speed on a tick, so the glide under way (and its recording in the
+## daily ghost) keeps one speed throughout.
+func melt_ice(player: DaiDaiPlayer, now: float) -> void:
+	var index := player.index
+	if slow_until[index] <= 0.0 or now < slow_until[index]:
+		return
+	slow_until[index] = 0.0
+	if _is_iced(player):
+		player.speed_ms = player.base_speed_ms
+
+
 func _update_player_effects(now: float) -> void:
 	for player in game.players:
 		var index := player.index
 		# Anything else that resets the speed (a red speed-up, shedding) thaws the ice early.
-		var thawed := not is_equal_approx(player.speed_ms, player.base_speed_ms * ICE_SLOWDOWN)
-		if slow_until[index] > 0.0 and (now >= slow_until[index] or thawed):
+		if slow_until[index] > 0.0 and not _is_iced(player):
 			slow_until[index] = 0.0
-			if not thawed:
-				player.speed_ms = player.base_speed_ms
 		if reverse_until[index] > 0.0 and now >= reverse_until[index]:
 			reverse_until[index] = 0.0
 			game._show_player_effect(player, game._t("fx.reverseEnd"))

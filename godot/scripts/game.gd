@@ -533,14 +533,16 @@ func _process(delta: float) -> void:
 			_run_versus_timeline(delta)
 		else:
 			var frame_end := game_clock_ms + delta_ms
-			var frame_start := game_clock_ms
+			# Where the clock stays if an upgrade offer freezes this frame.
+			var resume_ms := game_clock_ms
 			# Hazard deadlines and ticks run in time order, each at its own timestamp.
-			# A deadline may change the speed, so the next tick is picked afresh after it.
 			while true:
 				var overshoot := player_one.accumulator_ms - player_one.speed_ms
 				if hazards.resolve_due(frame_end, overshoot):
 					if game_over:
 						break
+					# Never rewind past a deadline that already took effect.
+					resume_ms = game_clock_ms
 					continue
 				if overshoot < 0.0:
 					break
@@ -554,7 +556,7 @@ func _process(delta: float) -> void:
 				if game_over or upgrades.is_choosing():
 					break
 			if not is_timed():
-				game_clock_ms = frame_start
+				game_clock_ms = resume_ms
 			# An offer opened by this frame's shed freezes the rest of the frame too,
 			# so the clock stays at the shedding tick (Time Attack included).
 			running = not upgrades.is_choosing()
@@ -657,7 +659,7 @@ func _run_versus_timeline(delta: float) -> void:
 				tick_overshoot = maxf(tick_overshoot, player.accumulator_ms - player.speed_ms)
 		var projectile_overshoot := (projectile_accumulator - PROJECTILE_STEP_SECONDS) * 1000.0
 		var earliest := maxf(tick_overshoot, projectile_overshoot)
-		# Hazard deadlines first; melting ice changes a speed, so look again after each.
+		# Hazard deadlines and events run in time order.
 		if hazards.resolve_due(frame_end, earliest):
 			continue
 		if earliest <= -VERSUS_TICK_EPSILON_MS:
@@ -694,6 +696,7 @@ func _step_players(movers: Array[DaiDaiPlayer]) -> void:
 	for player in movers:
 		if player.boost_active and game_clock_ms + expiry_slack >= player.boost_deadline_ms:
 			_end_boost(player)
+		hazards.melt_ice(player, game_clock_ms + expiry_slack)
 		var worm := player.snake
 		worm.begin_step()
 		worm.direction = worm.next_direction.normalized()
