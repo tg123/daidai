@@ -23,6 +23,7 @@ var sweep_reward := ""
 var reduced_quality := false
 var _shown := false
 var _requested_shown := false
+var _min_top := 0.0
 var _signature := ""
 
 
@@ -63,7 +64,7 @@ func setup(owner_hud: DaiDaiHUD, missions: DaiDaiMissions) -> void:
 
 func _on_parent_resized() -> void:
 	if tracker != null:
-		refresh(_requested_shown, expanded, sweep_reward)
+		refresh(_requested_shown, expanded, sweep_reward, _min_top)
 
 
 ## The recipe book and language menu open over the same corner on narrow
@@ -79,15 +80,17 @@ func _menu_open() -> bool:
 
 
 ## shown hides the panel entirely; is_expanded switches to full descriptions.
-## reward is the localized sweep reward ("🍄 1UP" or "+150").
-func refresh(shown: bool, is_expanded: bool, reward: String) -> void:
+## reward is the localized sweep reward ("🍄 1UP" or "+150"); min_top pushes the
+## panel below another top-left line (the daily ghost pace) while it is shown.
+func refresh(shown: bool, is_expanded: bool, reward: String, min_top := 0.0) -> void:
 	_requested_shown = shown
+	_min_top = min_top
 	shown = shown and tracker.active and not tracker.missions.is_empty()
 	expanded = is_expanded
 	sweep_reward = reward
 	var mobile := _is_mobile()
-	var signature := "%s|%s|%s|%s|%s|%s|%s" % [
-		shown, expanded, reward, mobile, hud.i18n.get_locale(), _parent_size(),
+	var signature := "%s|%s|%s|%s|%s|%s|%s|%s" % [
+		shown, expanded, reward, mobile, hud.i18n.get_locale(), _parent_size(), min_top,
 		JSON.stringify(tracker.missions),
 	]
 	if signature == _signature:
@@ -153,7 +156,7 @@ func flash(index: int) -> void:
 func _layout() -> void:
 	size = Vector2.ZERO
 	reset_size()
-	position = Vector2(MARGIN, TOP_BAR_HEIGHT + MARGIN)
+	position = Vector2(MARGIN, maxf(TOP_BAR_HEIGHT + MARGIN, _min_top))
 
 
 func _expanded_width() -> float:

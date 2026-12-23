@@ -393,9 +393,40 @@ func _test_first_trigger_hitches(game: DaiDaiGame) -> void:
 			turtle["state"] == "crawl" and _drawn_in_view(turtle["node"] as Node3D),
 			"turtle body appears in view after its warning",
 		)
+	var catfish := game.catfish
+	var catfish_auto := catfish.auto_spawn
+	catfish.auto_spawn = false
+	await _measure_first_draw(
+		report, "catfish shadow", func() -> void: spawned["catfish"] = catfish.spawn(),
+	)
+	_check(bool(spawned["catfish"]), "catfish king spawns")
+	if catfish.is_active():
+		# Step through the surfacing so the body, wave ring and HP pips draw this frame.
+		var land_catfish := func() -> void:
+			catfish.advance(DaiDaiCatfishBoss.SHADOW_TIME + 0.05)
+			catfish.advance(DaiDaiCatfishBoss.SURFACE_TIME + 0.05)
+		await _measure_first_draw(report, "catfish landing", land_catfish)
+		_check(catfish.is_solid(), "catfish king lands clear of the worm")
+	catfish.reset(game.cols, game.rows)
+	catfish.auto_spawn = catfish_auto
 	await _measure_first_draw(
 		report, "achievement unlock", func() -> void: game.achievements.record_event("frog_scare"),
 	)
+	# Record a short daily run, then race its ghost from the start line.
+	game.set_daily_mode(true, 20300301)
+	game.reset_game(true)
+	for _i in range(5):
+		game._game_update()
+	game.score = 10
+	game._finish_game()
+	game.reset_game(false)
+	await _measure_first_draw(report, "daily ghost", game.ghost.update_playback.bind(0.0))
+	_check(
+		game.ghost.is_racing() and game.ghost.visible
+		and (game.ghost.get_node("GhostBody") as MultiMeshInstance3D).multimesh.visible_instance_count > 0,
+		"the daily ghost is drawn at the start line",
+	)
+	game.set_daily_mode(false)
 	print("Godot first-trigger frames (ms/pipelines): %s" % ", ".join(report))
 	creatures.auto_spawn = auto_spawn
 	game.god_mode = false

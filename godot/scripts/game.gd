@@ -61,6 +61,11 @@ var settings_path := DEFAULT_SETTINGS_PATH
 var lives := START_LIVES
 var invincible_until_ms := 0.0
 var game_clock_ms := 0.0
+## Where the ghost clock ends the frame being processed. Creatures act before the
+## clock advances, so a reward they pay first shows at this frame's end.
+var frame_end_clock_ms := 0.0
+## How far the ghost clock leads game_clock_ms (see _ghost_clock_ms).
+var ghost_clock_lead_ms := 0.0
 var elapsed_seconds := 0
 var players: Array[DaiDaiPlayer] = []
 var player_one: DaiDaiPlayer
@@ -112,6 +117,12 @@ var online_services: DaiDaiOnlineServices
 var progress: DaiDaiProgressStore
 var achievements: DaiDaiAchievements
 var meta_ui: DaiDaiMetaUI
+var ghost: DaiDaiGhostReplay
+## Real time the game-over screen has shown a dead ghost, so its fade finishes
+## although game_clock_ms has stopped.
+var ghost_fade_ms := 0.0
+## Game-clock time a Catfish King wave or bomb ended this run, or -1 (a movement death).
+var wave_death_ms := -1.0
 var missions: DaiDaiMissions
 var mission_panel: DaiDaiMissionPanel
 # Classic missions roll from their own stream so they never shift gameplay randomness.
@@ -124,6 +135,7 @@ var mission_key := ""
 var daily: DaiDaiDailyChallenge = null
 var daily_follows_today := true
 var daily_best := 0
+var timed_mode: DaiDaiTimedMode
 var seeded_run := false
 var sky_rng := RandomNumberGenerator.new()
 var fall_rng := RandomNumberGenerator.new()
@@ -132,11 +144,22 @@ var shed_length := SHED_LENGTH
 var endless_rain := false
 var next_endless_rain_ms := 0.0
 var sky_drop_cells: Array[Vector2] = []
-# Daily runs schedule delayed playable drops on game_clock_ms instead of real timers.
+## Daily and upgrade runs time rain and delayed bean drops on game_clock_ms
+## instead of real timers, so pauses and upgrade picks freeze them.
+var gameplay_timed := false
+# Gameplay-timed runs schedule delayed playable drops here.
 var gameplay_delayed_calls: Array[Dictionary] = []
 var deferring_shared_effects := false
 var deferred_shared_effects: Array[Callable] = []
 var deferred_bean_spawns := 0
+var upgrades := DaiDaiUpgrades.new()
+var upgrade_picker: DaiDaiUpgradePicker
+## Shed upgrades pause the run for a pick and change scores, so headless suites
+## that script exact sheds leave them off; upgrade tests switch them on.
+var upgrades_enabled := OS.get_environment("DAIDAI_TEST") != "1"
+var catfish: DaiDaiCatfishBoss
+## The catfish boss pays out gold, so headless tests opt in explicitly.
+var catfish_enabled := OS.get_environment("DAIDAI_TEST") != "1"
 var hazards: DaiDaiHazards
 ## Hazard beans spawn on their own schedule and change exact scores, so headless
 ## suites leave them off; hazards_test.gd switches them on.
@@ -237,8 +260,13 @@ func _enter_tree() -> void:
 
 func _ready() -> void:
 	rng.randomize()
+	timed_mode = DaiDaiTimedMode.new()
+	add_child(timed_mode)
 	player_one = DaiDaiPlayer.new(0, snake)
 	players = [player_one]
+	catfish = DaiDaiCatfishBoss.new()
+	catfish.name = "CatfishBoss"
+	add_child(catfish)
 	_install_web_focus_handlers()
 	if OS.has_feature("web"):
 		web_e2e_enabled = (
@@ -272,7 +300,16 @@ func _ready() -> void:
 	effects.falling_bean_landed.connect(_on_falling_bean_landed)
 	hud.bind_game(self)
 	_setup_meta()
+	_setup_upgrades()
 	creatures.setup(snake, bean_spawner, effects, audio, hud, _is_occupied)
+	catfish.setup(snake, bean_spawner, effects, audio, hud, creatures, _is_occupied)
+	catfish.is_hazard = func(from: Vector2, to: Vector2) -> bool:
+		return _find_on_path(
+			shed_skin, from, to, DaiDaiSnake.HEAD_RADIUS + DaiDaiSnake.BODY_RADIUS,
+		) >= 0
+	catfish.is_blocked_ignoring_beans = _is_occupied_except_beans
+	catfish.defeated.connect(_on_catfish_defeated)
+	catfish.wave_crashed.connect(_on_catfish_wave_crashed)
 	hazards = DaiDaiHazards.new()
 	hazards.name = "Hazards"
 	add_child(hazards)
@@ -284,8 +321,9 @@ func _ready() -> void:
 
 ## GL Compatibility (web/mobile) compiles each new material/light/canvas shader
 ## combination synchronously on first draw, which froze the game for up to ~0.8 s
-## the first time gold magic, mushrooms, creatures or rain appeared. Draw one of
-## each under the opaque pond floor during startup, then free them.
+## the first time gold magic, mushrooms, creatures, rain or the daily ghost
+## appeared. Draw one of each under the opaque pond floor during startup, then
+## free them.
 func _prewarm_visuals() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
@@ -299,6 +337,7 @@ func _prewarm_visuals() -> void:
 		creatures._build_fish(Color(1.0, 0.55, 0.2))["node"],
 		creatures._build_turtle()["node"],
 		creatures._build_warning_marker()["marker"],
+		ghost.make_warmup_copy(),
 	]
 	var dragonfly := creatures._build_dragonfly()
 	if dragonfly.has("halo"):
@@ -312,6 +351,10 @@ func _prewarm_visuals() -> void:
 	held.material_override = creatures.bean_materials[0]
 	held.visible = true
 	parts.append(frog["node"])
+	# The catfish king: body, shadow overlay, warning/wave rings and HP pips.
+	var catfish_model := catfish.build_model()
+	(catfish_model["ring"] as Node3D).visible = true
+	parts.append(catfish_model["root"])
 	var gold := MeshInstance3D.new()
 	gold.mesh = effects.gold_effect_mesh
 	gold.material_override = effects.gold_effect_material
@@ -410,6 +453,10 @@ func reset_game(run_immediately: bool = false) -> void:
 	invincible_until_ms = 0.0
 	snake.visible = true
 	game_clock_ms = 0.0
+	frame_end_clock_ms = 0.0
+	ghost_clock_lead_ms = 0.0
+	ghost_fade_ms = 0.0
+	wave_death_ms = -1.0
 	elapsed_seconds = 0
 	if next_round:
 		round_number += 1
@@ -452,11 +499,18 @@ func reset_game(run_immediately: bool = false) -> void:
 	else:
 		snake.reset(cols, rows)
 	effects.reset(cols, rows)
-	effects.gameplay_driven_falls = seeded_run
+	gameplay_timed = seeded_run or upgrades_active()
+	effects.gameplay_driven_falls = gameplay_timed
+	# The old catfish must be gone before beans spawn, or its wave zone would
+	# reshape the (seeded) starting layout.
+	_configure_catfish()
+	catfish.reset(cols, rows)
 	bean_spawner.reset(cols, rows, _is_occupied)
-	bean_spawner.gameplay_driven_drops = seeded_run
+	bean_spawner.gameplay_driven_drops = gameplay_timed
 	growth_pending = start_length - DaiDaiRules.START_LENGTH
 	creatures.reset(cols, rows)
+	ghost.begin_run(daily.day_key if daily != null else 0, snake.cells, cols, rows)
+	_reset_upgrades()
 	_fit_camera()
 	_show_message("" if run_immediately else _start_prompt())
 	if run_immediately:
@@ -466,27 +520,64 @@ func reset_game(run_immediately: bool = false) -> void:
 
 func _process(delta: float) -> void:
 	_poll_direction()
-	if not paused and not game_over:
+	# A shed-upgrade pick freezes play like a pause, without the pause menus.
+	var running := not paused and not game_over and not upgrades.is_choosing()
+	# A frame that ends the run still advanced the clock, so the pace follows it.
+	var was_playing := running
+	if running:
 		var delta_ms := delta * 1000.0
+		frame_end_clock_ms = _ghost_clock_ms() + delta_ms
 		for player in players:
 			player.accumulator_ms += delta_ms
 		if versus:
 			_run_versus_timeline(delta)
 		else:
 			var frame_end := game_clock_ms + delta_ms
-			while player_one.accumulator_ms >= player_one.speed_ms:
-				player_one.accumulator_ms -= player_one.speed_ms
-				# This tick fell due accumulator_ms before the end of the frame.
-				hazards.resolve_before_tick(frame_end - player_one.accumulator_ms)
-				if game_over:
+			var frame_start := game_clock_ms
+			# Hazard deadlines and ticks run in time order, each at its own timestamp.
+			# A deadline may change the speed, so the next tick is picked afresh after it.
+			while true:
+				var overshoot := player_one.accumulator_ms - player_one.speed_ms
+				if hazards.resolve_due(frame_end, overshoot):
+					if game_over:
+						break
+					continue
+				if overshoot < 0.0:
+					break
+				player_one.accumulator_ms = overshoot
+				game_clock_ms = maxf(game_clock_ms, frame_end - overshoot)
+				if is_timed() and timed_mode.is_over(game_clock_ms):
+					# Nothing scores after time-up.
+					_finish_game()
 					break
 				_step_player(player_one)
-				if game_over:
+				if game_over or upgrades.is_choosing():
 					break
-			# Pond creatures only track player one, so versus leaves the pond to the worms.
-			if not game_over:
-				creatures.advance(delta)
-			game_clock_ms += delta_ms
+			if not is_timed():
+				game_clock_ms = frame_start
+			# An offer opened by this frame's shed freezes the rest of the frame too,
+			# so the clock stays at the shedding tick (Time Attack included).
+			running = not upgrades.is_choosing()
+			if not running:
+				if daily != null:
+					# The worm moved up to the shedding tick but the game clock did not, so
+					# the ghost would lag behind after every pick. Only its own clock
+					# catches up: gameplay deadlines must not depend on the ghost.
+					ghost_clock_lead_ms += maxf(
+						0.0, frame_end - player_one.accumulator_ms - game_clock_ms,
+					)
+					frame_end_clock_ms = _ghost_clock_ms()
+					# Hold the worm at the start of that tick through the pick, like the ghost.
+					snake.interpolate_visuals(0.0)
+				# Movement time past the shed is dropped with the rest of the frame.
+				player_one.accumulator_ms = 0.0
+			else:
+				# Pond creatures only track player one, so versus leaves the pond to the worms.
+				if not game_over:
+					creatures.advance(delta)
+					catfish.advance(delta)
+				game_clock_ms = frame_end
+	if running:
 		var seconds := int(floor(game_clock_ms / 1000.0))
 		if seconds != elapsed_seconds:
 			elapsed_seconds = seconds
@@ -494,16 +585,27 @@ func _process(delta: float) -> void:
 		_update_sky_drop()
 		_run_due_gameplay_calls()
 		hazards.advance()
-	if seeded_run and (game_over or not paused):
+		if is_timed() and not game_over:
+			_update_timed()
+	# A tick that ended the run this frame stops worm motion and lasers too.
+	running = running and not game_over
+	if gameplay_timed and (game_over or running):
 		effects.advance_falling_beans(delta)
 		bean_spawner.advance_drops(delta)
 	for player in players:
-		if not paused and not game_over:
+		if running:
 			player.snake.interpolate_visuals(player.accumulator_ms / player.speed_ms)
 		else:
 			player.snake.hide_wrap_mirrors()
+	if game_over and not was_playing and ghost.has_ghost() and _ghost_clock_ms() >= ghost.end_ms():
+		# The replay stays where the run ended; only a fade already begun goes on.
+		# The frame that ended the run is already in the ghost clock.
+		ghost_fade_ms += delta * 1000.0
+	ghost.update_playback(_ghost_clock_ms(), ghost_fade_ms)
+	if was_playing and daily != null:
+		_update_ghost_pace()
 	# Versus steps lasers on the worms' timeline in _run_versus_timeline.
-	if not paused and not game_over and not versus:
+	if running and not versus:
 		projectile_accumulator += delta
 		while projectile_accumulator >= PROJECTILE_STEP_SECONDS:
 			projectile_accumulator -= PROJECTILE_STEP_SECONDS
@@ -555,12 +657,12 @@ func _run_versus_timeline(delta: float) -> void:
 				tick_overshoot = maxf(tick_overshoot, player.accumulator_ms - player.speed_ms)
 		var projectile_overshoot := (projectile_accumulator - PROJECTILE_STEP_SECONDS) * 1000.0
 		var earliest := maxf(tick_overshoot, projectile_overshoot)
+		# Hazard deadlines first; melting ice changes a speed, so look again after each.
+		if hazards.resolve_due(frame_end, earliest):
+			continue
 		if earliest <= -VERSUS_TICK_EPSILON_MS:
 			break
 		game_clock_ms = maxf(game_clock_ms, frame_end - maxf(earliest, 0.0))
-		hazards.resolve_before_tick(game_clock_ms)
-		if game_over:
-			break
 		if tick_overshoot >= earliest - VERSUS_TICK_EPSILON_MS:
 			var movers: Array[DaiDaiPlayer] = []
 			for player in players:
@@ -585,6 +687,8 @@ func _step_players(movers: Array[DaiDaiPlayer]) -> void:
 	_revert_expired_rainbow_gold()
 	# Versus ticks may land a hair before a deadline due at the same instant.
 	var expiry_slack := VERSUS_TICK_EPSILON_MS if versus else 0.0
+	# The daily ghost times each tick by the speed it was due at.
+	ghost.begin_tick(player_one.speed_ms)
 	var previous_heads: Array[Vector2] = []
 	var heads: Array[Vector2] = []
 	for player in movers:
@@ -599,6 +703,9 @@ func _step_players(movers: Array[DaiDaiPlayer]) -> void:
 	var victims: Array[DaiDaiPlayer] = []
 	for i in range(movers.size()):
 		var player := movers[i]
+		# A red-boosted head rams the catfish king for damage instead of a crash.
+		if player.boost_active and not versus:
+			catfish.try_ram(previous_heads[i], heads[i])
 		if not god_mode and not is_invincible() and (
 			player.snake.would_hit_body(heads[i])
 			or _find_on_path(
@@ -606,11 +713,15 @@ func _step_players(movers: Array[DaiDaiPlayer]) -> void:
 				DaiDaiSnake.HEAD_RADIUS + DaiDaiSnake.BODY_RADIUS,
 			) >= 0
 			or creatures.blocks_movement(previous_heads[i], heads[i])
-		):
-			# Single-player hits cost a life; in versus every hit ends the round.
-			if not versus and not has_unlimited_lives():
+			or catfish.blocks_movement(previous_heads[i], heads[i])
+		) and not _shell_blocks_hit(previous_heads[i]):
+			# Single-player hits cost a life (Time Attack: time); in versus every
+			# hit ends the round.
+			if is_timed():
+				timed_mode.apply_hit_penalty(game_clock_ms)
+			elif not versus and not has_unlimited_lives():
 				lives -= 1
-			if versus or lives <= 0:
+			if versus or lives <= 0 or timed_mode.is_over(game_clock_ms):
 				victims.append(player)
 				continue
 			_lose_life(previous_heads[i])
@@ -622,6 +733,9 @@ func _step_players(movers: Array[DaiDaiPlayer]) -> void:
 				if not victims.has(victim):
 					victims.append(victim)
 	if not victims.is_empty():
+		if daily != null:
+			# Finish the last glide, so the worm dies in the pose its replay will.
+			snake.interpolate_visuals(1.0)
 		_kill_players(victims)
 		return
 
@@ -670,24 +784,26 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 	effects.spawn_ripple(worm.cell_to_world(head))
 
 	var hazard_hits := hazards.take_along(previous_head, head)
-	sweep_pending = bean_spawner.consume_along(previous_head, head)
+	sweep_pending = bean_spawner.consume_along(previous_head, head, upgrades.pickup_radius())
 	while not sweep_pending.is_empty():
 		var bean: Dictionary = sweep_pending.pop_front()
 		# Hazards the head reaches before this bean are eaten first.
 		if not hazard_hits.is_empty():
 			hazards.eat_reached(hazard_hits, player, DaiDaiRules.contact_distance(
 				previous_head, head, Vector2(bean["x"], bean["y"]),
-				DaiDaiRules.PICKUP_RADIUS, cols, rows,
+				upgrades.pickup_radius(), cols, rows,
 			))
 		worm.eaten_colors.push_front(int(bean["color"]))
 		_eat_bean(bean, creatures.claim_bean_bonus(bean), player)
-		_spawn_replacement_bean()
+		# Catfish row beans are extras, so eating them adds no permanent bean.
+		if not bean.has("catfish_row"):
+			_spawn_replacement_bean()
 
 	for gold_index in range(gold_beans.size() - 1, -1, -1):
 		var gold := gold_beans[gold_index]
 		if not DaiDaiRules.movement_hits(
 			previous_head, head, Vector2(gold["x"], gold["y"]),
-			DaiDaiRules.PICKUP_RADIUS, cols, rows,
+			upgrades.pickup_radius(), cols, rows,
 		):
 			continue
 		gold_beans.remove_at(gold_index)
@@ -698,7 +814,8 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 			missions.record("fish")
 		_play_audio("gold")
 		_spawn_particles(head, Color.GOLD, 12)
-		_spawn_replacement_bean()
+		if not gold.has("catfish_row"):
+			_spawn_replacement_bean()
 
 	for mushroom_index in range(mushrooms.size() - 1, -1, -1):
 		var mushroom := mushrooms[mushroom_index]
@@ -710,6 +827,9 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 		mushrooms.remove_at(mushroom_index)
 		_collect_mushroom(head)
 
+	if is_timed():
+		for clock in timed_mode.take_clocks_along(previous_head, head, cols, rows, game_clock_ms):
+			_collect_clock(Vector2(clock["x"], clock["y"]))
 	hazards.eat_reached(hazard_hits, player)
 
 	if player.growth_pending > 0:
@@ -739,6 +859,9 @@ func _advance_player(player: DaiDaiPlayer, previous_head: Vector2, head: Vector2
 		effects.start_heavy_rain()
 	achievements.record_state(score, snake.cells.size(), elapsed_seconds)
 	missions.record_max("score", score)
+	# After every reward this tick paid, so the ghost scores it on the same tick.
+	if player == player_one:
+		ghost.record_tick(worm.cells, player.score)
 	_refresh_ui()
 
 
@@ -816,6 +939,7 @@ func _eat_bean(bean: Dictionary, bonus: int = 0, player: DaiDaiPlayer = null) ->
 		player.is_raining or endless_rain,
 		player.boost_multiplier if player.boost_active else 1,
 		god_mode,
+		upgrades.bean_bonus(),
 	) + bonus
 	player.score += points
 	achievements.record_bean(
@@ -845,7 +969,7 @@ func _eat_bean(bean: Dictionary, bonus: int = 0, player: DaiDaiPlayer = null) ->
 		player.combo_count = 1
 	# Each bean feeds at most one combo: any trigger consumes both the
 	# same-color counter and the sequence history.
-	if player.combo_count >= DaiDaiRules.COMBO_THRESHOLD:
+	if player.combo_count >= upgrades.combo_threshold():
 		_clear_combo_progress(player)
 		trigger_magic(color_index, 1.0, true, player)
 	else:
@@ -882,8 +1006,11 @@ func _check_shed(player: DaiDaiPlayer) -> void:
 		achievements.record_shed()
 		missions.record("shed")
 		_show_player_effect(player, _t("fx.shed"))
-		player.base_speed_ms = maxf(80.0, player.base_speed_ms - 5.0)
+		player.base_speed_ms = maxf(
+			80.0, player.base_speed_ms - (0.0 if upgrades.level("steady") > 0 else 5.0),
+		)
 		player.speed_ms = player.base_speed_ms
+		_offer_upgrades(player)
 
 
 func trigger_magic(
@@ -899,7 +1026,9 @@ func trigger_magic(
 		0:
 			_play_audio("magic_red")
 			player.speed_ms = maxf(MIN_SPEED_MS, player.base_speed_ms - 50.0)
-			var deadline := game_clock_ms + BOOST_DURATION_MS * strength
+			var deadline := (
+				game_clock_ms + (BOOST_DURATION_MS + upgrades.boost_bonus_ms()) * strength
+			)
 			if player.boost_active:
 				deadline = maxf(deadline, player.boost_deadline_ms)
 			player.boost_active = true
@@ -911,10 +1040,15 @@ func trigger_magic(
 				_show_player_effect(player, _t("fx.boost", {"mult": player.boost_multiplier}))
 		1:
 			_play_audio("magic_blue")
-			_start_heavy_rain(maxi(1, ceili(5 * strength)), player)
+			_start_heavy_rain(
+				maxi(1, ceili((5 + upgrades.rain_bonus_waves()) * strength)), player,
+			)
 			hud.play_rain_filter()
 			if announce:
 				_show_player_effect(player, _t("fx.rain"))
+			# After the rain text, so the lightning's stun message stays on screen.
+			if not versus:
+				catfish.strike_lightning()
 		2:
 			_play_audio("magic_green")
 			# In versus, regrowth only reclaims the opponent's shed skin.
@@ -926,7 +1060,7 @@ func trigger_magic(
 				_show_player_effect(player, _t("fx.green"))
 		3:
 			_play_audio("magic_orange")
-			_spawn_projectile(player, maxi(1, int(120 * strength)))
+			_spawn_projectile(player, maxi(1, int(120 * strength * upgrades.laser_scale())))
 			if announce:
 				_show_player_effect(player, _t("fx.gold"))
 		4:
@@ -963,7 +1097,9 @@ func _regrow_shed_skin(opponent: DaiDaiPlayer, strength: float) -> int:
 		func(skin: Dictionary) -> bool:
 			return opponent == null or int(skin.get("owner", 0)) == opponent.index
 	)
-	var count := mini(maxi(1, ceili(5 * strength)), candidates.size())
+	var count := mini(
+		maxi(1, ceili((5 + upgrades.regrow_bonus()) * strength)), candidates.size(),
+	)
 	for _i in range(count):
 		var skin: Dictionary = candidates.pop_at(rng.randi_range(0, candidates.size() - 1))
 		shed_skin.erase(skin)
@@ -1078,6 +1214,8 @@ func _gild_beans(converted: Array[Dictionary], expires_ms: float) -> void:
 			"expires_ms": expires_ms,
 			"revert_color": int(bean["color"]),
 		}
+		if bean.has("catfish_row"):
+			gold["catfish_row"] = true
 		if bean.has("fish_bumped"):
 			gold["fish_bumped"] = true
 		gold_beans.append(gold)
@@ -1095,6 +1233,7 @@ func _revert_expired_rainbow_gold() -> void:
 
 func _revert_gold_bean(gold: Dictionary) -> void:
 	var cell := Vector2(gold["x"], gold["y"])
+	var row_bean := gold.has("catfish_row")
 	# The bean already sat here before the rainbow, so the snake's wider spawn
 	# exclusion zone must not move it; only overlapping entities force a respawn.
 	if (
@@ -1103,11 +1242,14 @@ func _revert_gold_bean(gold: Dictionary) -> void:
 		or _array_has_cell(gold_beans, cell)
 		or _array_has_cell(mushrooms, cell)
 	):
-		bean_spawner.spawn_bean()
-	else:
+		if not row_bean:
+			bean_spawner.spawn_bean()
+	elif not row_bean or catfish.is_active():
 		bean_spawner.add_bean(cell, int(gold["revert_color"]), false)
 		if gold.has("fish_bumped"):
 			bean_spawner.beans.back()["fish_bumped"] = true
+		if row_bean:
+			catfish.adopt_row_bean(bean_spawner.beans.back())
 
 
 func _discover_recipe(recipe_id: String) -> bool:
@@ -1177,6 +1319,10 @@ func set_versus(value: bool) -> void:
 		# The daily challenge is a single-player run; 2P leaves it.
 		meta_ui.close_wall()
 		daily = null
+	if value and is_timed():
+		# Time Attack is single-player too.
+		meta_ui.close_wall()
+		timed_mode.active = false
 	_apply_versus(value)
 	reset_game(false)
 
@@ -1382,7 +1528,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _try_debug_cheat(debug_key, key_event.shift_pressed):
 			get_viewport().set_input_as_handled()
 			return
-		if key_event.keycode == KEY_ENTER and (paused or game_over):
+		# Enter on a pause during an upgrade pick must not throw the run away.
+		if (
+			key_event.keycode == KEY_ENTER
+			and (paused or game_over)
+			and (game_over or not upgrades.is_choosing())
+		):
 			reset_game(true)
 			get_viewport().set_input_as_handled()
 			return
@@ -1430,7 +1581,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				else:
 					_toggle_pause_from_gamepad()
 			JOY_BUTTON_B:
-				if paused or game_over:
+				if game_over or (paused and not upgrades.is_choosing()):
 					reset_game(true)
 			# Select/View picks 1P or 2P from the menus, like classic consoles;
 			# LB, RB, L3 and R3 belong to difficulty, recipes, daily and achievements.
@@ -1441,7 +1592,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				toggle_mute()
 			JOY_BUTTON_Y:
 				cycle_language()
-			# Versus has no difficulty, so LB claims the pressing gamepad instead.
+			# Versus has no difficulty, so LB claims the pressing gamepad instead
+			# (in the daily challenge, MetaUI uses LB for the ghost toggle).
 			JOY_BUTTON_LEFT_SHOULDER:
 				if versus:
 					claim_gamepad(button.device)
@@ -1558,7 +1710,7 @@ func _steer_toward_mouse(player: DaiDaiPlayer) -> void:
 
 
 func _steer(next: Vector2, player: DaiDaiPlayer = null) -> void:
-	if next.is_zero_approx() or meta_ui.is_wall_open():
+	if next.is_zero_approx() or meta_ui.is_wall_open() or upgrades.is_choosing():
 		return
 	if player == null:
 		player = player_one
@@ -1618,12 +1770,17 @@ func _try_debug_cheat(keycode: Key, shift: bool = false) -> bool:
 			KEY_4:
 				creatures.spawn_turtle()
 			KEY_5:
-				hazards.spawn_anywhere(DaiDaiHazards.Kind.POISON)
+				# Like the pond creatures, the catfish only swims in single-player.
+				if versus:
+					return false
+				catfish.spawn()
 			KEY_6:
-				hazards.spawn_anywhere(DaiDaiHazards.Kind.ICE)
+				hazards.spawn_anywhere(DaiDaiHazards.Kind.POISON)
 			KEY_7:
-				hazards.spawn_anywhere(DaiDaiHazards.Kind.BOMB)
+				hazards.spawn_anywhere(DaiDaiHazards.Kind.ICE)
 			KEY_8:
+				hazards.spawn_anywhere(DaiDaiHazards.Kind.BOMB)
+			KEY_9:
 				hazards.spawn_anywhere(DaiDaiHazards.Kind.REVERSE)
 			_:
 				return false
@@ -1677,7 +1834,7 @@ func _start_heavy_rain(waves: int = 5, player: DaiDaiPlayer = null) -> void:
 
 
 func _rain_bean_waves(player_index: int, generation: int, waves: int = 5) -> void:
-	if seeded_run:
+	if gameplay_timed:
 		for wave in range(waves):
 			_schedule_gameplay_call(
 				0.5 * (wave + 1), _spawn_rain_wave.bind(player_index, generation),
@@ -1752,7 +1909,10 @@ func _update_projectiles() -> void:
 				gold_beans.append(gold)
 				entities_changed = true
 				_count_laser_hit(projectile)
-				bean_spawner.spawn_bean()
+				if hit.has("catfish_row"):
+					gold["catfish_row"] = true
+				else:
+					bean_spawner.spawn_bean()
 				_spawn_particles(Vector2(hit["x"], hit["y"]), Color.GOLD, 8)
 				_play_audio("gold")
 		for j in range(shed_skin.size() - 1, -1, -1):
@@ -1767,6 +1927,14 @@ func _update_projectiles() -> void:
 				_count_laser_hit(projectile)
 				_spawn_particles(Vector2(hit["x"], hit["y"]), Color.GOLD, 10)
 				_play_audio("gold")
+		# A laser that strikes the catfish king is spent on it.
+		if catfish.take_laser_hit(Vector2(float(projectile["x"]), float(projectile["z"]))):
+			_count_laser_hit(projectile)
+			entities_changed = true
+			if node != null:
+				node.queue_free()
+			golden_projectiles.remove_at(i)
+			continue
 		if _projectile_cuts_opponent(projectile):
 			entities_changed = true
 			if node != null:
@@ -1867,38 +2035,57 @@ func _lose_life(at: Vector2) -> void:
 	combo_count = 0
 	_play_audio("hit")
 	_spawn_particles(at, Color(1.0, 0.27, 0.4), 15)
-	if has_unlimited_lives():
+	if is_timed():
+		_show_effect(_t("fx.timeHit", {"sec": int(DaiDaiTimedMode.HIT_PENALTY_MS / 1000.0)}))
+	elif has_unlimited_lives():
 		_show_effect(_t("fx.daidaiHit"))
 	else:
 		_show_effect(_t("fx.hit", {"lives": lives}))
 
 
-## A bomb blast hits worm heads like a crash: one life in single-player (none
-## in Daidai mode), the round in versus. God mode and hit invincibility shrug it off.
+## A bomb blast hits worm heads like a crash: one life in single-player (none in
+## Daidai mode, time in Time Attack), the round in versus. God mode, hit
+## invincibility and the hard shell shrug it off.
 func hit_by_hazard(victims: Array[DaiDaiPlayer], at: Vector2) -> void:
 	if victims.is_empty() or game_over or god_mode or is_invincible():
 		return
-	if not versus and not has_unlimited_lives():
+	if _shell_blocks_hit(at):
+		return
+	if is_timed():
+		timed_mode.apply_hit_penalty(game_clock_ms)
+	elif not versus and not has_unlimited_lives():
 		lives -= 1
-	if versus or lives <= 0:
+	if versus or lives <= 0 or timed_mode.is_over(game_clock_ms):
+		if daily != null:
+			# Blasts strike between movement ticks; the ghost dies at this moment, in this pose.
+			wave_death_ms = _ghost_clock_ms()
+			var frame_left_ms := maxf(0.0, frame_end_clock_ms - wave_death_ms)
+			snake.interpolate_visuals(
+				(player_one.accumulator_ms - frame_left_ms) / player_one.speed_ms,
+			)
 		_kill_players(victims)
 		return
 	_lose_life(at)
 	_refresh_ui()
 
 
-## Daily challenges always use DAILY_LIVES so scores stay comparable across modes.
+## Daily challenges always use DAILY_LIVES so scores stay comparable across modes;
+## Time Attack charges time instead of lives.
 func has_unlimited_lives() -> bool:
-	return mode == MODE_DAIDAI and daily == null
+	return mode == MODE_DAIDAI and daily == null and not is_timed()
 
 
-## Difficulty modes (lives, 1UP mushrooms, per-mode records) are single-player only.
+func is_timed() -> bool:
+	return timed_mode != null and timed_mode.active
+
+
+## Difficulty modes (lives, 1UP mushrooms, per-mode records) are classic single-player only.
 func can_change_mode() -> bool:
-	return (paused or game_over) and daily == null and not versus
+	return (paused or game_over) and daily == null and not versus and not is_timed()
 
 
 func cycle_mode() -> void:
-	if versus or daily != null:
+	if versus or daily != null or is_timed():
 		return
 	if not can_change_mode():
 		_show_effect(_t("hint.modeLocked"))
@@ -1918,7 +2105,7 @@ func set_mode(value: String) -> void:
 
 
 func spawn_mushroom() -> bool:
-	if versus or mode != MODE_NORMAL or daily != null or not mushrooms.is_empty():
+	if versus or mode != MODE_NORMAL or daily != null or is_timed() or not mushrooms.is_empty():
 		return false
 	var cell := _find_free_cell(50)
 	if cell.x < 0:
@@ -1943,12 +2130,102 @@ func _collect_mushroom(at: Vector2) -> void:
 		_show_effect("🍄 +%d" % MUSHROOM_FULL_LIVES_SCORE)
 
 
+## Time Attack: spawns due clock beans, ticks the low-time warning and ends the
+## run when the countdown reaches zero.
+func _update_timed() -> void:
+	if timed_mode.is_over(game_clock_ms):
+		_finish_game()
+		return
+	if timed_mode.update_schedule(game_clock_ms):
+		var cell := _find_free_cell(50)
+		if cell.x < 0:
+			timed_mode.retry_spawn(game_clock_ms)
+		else:
+			timed_mode.place_clock(Vector2(cell), game_clock_ms)
+			_play_audio("plop")
+			_spawn_particles(Vector2(cell), Color(0.25, 0.85, 1.0), 10)
+			_show_effect(_t("fx.clockBean", {"sec": _clock_bonus_seconds()}))
+	var first_warning := timed_mode.last_warning_second < 0
+	if timed_mode.take_warning_tick(game_clock_ms):
+		_play_audio("time_tick")
+		hud.pulse_timer()
+		if first_warning:
+			_show_effect(_t("fx.timeLow", {"sec": timed_mode.seconds_left(game_clock_ms)}))
+
+
+func _collect_clock(at: Vector2) -> void:
+	timed_mode.add_clock_time()
+	achievements.record_clock_bean(timed_mode.clocks_eaten)
+	_play_audio("clock")
+	_spawn_particles(at, Color(0.25, 0.85, 1.0), 14)
+	_show_effect(_t("fx.clock", {"sec": _clock_bonus_seconds()}))
+
+
+func _clock_bonus_seconds() -> int:
+	return int(DaiDaiTimedMode.CLOCK_BONUS_MS / 1000.0)
+
+
+## The catfish king is single-player and needs orange beans to be beaten, so it
+## skips versus and daily days without orange. Daily runs always use normal
+## difficulty and their own seeded streams so scores stay comparable.
+func _configure_catfish() -> void:
+	catfish.enabled = (
+		catfish_enabled
+		and not versus
+		and bean_spawner.allowed_color(DaiDaiCatfishBoss.ORANGE) == DaiDaiCatfishBoss.ORANGE
+	)
+	if daily != null:
+		catfish.configure(MODE_NORMAL, daily.seed_for("catfish"), daily.seed_for("catfish_schedule"))
+	else:
+		catfish.configure(mode)
+
+
+## A telegraphed catfish wave costs a life (Time Attack: time) when the worm's
+## head is inside it.
+func _on_catfish_wave_crashed(center: Vector2, radius: float) -> void:
+	if game_over or paused or versus or god_mode or is_invincible() or snake.cells.is_empty():
+		return
+	var head := snake.cells[0]
+	if DaiDaiRules.wrapped_delta(center, head, cols, rows).length() > radius:
+		return
+	if _shell_blocks_hit(head):
+		return
+	if is_timed():
+		timed_mode.apply_hit_penalty(game_clock_ms)
+	elif not has_unlimited_lives():
+		lives -= 1
+	if lives <= 0 or timed_mode.is_over(game_clock_ms):
+		# Waves strike between movement ticks; the ghost dies at this moment.
+		wave_death_ms = maxf(_ghost_clock_ms(), frame_end_clock_ms)
+		if daily != null:
+			# Draw the worm at that same moment, so its replay dies in the same pose.
+			snake.interpolate_visuals(player_one.accumulator_ms / player_one.speed_ms)
+		_kill_players([player_one])
+		return
+	_lose_life(head)
+	_refresh_ui()
+
+
+func _on_catfish_defeated(_cell: Vector2, gold_cells: Array[Vector2]) -> void:
+	var placed := 0
+	for gold_cell in gold_cells:
+		if placed >= DaiDaiCatfishBoss.GOLD_PILE:
+			break
+		if _is_occupied(gold_cell):
+			continue
+		gold_beans.append({"x": gold_cell.x, "y": gold_cell.y, "life": GOLD_LIFE})
+		placed += 1
+	achievements.record_catfish_defeat()
+	_sync_effect_entities()
+	_refresh_ui()
+
+
 func _finish_game() -> void:
 	game_over = true
 	snake.hide_wrap_mirrors()
 	snake.set_visual_state(boost_active, god_mode, true)
 	_play_audio("heartbeat_stop")
-	_play_audio("die")
+	_play_audio("time_up" if timed_mode.is_over(game_clock_ms) else "die")
 	if daily != null:
 		_finish_daily_run()
 		achievements.flush()
@@ -1959,13 +2236,24 @@ func _finish_game() -> void:
 	_record_hi_score()
 	if counts_for_leaderboard():
 		online_services.submit_score(score)
-	_show_message(
-		_t("over.new", {"score": score})
-		if is_new
-		else _t("over.normal", {"score": score, "hi": hi_score})
-	)
+	if is_timed():
+		_finish_timed_run(is_new)
+	else:
+		_show_message(
+			_t("over.new", {"score": score})
+			if is_new
+			else _t("over.normal", {"score": score, "hi": hi_score})
+		)
 	achievements.flush()
 	_refresh_ui()
+
+
+func _finish_timed_run(is_new: bool) -> void:
+	var rank := DaiDaiTimedMode.rank_for(score)
+	achievements.record_timed_finished(rank)
+	var params := {"score": score, "rank": rank, "hi": hi_score}
+	meta_ui.set_share_text(_t("timed.share", params).strip_edges())
+	_show_message(_t("over.timedNew" if is_new else "over.timed", params))
 
 
 ## Ends a versus round: the surviving worm takes the round; if both died it is
@@ -2073,15 +2361,20 @@ func versus_available() -> bool:
 
 
 func _is_occupied(cell: Vector2) -> bool:
+	return bean_spawner.has_cell(cell) or _is_occupied_except_beans(cell)
+
+
+func _is_occupied_except_beans(cell: Vector2) -> bool:
 	for player in players:
 		if player.snake.has_cell(cell):
 			return true
 	return (
-		bean_spawner.has_cell(cell)
-		or _array_has_cell(shed_skin, cell)
+		_array_has_cell(shed_skin, cell)
 		or _array_has_cell(gold_beans, cell)
 		or _array_has_cell(mushrooms, cell)
+		or timed_mode.has_cell(cell)
 		or creatures.reserves_cell(cell)
+		or (catfish != null and catfish.reserves_cell(cell))
 		or hazards.has_cell(cell)
 	)
 
@@ -2123,7 +2416,7 @@ func _spawn_falling_bean(cell: Vector2, color_index: int) -> void:
 
 
 func _spawn_delayed_falling_bean(delay: float) -> void:
-	if seeded_run:
+	if gameplay_timed:
 		_schedule_gameplay_call(delay, _spawn_random_falling_bean)
 		return
 	var generation := resize_generation
@@ -2190,7 +2483,7 @@ func _update_sky_drop() -> void:
 func _spawn_delayed_specific_bean(cell: Vector2i, color_index: int, delay: float) -> void:
 	var generation := resize_generation
 	sky_drop_cells.append(Vector2(cell))
-	if seeded_run:
+	if gameplay_timed:
 		_schedule_gameplay_call(delay, _spawn_falling_bean.bind(Vector2(cell), color_index))
 		return
 	await get_tree().create_timer(delay).timeout
@@ -2285,6 +2578,8 @@ func _refresh_ui() -> void:
 			"score": score,
 			"hi_score": daily_best if daily != null else hi_score,
 			"elapsed_seconds": elapsed_seconds,
+			"time_left": timed_mode.seconds_left(game_clock_ms) if is_timed() else -1,
+			"time_warning": timed_mode.is_warning(game_clock_ms),
 			"length": snake.cells.size(),
 			"lives": -1 if has_unlimited_lives() else lives,
 			"mode": mode,
@@ -2312,14 +2607,21 @@ func _refresh_ui() -> void:
 			"game_over": game_over,
 			"has_started": has_started,
 			"daily_active": daily != null,
+			"ghost_enabled": ghost.enabled,
+			"timed_active": is_timed(),
 			"versus": versus,
 			"play_achievements": online_services != null and online_services.has_achievements(),
+			"leaderboard": online_services != null and online_services.has_leaderboard(),
 		},
 	)
+	_update_ghost_pace()
+	# The mission panel shares the top-left corner, so it stacks below the pace line.
+	var pace_bottom := meta_ui.ghost_pace_bottom()
 	mission_panel.refresh(
 		not versus and not meta_ui.is_wall_open(),
 		paused or game_over,
 		_mission_sweep_reward_text(),
+		pace_bottom + 4.0 if pace_bottom > 0.0 else 0.0,
 	)
 	_sync_web_e2e_state()
 
@@ -2350,6 +2652,8 @@ func _sync_web_e2e_state() -> void:
 
 
 func _hi_score_key() -> String:
+	if is_timed():
+		return DaiDaiTimedMode.HI_SCORE_KEY
 	return "hi_score" if mode == MODE_NORMAL else "hi_score_" + mode
 
 
@@ -2365,9 +2669,9 @@ func _load_saved_score(key: String) -> int:
 
 
 ## The single online leaderboard only ranks normal-mode solo runs; Daidai mode
-## has unlimited lives and versus/daily/god-mode runs keep their own scoring.
+## has unlimited lives and versus/daily/Time Attack/god-mode runs keep their own scoring.
 func counts_for_leaderboard() -> bool:
-	return mode == MODE_NORMAL and not versus and daily == null and not god_mode
+	return mode == MODE_NORMAL and not versus and daily == null and not is_timed() and not god_mode
 
 
 func _save_hi_score() -> void:
@@ -2440,7 +2744,13 @@ func _setup_meta() -> void:
 	hud.ui_root.add_child(meta_ui)
 	meta_ui.setup(hud, achievements)
 	meta_ui.daily_pressed.connect(toggle_daily_mode)
+	meta_ui.ghost_pressed.connect(toggle_ghost)
+	meta_ui.timed_pressed.connect(toggle_timed_mode)
 	meta_ui.wall_toggled.connect(func(_open: bool) -> void: _refresh_ui())
+	ghost = DaiDaiGhostReplay.new()
+	ghost.name = "Ghost"
+	snake.add_sibling(ghost)
+	ghost.setup(progress)
 	meta_ui.play_achievements_pressed.connect(show_play_achievements)
 	creatures.dragonfly_bonus.connect(
 		func(_cell: Vector2, _bonus: int) -> void:
@@ -2470,8 +2780,30 @@ func set_daily_mode(enabled: bool, day_key: int = 0) -> void:
 	if enabled and versus:
 		# The daily challenge is a single-player run; choosing it leaves 2P.
 		_apply_versus(false)
+	if enabled:
+		timed_mode.active = false
 	daily = DaiDaiDailyChallenge.new(day_key) if enabled else null
 	daily_follows_today = day_key == 0
+	reset_game(false)
+
+
+func toggle_timed_mode() -> void:
+	# Like the daily challenge, Time Attack is picked from the 1P menus only.
+	if versus or (has_started and not game_over):
+		return
+	set_timed_mode(not is_timed())
+
+
+func set_timed_mode(enabled: bool) -> void:
+	meta_ui.close_wall()
+	# Settle the outgoing run under its own record before the high-score key flips.
+	_record_hi_score()
+	score = 0
+	if enabled and versus:
+		_apply_versus(false)
+	if enabled:
+		daily = null
+	timed_mode.active = enabled
 	reset_game(false)
 
 
@@ -2491,9 +2823,10 @@ func _apply_run_rules() -> void:
 	bean_spawner.allowed_colors.clear()
 	achievements.start_run()
 	achievements.unlimited_lives = has_unlimited_lives()
-	achievements.hard_mode = mode == MODE_HARD and daily == null
+	achievements.hard_mode = mode == MODE_HARD and daily == null and not is_timed()
 	meta_ui.set_share_text("")
 	creatures.schedule_scale = 1.0
+	timed_mode.reset()
 	if daily == null:
 		if seeded_run:
 			seeded_run = false
@@ -2524,7 +2857,18 @@ func _apply_run_rules() -> void:
 
 func _update_daily_banner() -> void:
 	if daily == null:
-		meta_ui.set_daily_info("")
+		meta_ui.set_daily_info(
+			_t(
+				"timed.banner",
+				{
+					"min": int(DaiDaiTimedMode.TIME_LIMIT_MS / 60000.0),
+					"bonus": _clock_bonus_seconds(),
+					"penalty": int(DaiDaiTimedMode.HIT_PENALTY_MS / 1000.0),
+				},
+			)
+			if is_timed()
+			else ""
+		)
 		return
 	var record := daily.read_record(progress)
 	daily_best = int(record["best"])
@@ -2543,7 +2887,19 @@ func _update_daily_banner() -> void:
 
 
 func _finish_daily_run() -> void:
-	var result := daily.record_result(progress, score)
+	var ghost_score := ghost.final_score() if ghost.is_racing() else -1
+	# The score and its replay are saved together, so they can never disagree.
+	var result := daily.record_result(progress, score, false)
+	# A tie may stand in for today's best when no valid ghost was recorded
+	# (e.g. the best predates the ghost); an existing ghost is kept on ties.
+	var save_ghost := bool(result["is_new_best"]) or (
+		not ghost.has_ghost() and score == int(result["best"])
+	)
+	if wave_death_ms >= 0.0:
+		# The worm was gliding into its pending tick at its current speed.
+		ghost.begin_tick(player_one.speed_ms)
+	ghost.finish_run(score, save_ghost, wave_death_ms)
+	progress.save_section(DaiDaiDailyChallenge.SECTION)
 	achievements.record_daily_finished(int(result["streak"]))
 	_update_daily_banner()
 	meta_ui.set_share_text(
@@ -2556,19 +2912,62 @@ func _finish_daily_run() -> void:
 			},
 		).strip_edges(),
 	)
-	_show_message(
+	var message := (
 		_t("over.dailyNew", {"score": score})
 		if bool(result["is_new_best"])
 		else _t("over.daily", {"score": score, "best": int(result["best"])})
 	)
+	if ghost_score >= 0 and score > ghost_score:
+		achievements.record_event("ghost_beaten")
+		message += "\n" + _t("ghost.beaten", {"points": score - ghost_score})
+	_show_message(message)
 
 
-## Rolls this run's missions: none in versus, the date-seeded set in the daily
+## Shows or hides today's daily-challenge ghost (it is recorded either way).
+func toggle_ghost() -> void:
+	if daily == null:
+		return
+	ghost.set_enabled(not ghost.enabled)
+	ghost.update_playback(_ghost_clock_ms(), ghost_fade_ms)
+	_refresh_ui()
+
+
+## The clock daily runs are recorded and replayed on: the sum of the worm's tick
+## intervals. It is game_clock_ms plus the movement time that clock leaves out
+## when a shed opens an upgrade pick partway through a frame.
+func _ghost_clock_ms() -> float:
+	return game_clock_ms + ghost_clock_lead_ms
+
+
+## Refreshes the ghost pace line against the ghost at the current ghost clock.
+## _process calls it after advancing the clock, since tick-time UI refreshes
+## run before the clock reaches the tick.
+func _update_ghost_pace() -> void:
+	if daily == null or not has_started or not ghost.is_racing():
+		meta_ui.set_ghost_pace("", 0)
+		return
+	var pace := ghost.pace_at(_ghost_clock_ms())
+	var lead := score - int(pace["score"])
+	meta_ui.set_ghost_pace(
+		_t(
+			"ghost.ended" if bool(pace["ended"]) else "ghost.pace",
+			{
+				"score": int(pace["score"]),
+				"length": int(pace["length"]),
+				"delta": "%+d" % lead,
+			},
+		),
+		lead,
+	)
+
+
+## Rolls this run's missions: none in versus or Time Attack (which keeps its own
+## scoring and ranks), the date-seeded set in the daily
 ## challenge (same for everyone that day), otherwise a fresh set per run.
 ## keep_unstarted keeps an untouched set the start screen is already showing
 ## for the same mode/daily, so starting (Enter, B, a resize) does not swap it.
 func _roll_missions(keep_unstarted: bool = false) -> void:
-	if versus or not missions_enabled:
+	if versus or is_timed() or not missions_enabled:
 		missions.clear()
 		mission_key = ""
 		return
@@ -2630,6 +3029,7 @@ func _on_mission_completed(index: int) -> void:
 	# The reward can reach the score goal between movement ticks; count it now
 	# so a fatal next tick cannot lose it.
 	missions.record_max("score", score)
+	ghost.record_score(score, maxf(_ghost_clock_ms(), frame_end_clock_ms))
 
 
 func _on_missions_swept() -> void:
@@ -2653,6 +3053,7 @@ func _on_missions_swept() -> void:
 		for i in range(DaiDaiRules.COLORS.size()):
 			_spawn_particles(snake.cells[0], DaiDaiRules.COLORS[i], 5)
 	meta_ui.show_toast(_t("mission.sweep", {"reward": reward_text}))
+	ghost.record_score(score, maxf(_ghost_clock_ms(), frame_end_clock_ms))
 	_refresh_ui()
 
 
@@ -2720,3 +3121,77 @@ func _leave_versus_if_unavailable() -> void:
 		return
 	_apply_versus(false)
 	reset_game(false)
+
+
+func _setup_upgrades() -> void:
+	upgrade_picker = DaiDaiUpgradePicker.new()
+	hud.ui_root.add_child(upgrade_picker)
+	upgrade_picker.setup(hud, upgrades, self)
+	upgrade_picker.picked.connect(choose_upgrade)
+
+
+## Every run starts without upgrades. Daily offers come from the day's seed so
+## the same picks always see the same cards; Daidai mode never dies, so its
+## pool leaves out the shell.
+func _reset_upgrades() -> void:
+	var excluded: Array[String] = []
+	if has_unlimited_lives():
+		excluded.append("shell")
+	upgrades.start(daily.seed_for("upgrades") if daily != null else 0, excluded)
+	_apply_upgrade_effects()
+
+
+## Shed upgrades are a single-player feature; versus sheds stay classic.
+func upgrades_active() -> bool:
+	return upgrades_enabled and not versus
+
+
+func _offer_upgrades(player: DaiDaiPlayer) -> void:
+	upgrades.on_shed()
+	if not upgrades_active() or player != player_one:
+		return
+	if not upgrades.request_offer():
+		return
+	_play_audio("combo")
+	upgrade_picker.sync()
+
+
+func choose_upgrade(index: int) -> void:
+	if game_over:
+		return
+	var id := upgrades.choose(index)
+	if id.is_empty():
+		return
+	_apply_upgrade_effects()
+	_play_audio("oneup")
+	if not snake.cells.is_empty():
+		_spawn_particles(snake.cells[0], DaiDaiUpgradePicker.RARE_COLOR, 12)
+	_show_effect(
+		"%s %s %s" % [
+			DaiDaiUpgrades.card(id)["icon"],
+			upgrade_picker.card_name(id),
+			"★".repeat(upgrades.level(id)),
+		],
+	)
+	upgrade_picker.sync()
+	# A shed earned while choosing opens its own offer after the closed one.
+	if upgrades.open_pending_offer():
+		_play_audio("combo")
+		upgrade_picker.sync()
+	_refresh_ui()
+
+
+func _apply_upgrade_effects() -> void:
+	creatures.frog_guard = upgrades.level("frog_guard") > 0
+	creatures.set_kind_scale(DaiDaiPondCreatures.Kind.DRAGONFLY, upgrades.dragonfly_scale())
+
+
+## The hard shell turns a crash into a short invincible blink without costing a life.
+func _shell_blocks_hit(at: Vector2) -> bool:
+	if versus or not upgrades.consume_shell():
+		return false
+	invincible_until_ms = game_clock_ms + HIT_INVINCIBLE_MS
+	_play_audio("hit")
+	_spawn_particles(at, Color(0.55, 0.85, 1.0), 15)
+	_show_effect(_t("fx.shell"))
+	return true

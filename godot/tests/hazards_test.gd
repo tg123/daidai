@@ -44,6 +44,11 @@ func _run() -> void:
 	_test_bomb_costs_a_life(game)
 	_test_bomb_defuse(game)
 	_test_bomb_fuse_frame_split(game)
+	_test_immunity_expiry_frame_split(game)
+	_test_ice_thaw_frame_split(game)
+	_test_shell_blocks_blast(game)
+	_test_time_attack_blast(game)
+	_test_daily_blast_ends_ghost(game)
 	_test_pickup_order(game)
 	_test_bomb_ring_mirrors(game)
 	_test_expiry(game)
@@ -375,6 +380,99 @@ func _test_bomb_fuse_frame_split(game: DaiDaiGame) -> void:
 	)
 
 
+## Hit immunity is judged at the moment of the blast, not at the frame's start.
+func _test_immunity_expiry_frame_split(game: DaiDaiGame) -> void:
+	for frames in [[200.0], [100.0, 100.0]]:
+		var hazards := _fresh(game)
+		hazards.spawn(DaiDaiHazards.Kind.BOMB, HEAD)
+		game.game_clock_ms = DaiDaiHazards.BOMB_FUSE_MS - 100.0
+		game.invincible_until_ms = DaiDaiHazards.BOMB_FUSE_MS - 20.0
+		game.speed_ms = 1000.0
+		for frame_ms in frames:
+			game._process(frame_ms / 1000.0)
+		_check(
+			game.lives == DaiDaiGame.START_LIVES - 1,
+			"immunity that ran out before the fuse does not help with frames %s" % [frames],
+		)
+		_check(
+			is_equal_approx(
+				game.invincible_until_ms,
+				DaiDaiHazards.BOMB_FUSE_MS + DaiDaiGame.HIT_INVINCIBLE_MS,
+			),
+			"the blast's own immunity starts at the blast with frames %s" % [frames],
+		)
+
+
+## Ice that melts mid-frame speeds up the ticks after it in that same frame.
+func _test_ice_thaw_frame_split(game: DaiDaiGame) -> void:
+	for frames in [[250.0], [100.0, 150.0]]:
+		var hazards := _fresh(game)
+		game.game_clock_ms = 4900.0
+		game.speed_ms = game.base_speed_ms * DaiDaiHazards.ICE_SLOWDOWN
+		game.game_accumulator_ms = 100.0
+		hazards.slow_until[0] = 5000.0
+		for frame_ms in frames:
+			game._process(frame_ms / 1000.0)
+		_check(
+			game.snake.cells[0].is_equal_approx(HEAD + Vector2(2, 0))
+			and is_equal_approx(game.game_accumulator_ms, 50.0),
+			"a thaw mid-frame moves the worm twice with frames %s" % [frames],
+		)
+
+
+func _test_shell_blocks_blast(game: DaiDaiGame) -> void:
+	var hazards := _fresh(game)
+	game.upgrades.shell_ready = true
+	hazards.spawn(DaiDaiHazards.Kind.BOMB, HEAD)
+	_advance(game, DaiDaiHazards.BOMB_FUSE_MS)
+	_check(
+		game.lives == DaiDaiGame.START_LIVES
+		and not game.upgrades.shell_ready
+		and game.is_invincible(),
+		"the hard shell absorbs a blast like any crash",
+	)
+
+
+func _test_time_attack_blast(game: DaiDaiGame) -> void:
+	game.reset_game(false)
+	game.set_timed_mode(true)
+	var hazards := _fresh(game)
+	_check(
+		hazards.tuning() == DaiDaiHazards.TUNING[DaiDaiGame.MODE_NORMAL],
+		"Time Attack always uses Normal hazard pacing",
+	)
+	var lives := game.lives
+	hazards.spawn(DaiDaiHazards.Kind.BOMB, HEAD)
+	game.game_clock_ms = DaiDaiHazards.BOMB_FUSE_MS
+	var time_left := game.timed_mode.time_left_ms(game.game_clock_ms)
+	hazards.advance()
+	_check(
+		is_equal_approx(
+			game.timed_mode.time_left_ms(game.game_clock_ms),
+			time_left - DaiDaiTimedMode.HIT_PENALTY_MS,
+		)
+		and game.lives == lives
+		and not game.game_over,
+		"a Time Attack blast costs time instead of a life",
+	)
+	game.reset_game(false)
+	game.set_timed_mode(false)
+
+
+func _test_daily_blast_ends_ghost(game: DaiDaiGame) -> void:
+	game.set_daily_mode(true, DAY)
+	var hazards := _fresh(game)
+	hazards.spawn(DaiDaiHazards.Kind.BOMB, HEAD)
+	game.game_clock_ms = DaiDaiHazards.BOMB_FUSE_MS - 100.0
+	game.speed_ms = 1000.0
+	game._process(0.2)
+	_check(
+		game.game_over and is_equal_approx(game.wave_death_ms, DaiDaiHazards.BOMB_FUSE_MS),
+		"a daily blast ends the ghost's replay at the moment of the blast",
+	)
+	game.set_daily_mode(false)
+
+
 ## Beans and hazards are eaten in the order the head reaches them.
 func _test_pickup_order(game: DaiDaiGame) -> void:
 	var hazards := _fresh(game)
@@ -495,6 +593,21 @@ func _test_versus_bomb(game: DaiDaiGame) -> void:
 		and game.round_wins == [1, 0],
 		"a versus blast knocks out the worm caught in it",
 	)
+
+	for frames in [[250.0], [100.0, 150.0]]:
+		game.reset_game(true)
+		var worm := game.player_two
+		var start := worm.snake.cells[0]
+		game.game_clock_ms = 4900.0
+		worm.speed_ms = worm.base_speed_ms * DaiDaiHazards.ICE_SLOWDOWN
+		worm.accumulator_ms = 100.0
+		game.hazards.slow_until[1] = 5000.0
+		for frame_ms in frames:
+			game._process(frame_ms / 1000.0)
+		_check(
+			worm.snake.cells[0].is_equal_approx(start + worm.snake.direction * 2.0),
+			"a versus thaw mid-frame moves the worm twice with frames %s" % [frames],
+		)
 
 	game.reset_game(true)
 	game.hazards.spawn(DaiDaiHazards.Kind.REVERSE, Vector2.ZERO)

@@ -113,15 +113,16 @@ func consume_at(cell: Vector2) -> Dictionary:
 	return remove_at(index_at(cell))
 
 
-func consume_along(from: Vector2, to: Vector2) -> Array[Dictionary]:
+## radius widens the pickup reach (the magnet upgrade).
+func consume_along(
+	from: Vector2, to: Vector2, radius: float = DaiDaiRules.PICKUP_RADIUS,
+) -> Array[Dictionary]:
 	var hits: Array[Dictionary] = []
 	for i in range(beans.size() - 1, -1, -1):
 		var bean := beans[i]
 		var target := Vector2(bean["x"], bean["y"])
-		if DaiDaiRules.movement_hits(from, to, target, DaiDaiRules.PICKUP_RADIUS, cols, rows):
-			var hit := DaiDaiRules.contact_distance(
-				from, to, target, DaiDaiRules.PICKUP_RADIUS, cols, rows,
-			)
+		if DaiDaiRules.movement_hits(from, to, target, radius, cols, rows):
+			var hit := DaiDaiRules.contact_distance(from, to, target, radius, cols, rows)
 			hits.append({"hit": hit, "order": i, "bean": remove_at(i)})
 	# Eat in the order the head reaches each bean, not the order they spawned in.
 	hits.sort_custom(
@@ -166,7 +167,7 @@ func has_cell(cell: Vector2) -> bool:
 	return index_at(cell) >= 0
 
 
-# Landing state drives creature targeting, so daily runs advance it on gameplay time.
+# Landing state drives creature targeting, so daily and upgrade runs advance it on gameplay time.
 func advance_drops(delta: float) -> void:
 	for bean in beans:
 		var drop_phase := float(bean["drop_phase"])

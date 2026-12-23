@@ -93,9 +93,9 @@ func reset() -> void:
 
 # ── Tuning ───────────────────────────────────────────────────────────────────
 
-## Daily and versus use Normal tuning so scores stay comparable.
+## Daily, Time Attack and versus use Normal tuning so scores stay comparable.
 func tuning() -> Dictionary:
-	if game.daily != null or game.versus:
+	if game.daily != null or game.versus or game.is_timed():
 		return TUNING[DaiDaiGame.MODE_NORMAL]
 	return TUNING.get(game.mode, TUNING[DaiDaiGame.MODE_NORMAL])
 
@@ -141,15 +141,32 @@ func advance() -> void:
 	_update_schedule(now)
 
 
-## Resolves the fuses, expiries and timers that ran out before a worm tick due
-## at `tick_ms`, so a tick later in a long frame cannot outrun them. A deadline
-## that ties with the tick waits, as it would for a frame ending right there.
-func resolve_before_tick(tick_ms: float) -> void:
+## Resolves the earliest fuse, expiry or timer that runs out before the next
+## event, with the game clock at that deadline, and returns whether there was
+## one. The next event fell due `overshoot_ms` before `frame_end_ms`; when it is
+## still ahead (negative), deadlines up to the end of the frame are due. A
+## deadline that ties with an event waits, as if the frame ended right there.
+func resolve_due(frame_end_ms: float, overshoot_ms: float) -> bool:
 	if game == null or game.game_over:
-		return
-	var now := tick_ms - TICK_EPSILON_MS
-	_update_player_effects(now)
-	_update_hazards(now)
+		return false
+	var limit := (
+		frame_end_ms - overshoot_ms - TICK_EPSILON_MS
+		if overshoot_ms > -TICK_EPSILON_MS
+		else frame_end_ms + TICK_EPSILON_MS
+	)
+	var due := INF
+	for hazard in hazards:
+		due = minf(due, float(hazard["expires_ms"]))
+	for player in game.players:
+		for deadline in [slow_until[player.index], reverse_until[player.index]]:
+			if deadline > 0.0:
+				due = minf(due, deadline)
+	if due >= limit:
+		return false
+	game.game_clock_ms = maxf(game.game_clock_ms, due)
+	_update_player_effects(due)
+	_update_hazards(due)
+	return true
 
 
 func _update_schedule(now: float) -> void:

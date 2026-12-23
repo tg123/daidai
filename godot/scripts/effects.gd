@@ -52,7 +52,7 @@ var slow_frame_time := 0.0
 var automatic_quality := true
 var ripples: Array[Dictionary] = []
 var falling_beans: Array[Dictionary] = []
-# Daily runs advance playable falls from the gameplay clock so pauses freeze them.
+# Daily and upgrade runs advance playable falls from the gameplay clock so pauses freeze them.
 var gameplay_driven_falls := false
 var bubbles: Array[Dictionary] = []
 var skin_nodes: Array[MeshInstance3D] = []
